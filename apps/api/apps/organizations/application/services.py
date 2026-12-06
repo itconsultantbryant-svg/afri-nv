@@ -132,11 +132,12 @@ class OrganizationService:
         self._require_role(actor_id, org_id, _ADMIN_ROLES)
         if int(getattr(uploaded, "size", 0) or 0) > 5 * 1024 * 1024:
             raise ValidationError("Logo must be 5 MB or smaller.")
-        content_type = str(getattr(uploaded, "content_type", "") or "").lower()
-        if content_type not in {"image/png", "image/jpeg", "image/webp"}:
-            raise ValidationError("Logo must be a PNG, JPEG, or WebP image.")
         try:
             image = Image.open(uploaded)
+            # Trust the decoded image format, not the client-supplied
+            # Content-Type (browsers/file pickers often send octet-stream).
+            if image.format not in {"PNG", "JPEG", "WEBP"}:
+                raise ValidationError("Logo must be a PNG, JPEG, or WebP image.")
             width, height = image.size
             if width < 32 or height < 32 or width > 4096 or height > 4096:
                 raise ValidationError("Logo dimensions must be between 32x32 and 4096x4096 pixels.")

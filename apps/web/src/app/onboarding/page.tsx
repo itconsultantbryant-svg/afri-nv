@@ -58,7 +58,6 @@ function OnboardingFlow() {
   const requestedPlan = search.get("plan");
   const [startingPlan, setStartingPlan] = useState<string | null>(null);
   const { data: instructions } = useManualPaymentInstructions();
-  const { data: manualPayments = [] } = useManualPayments(true);
   const createManualPayment = useCreateManualPayment();
   const [mobilePlan, setMobilePlan] = useState<PublicPlan | null>(null);
   const [provider, setProvider] = useState<MobileMoneyProvider>("mtn_momo");
@@ -66,6 +65,9 @@ function OnboardingFlow() {
   const [payerName, setPayerName] = useState("");
   const [transactionId, setTransactionId] = useState("");
   const [step, setStep] = useState<Step>(search.get("step") === "profile" ? "profile" : "trial");
+  // Only poll for manual-payment approval while the user is actually waiting
+  // on the trial/payment step; polling on the profile step spams the network log.
+  const { data: manualPayments = [] } = useManualPayments(step === "trial");
   const [checking, setChecking] = useState(true);
   const [saving, setSaving] = useState(false);
   const [logo, setLogo] = useState<File | null>(null);

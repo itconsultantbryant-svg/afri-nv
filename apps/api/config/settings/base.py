@@ -201,7 +201,15 @@ if USE_S3:
     AWS_S3_FILE_OVERWRITE = False
 
 MEDIA_URL = "/media/"
-MEDIA_ROOT = BASE_DIR / "media"
+# Serverless filesystems are read-only outside /tmp; default local media there
+# so uploads (e.g. organization logos) succeed during the request. Configure
+# S3 (USE_S3=True) for durable media.
+MEDIA_ROOT = Path(
+    env(
+        "MEDIA_ROOT",
+        default="/tmp/novixa-media" if SERVERLESS else str(BASE_DIR / "media"),
+    )
+)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
