@@ -22,6 +22,21 @@ class LoginSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
 
 
+class GoogleAuthSerializer(serializers.Serializer):
+    code = serializers.CharField(required=False, allow_blank=True, default="", write_only=True)
+    code_verifier = serializers.CharField(
+        required=False, allow_blank=True, default="", write_only=True
+    )
+    redirect_uri = serializers.CharField(required=False, allow_blank=True, default="")
+    nonce = serializers.CharField(required=False, allow_blank=True, default="", write_only=True)
+    id_token = serializers.CharField(required=False, allow_blank=True, default="", write_only=True)
+    access_token = serializers.CharField(
+        required=False, allow_blank=True, default="", write_only=True
+    )
+    organization_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    plan_code = serializers.CharField(required=False, allow_blank=True, default="")
+
+
 class TokenPairSerializer(serializers.Serializer):
     access = serializers.CharField()
     refresh = serializers.CharField()

@@ -5,6 +5,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from django.core.files.uploadedfile import UploadedFile
+from django.utils import timezone
 
 from apps.accounts.domain.entities import UserEntity
 from apps.accounts.domain.repositories import AbstractUserRepository
@@ -30,12 +31,13 @@ class DjangoUserRepository(AbstractUserRepository):
         self,
         *,
         email: str,
-        password: str,
+        password: str | None,
         first_name: str = "",
         last_name: str = "",
         is_staff: bool = False,
         is_superuser: bool = False,
         is_active: bool = True,
+        is_email_verified: bool = False,
     ) -> UserEntity:
         user = User.objects.create_user(
             email=email,
@@ -45,6 +47,8 @@ class DjangoUserRepository(AbstractUserRepository):
             is_staff=is_staff,
             is_superuser=is_superuser,
             is_active=is_active,
+            is_email_verified=is_email_verified,
+            email_verified_at=timezone.now() if is_email_verified else None,
         )
         return self._to_entity(user)
 

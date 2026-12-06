@@ -155,9 +155,9 @@ Scan otpauth URI with Google Authenticator / 1Password / Authy.
 | Variable                             | Where                       |
 | ------------------------------------ | --------------------------- |
 | `GOOGLE_OAUTH_CLIENT_ID`             | API                         |
-| `NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID` | Web (same client ID)        |
+| `GOOGLE_OAUTH_CLIENT_SECRET`         | API (optional with PKCE)    |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID`       | Web (same client ID)        |
 | `FRONTEND_URL`                       | API                         |
-| `SOCIAL_AUTH_STUB`                   | API — `False` in production |
 
 **Setup**
 
@@ -168,7 +168,7 @@ Scan otpauth URI with Google Authenticator / 1Password / Authy.
    - `https://<vercel>/auth/callback/google`
 4. Configure OAuth consent screen.
 
-Without credentials in DEBUG, Google button uses a stub user.
+The web app starts Google OAuth with PKCE (`response_type=code`); the API exchanges the code and verifies Google's ID token server-side at `POST /api/v1/auth/social/google/`. Without credentials the button is disabled and the API returns `503 oauth_not_configured`.
 
 ### GitHub Sign-In
 
@@ -341,8 +341,8 @@ CSRF_TRUSTED_ORIGINS=https://novixa-omega.vercel.app
 OPENAI_API_KEY=...
 OPENAI_BASE_URL=https://openrouter.ai/api/v1
 AI_DEFAULT_MODEL=gpt-4o-mini
-SOCIAL_AUTH_STUB=False
 GOOGLE_OAUTH_CLIENT_ID=...
+GOOGLE_OAUTH_CLIENT_SECRET=...
 GITHUB_OAUTH_CLIENT_ID=...
 GITHUB_OAUTH_CLIENT_SECRET=...
 MTN_MOMO_NUMBER=...
@@ -376,7 +376,7 @@ NEXT_PUBLIC_APP_URL=https://novixa-omega.vercel.app
 NEXT_PUBLIC_API_URL=/api/v1
 API_PROXY_TARGET=https://novixa-api.vercel.app
 NEXT_PUBLIC_APP_NAME=Novixa
-NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID=...
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=...
 NEXT_PUBLIC_GITHUB_OAUTH_CLIENT_ID=...
 NEXT_PUBLIC_DEMO_MODE=false
 ```

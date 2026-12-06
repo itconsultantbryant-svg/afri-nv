@@ -8,10 +8,14 @@ from apps.crm.interfaces.api.views import (
     ActivityAiFollowUpView,
     ActivityDetailView,
     ActivityListCreateView,
+    CallListCreateView,
+    ClientInsightsView,
     CompanyDetailView,
     CompanyListCreateView,
     ContactDetailView,
     ContactListCreateView,
+    FeedbackDetailView,
+    FeedbackListCreateView,
     LeadConvertView,
     LeadDetailView,
     LeadListCreateView,
@@ -20,6 +24,7 @@ from apps.crm.interfaces.api.views import (
     OpportunityDetailView,
     OpportunityListCreateView,
     PipelineView,
+    RecommendationsView,
 )
 
 app_name = "crm"
@@ -48,4 +53,13 @@ urlpatterns = [
         ActivityAiFollowUpView.as_view(),
         name="activity-ai-follow-up",
     ),
+    path("calls/", CallListCreateView.as_view(), name="calls"),
+    path("feedback/", FeedbackListCreateView.as_view(), name="feedback"),
+    path("feedback/<uuid:feedback_id>/", FeedbackDetailView.as_view(), name="feedback-detail"),
+    path(
+        "clients/<uuid:contact_id>/insights/",
+        ClientInsightsView.as_view(),
+        name="client-insights",
+    ),
+    path("recommendations/", RecommendationsView.as_view(), name="recommendations"),
 ]

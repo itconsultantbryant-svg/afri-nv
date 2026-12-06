@@ -323,6 +323,18 @@ SIMPLE_JWT = {
     "USER_ID_CLAIM": "user_id",
 }
 
+# Google OAuth (web client). The browser sends a one-time authorization code;
+# the API exchanges it with PKCE and verifies Google's ID token server-side.
+GOOGLE_OAUTH_CLIENT_ID = env("GOOGLE_OAUTH_CLIENT_ID", default="")
+GOOGLE_OAUTH_CLIENT_IDS = [
+    client_id.strip()
+    for client_id in env.list("GOOGLE_OAUTH_CLIENT_IDS", default=[])
+    if client_id.strip()
+]
+if GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_ID not in GOOGLE_OAUTH_CLIENT_IDS:
+    GOOGLE_OAUTH_CLIENT_IDS.append(GOOGLE_OAUTH_CLIENT_ID)
+GOOGLE_OAUTH_CLIENT_SECRET = env("GOOGLE_OAUTH_CLIENT_SECRET", default="")
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "Novixa API",
     "DESCRIPTION": "AI Business Operating System — REST API",

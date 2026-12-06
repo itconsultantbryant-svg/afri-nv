@@ -88,9 +88,93 @@ export type CrmActivity = {
   contactId: string | null;
   contactName: string;
   companyId: string | null;
+  companyName?: string;
+  direction?: string;
+  outcome?: string;
+  durationMinutes?: number | null;
+  recordingUrl?: string;
+  transcript?: string;
   followUpSuggestion: string;
   createdAt: string;
   updatedAt: string;
+};
+
+export type ClientFeedback = {
+  id: string;
+  contactId: string | null;
+  contactName?: string;
+  companyId: string | null;
+  companyName?: string;
+  opportunityId: string | null;
+  activityId: string | null;
+  source: string;
+  rating: number | null;
+  sentiment: string;
+  comment: string;
+  tags: string[];
+  followUpRequired: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CrmRecommendation = {
+  type: string;
+  priority: string;
+  score: number;
+  title: string;
+  reason: string;
+  contactId: string | null;
+  companyId: string | null;
+  opportunityId?: string | null;
+  activityId?: string | null;
+  feedbackId?: string | null;
+  dueAt: string | null;
+};
+
+export type ClientInsights = {
+  contact: Contact;
+  company: Company | null;
+  healthScore: number;
+  healthLabel: string;
+  lastContactAt: string | null;
+  nextDueAt: string | null;
+  callCount: number;
+  activityCount: number;
+  feedbackCount: number;
+  averageRating: number | null;
+  openOpportunityCount: number;
+  openOpportunityAmount: string;
+  overdueCount: number;
+  recentActivities: CrmActivity[];
+  recentFeedback: ClientFeedback[];
+  openOpportunities: Opportunity[];
+  recommendations: CrmRecommendation[];
+};
+
+export type CreateCallPayload = {
+  subject: string;
+  contact_id?: string | null;
+  company_id?: string | null;
+  opportunity_id?: string | null;
+  direction?: string;
+  outcome?: string;
+  notes?: string;
+  duration_minutes?: number | null;
+  due_at?: string | null;
+  completed_at?: string | null;
+};
+
+export type CreateFeedbackPayload = {
+  contact_id?: string | null;
+  company_id?: string | null;
+  opportunity_id?: string | null;
+  activity_id?: string | null;
+  source?: string;
+  rating?: number | null;
+  sentiment?: string;
+  comment: string;
+  tags?: string[];
+  follow_up_required?: boolean;
 };
 
 export type CreateCompanyPayload = {

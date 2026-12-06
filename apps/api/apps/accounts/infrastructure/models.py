@@ -65,6 +65,32 @@ class User(UUIDModel, TimeStampedModel, AbstractUser):
         return self.email
 
 
+class SocialAccount(UUIDModel, TimeStampedModel):
+    """An external identity linked to a Novixa user (currently Google)."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="social_accounts",
+    )
+    provider = models.CharField(max_length=32, db_index=True)
+    provider_subject = models.CharField(max_length=255, db_index=True)
+    email = models.EmailField(blank=True, default="")
+
+    class Meta:
+        db_table = "accounts_social_account"
+        ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["provider", "provider_subject"],
+                name="unique_social_provider_subject",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.provider}:{self.provider_subject}"
+
+
 class EmailVerificationToken(UUIDModel, TimeStampedModel):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,

@@ -45,13 +45,13 @@ export function Footer() {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="border-t border-slate-200/80 bg-slate-50/80">
+    <footer className="border-t border-border/80 bg-muted/80">
       <div className="mx-auto max-w-6xl px-5 py-14 sm:px-8">
         <div className="grid gap-10 md:grid-cols-[1.3fr_2fr]">
           <div className="max-w-sm space-y-4">
             <Logo size="md" />
-            <p className="text-sm leading-relaxed text-slate-600">{siteConfig.description}</p>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm leading-relaxed text-muted-foreground">{siteConfig.description}</p>
+            <p className="text-xs text-muted-foreground">
               Built in Liberia for teams everywhere. USD pricing; local payment options appear when
               available.
             </p>
@@ -59,7 +59,7 @@ export function Footer() {
           <div className="grid grid-cols-2 gap-8 sm:grid-cols-4">
             {columns.map((column) => (
               <div key={column.title}>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                   {column.title}
                 </p>
                 <ul className="mt-3 space-y-2">
@@ -67,7 +67,7 @@ export function Footer() {
                     <li key={`${column.title}-${link.label}`}>
                       <Link
                         href={link.href}
-                        className="text-sm text-slate-600 transition hover:text-slate-900"
+                        className="text-sm text-muted-foreground transition hover:text-foreground"
                       >
                         {link.label}
                       </Link>
@@ -79,8 +79,8 @@ export function Footer() {
           </div>
         </div>
       </div>
-      <div className="border-t border-slate-200/80">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+      <div className="border-t border-border/80">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <p>
             © {year} {siteConfig.name}. All rights reserved.
           </p>

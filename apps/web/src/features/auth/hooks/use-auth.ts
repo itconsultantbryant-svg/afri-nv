@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   completeGithubOAuth,
   completeGoogleOAuth,
+  completeGoogleOAuthCode,
   confirmTwoFactorRequest,
   createDemoAuthResponse,
   disableTwoFactorRequest,
@@ -77,6 +78,42 @@ function handleTwoFactorRequired(error: unknown, router: ReturnType<typeof useRo
 function postAuthRoute(data: AuthResponse): string {
   if (data.user.isStaff || data.user.isSuperuser) return ROUTES.admin;
   return ROUTES.onboarding;
+}
+
+export const GOOGLE_OAUTH_STORAGE_KEYS = {
+  state: "novixa-google-oauth-state",
+  nonce: "novixa-google-oauth-nonce",
+  verifier: "novixa-google-oauth-verifier",
+  redirectUri: "novixa-google-oauth-redirect-uri",
+  planCode: "novixa-google-oauth-plan",
+} as const;
+
+function toBase64Url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function randomBase64Url(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  window.crypto.getRandomValues(bytes);
+  return toBase64Url(bytes);
+}
+
+async function sha256Base64Url(value: string): Promise<string> {
+  const digest = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return toBase64Url(new Uint8Array(digest));
+}
+
+function currentPlanCode(): string {
+  const fromUrl = new URLSearchParams(window.location.search).get("plan");
+  if (fromUrl) return fromUrl;
+  try {
+    return window.sessionStorage.getItem("novixa-selected-plan") ?? "";
+  } catch {
+    return "";
+  }
 }
 
 export function useLogin() {
@@ -295,12 +332,38 @@ export function useSocialAuth() {
           });
         }
         const redirectUri = `${APP_URL.replace(/\/$/, "")}/auth/callback/google`;
+        const state = randomBase64Url(24);
+        const nonce = randomBase64Url(24);
+        const verifier = randomBase64Url(64);
+        const challenge = await sha256Base64Url(verifier);
+        const planCode = currentPlanCode();
+
+        try {
+          window.sessionStorage.setItem(GOOGLE_OAUTH_STORAGE_KEYS.state, state);
+          window.sessionStorage.setItem(GOOGLE_OAUTH_STORAGE_KEYS.nonce, nonce);
+          window.sessionStorage.setItem(GOOGLE_OAUTH_STORAGE_KEYS.verifier, verifier);
+          window.sessionStorage.setItem(GOOGLE_OAUTH_STORAGE_KEYS.redirectUri, redirectUri);
+          if (planCode) {
+            window.sessionStorage.setItem(GOOGLE_OAUTH_STORAGE_KEYS.planCode, planCode);
+            window.sessionStorage.setItem("novixa-selected-plan", planCode);
+          }
+        } catch {
+          throw new ApiError("Google sign-in could not start in this browser.", {
+            status: 503,
+            code: "oauth_unavailable",
+          });
+        }
+
         const params = new URLSearchParams({
           client_id: clientId,
           redirect_uri: redirectUri,
-          response_type: "token id_token",
+          response_type: "code",
           scope: "openid email profile",
-          nonce: String(Date.now()),
+          state,
+          nonce,
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+          prompt: "select_account",
         });
         window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
         return null;
@@ -335,7 +398,7 @@ export function useSocialAuth() {
 }
 
 /** Re-export OAuth completers for callback pages that already import from hooks if needed. */
-export { completeGoogleOAuth, completeGithubOAuth };
+export { completeGoogleOAuth, completeGoogleOAuthCode, completeGithubOAuth };
 
 export function useAuth() {
   return useAuthStore();

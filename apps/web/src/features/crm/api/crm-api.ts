@@ -15,6 +15,11 @@ import type {
   CreateLeadPayload,
   CreateOpportunityPayload,
   UpdateOpportunityStagePayload,
+  ClientFeedback,
+  ClientInsights,
+  CreateCallPayload,
+  CreateFeedbackPayload,
+  CrmRecommendation,
 } from "@/features/crm/types";
 
 // ---------------------------------------------------------------------------
@@ -129,6 +134,15 @@ function mapActivity(raw: Record<string, unknown>): CrmActivity {
     contactId: (raw.contactId ?? raw.contact_id ?? null) as string | null,
     contactName: pickString(raw, "contactName", "contact_name", "contact"),
     companyId: (raw.companyId ?? raw.company_id ?? null) as string | null,
+    companyName: pickString(raw, "companyName", "company_name", "company"),
+    direction: pickString(raw, "direction"),
+    outcome: pickString(raw, "outcome"),
+    durationMinutes:
+      raw.durationMinutes === null || raw.duration_minutes === null
+        ? null
+        : pickNumber(raw, "durationMinutes", "duration_minutes") || null,
+    recordingUrl: pickString(raw, "recordingUrl", "recording_url"),
+    transcript: pickString(raw, "transcript"),
     followUpSuggestion: pickString(
       raw,
       "followUpSuggestion",
@@ -137,6 +151,46 @@ function mapActivity(raw: Record<string, unknown>): CrmActivity {
     ),
     createdAt: pickIso(raw, "createdAt", "created_at"),
     updatedAt: pickIso(raw, "updatedAt", "updated_at"),
+  };
+}
+
+function mapFeedback(raw: Record<string, unknown>): ClientFeedback {
+  const tags = Array.isArray(raw.tags)
+    ? raw.tags.filter((item): item is string => typeof item === "string")
+    : [];
+  return {
+    id: pickString(raw, "id"),
+    contactId: (raw.contactId ?? raw.contact_id ?? null) as string | null,
+    contactName: pickString(raw, "contactName", "contact_name", "contact"),
+    companyId: (raw.companyId ?? raw.company_id ?? null) as string | null,
+    companyName: pickString(raw, "companyName", "company_name", "company"),
+    opportunityId: (raw.opportunityId ?? raw.opportunity_id ?? null) as string | null,
+    activityId: (raw.activityId ?? raw.activity_id ?? null) as string | null,
+    source: pickString(raw, "source") || "manual",
+    rating:
+      raw.rating === null || raw.rating === undefined ? null : pickNumber(raw, "rating"),
+    sentiment: pickString(raw, "sentiment") || "neutral",
+    comment: pickString(raw, "comment", "notes", "description"),
+    tags,
+    followUpRequired: Boolean(raw.followUpRequired ?? raw.follow_up_required),
+    createdAt: pickIso(raw, "createdAt", "created_at"),
+    updatedAt: pickIso(raw, "updatedAt", "updated_at"),
+  };
+}
+
+function mapRecommendation(raw: Record<string, unknown>): CrmRecommendation {
+  return {
+    type: pickString(raw, "type") || "recommendation",
+    priority: pickString(raw, "priority") || "medium",
+    score: pickNumber(raw, "score"),
+    title: pickString(raw, "title"),
+    reason: pickString(raw, "reason", "detail", "description"),
+    contactId: (raw.contactId ?? raw.contact_id ?? null) as string | null,
+    companyId: (raw.companyId ?? raw.company_id ?? null) as string | null,
+    opportunityId: (raw.opportunityId ?? raw.opportunity_id ?? null) as string | null,
+    activityId: (raw.activityId ?? raw.activity_id ?? null) as string | null,
+    feedbackId: (raw.feedbackId ?? raw.feedback_id ?? null) as string | null,
+    dueAt: (raw.dueAt ?? raw.due_at ?? null) as string | null,
   };
 }
 
@@ -395,6 +449,75 @@ function demoActivities(): CrmActivity[] {
   ];
 }
 
+const demoFeedbackStore: ClientFeedback[] = [
+  {
+    id: "fb1",
+    contactId: "ct1",
+    contactName: "Alice Johnson",
+    companyId: "c1",
+    companyName: "Acme Corp",
+    opportunityId: "o1",
+    activityId: "a1",
+    source: "call",
+    rating: 5,
+    sentiment: "positive",
+    comment: "Clear pricing and a simple start.",
+    tags: ["pricing"],
+    followUpRequired: false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: "fb2",
+    contactId: "ct2",
+    contactName: "Bob Smith",
+    companyId: "c2",
+    companyName: "Globex Inc",
+    opportunityId: "o2",
+    activityId: "a2",
+    source: "meeting",
+    rating: 3,
+    sentiment: "neutral",
+    comment: "Training invite arrived late; wants a revised schedule.",
+    tags: ["onboarding"],
+    followUpRequired: true,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+];
+
+function demoFeedback(): ClientFeedback[] {
+  return [...demoFeedbackStore];
+}
+
+function demoRecommendations(): CrmRecommendation[] {
+  return [
+    {
+      type: "feedback_recovery",
+      priority: "high",
+      score: 90,
+      title: "Respond to Bob Smith’s onboarding feedback",
+      reason: "Training invite arrived late — apologize and send a revised schedule.",
+      contactId: "ct2",
+      companyId: "c2",
+      opportunityId: "o2",
+      feedbackId: "fb2",
+      dueAt: null,
+    },
+    {
+      type: "positive_feedback",
+      priority: "medium",
+      score: 72,
+      title: "Ask Alice Johnson for a check-in",
+      reason: "She rated the last call 5/5 and the proposal is still open.",
+      contactId: "ct1",
+      companyId: "c1",
+      opportunityId: "o1",
+      dueAt: null,
+    },
+  ];
+}
+
 function demoPipeline(opportunities: Opportunity[]): PipelineData {
   const grouped = PIPELINE_STAGES_LOCAL.map((stage) => {
     const ops = opportunities.filter((o) => o.stage === stage);
@@ -625,4 +748,241 @@ export async function fetchActivities(organizationId?: string | null): Promise<C
 export async function triggerFollowUp(id: string): Promise<CrmActivity> {
   const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.crm.followUp(id));
   return mapActivity(raw);
+}
+
+export async function fetchCalls(organizationId?: string | null): Promise<CrmActivity[]> {
+  if (isDemoMode()) return demoActivities().filter((item) => item.type === "call");
+  try {
+    const payload = await api.get<unknown>(withOrg(API_ENDPOINTS.crm.calls, organizationId));
+    return unwrapList<Record<string, unknown>>(
+      payload as Record<string, unknown>[] | { results?: Record<string, unknown>[] },
+    ).map(mapActivity);
+  } catch {
+    return [];
+  }
+}
+
+export async function createCall(
+  payloadInput: CreateCallPayload,
+  organizationId?: string | null,
+): Promise<CrmActivity> {
+  if (isDemoMode()) {
+    const now = new Date().toISOString();
+    return {
+      id: `demo-call-${Date.now()}`,
+      type: "call",
+      subject: payloadInput.subject || "Client call",
+      notes: payloadInput.notes ?? "",
+      dueDate: payloadInput.due_at ?? "",
+      completedAt: payloadInput.completed_at ?? now,
+      opportunityId: payloadInput.opportunity_id ?? null,
+      contactId: payloadInput.contact_id ?? null,
+      contactName: "",
+      companyId: payloadInput.company_id ?? null,
+      direction: payloadInput.direction ?? "",
+      outcome: payloadInput.outcome ?? "",
+      durationMinutes: payloadInput.duration_minutes ?? null,
+      recordingUrl: "",
+      transcript: "",
+      followUpSuggestion: "",
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+  if (!organizationId) throw new Error("organization_id is required");
+  const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.crm.calls, {
+    organization_id: organizationId,
+    type: "call",
+    subject: payloadInput.subject || "Client call",
+    due_at: payloadInput.due_at || null,
+    completed_at: payloadInput.completed_at || null,
+    contact_id: payloadInput.contact_id || null,
+    company_id: payloadInput.company_id || null,
+    opportunity_id: payloadInput.opportunity_id || null,
+    direction: payloadInput.direction ?? "",
+    outcome: payloadInput.outcome ?? "",
+    notes: payloadInput.notes ?? "",
+    duration_minutes: payloadInput.duration_minutes ?? null,
+  });
+  return mapActivity(raw);
+}
+
+export async function fetchFeedback(
+  organizationId?: string | null,
+  contactId?: string | null,
+): Promise<ClientFeedback[]> {
+  if (isDemoMode()) {
+    const items = demoFeedback();
+    return contactId ? items.filter((item) => item.contactId === contactId) : items;
+  }
+  try {
+    const base = withOrg(API_ENDPOINTS.crm.feedback, organizationId);
+    const path = contactId
+      ? `${base}${base.includes("?") ? "&" : "?"}contact_id=${encodeURIComponent(contactId)}`
+      : base;
+    const payload = await api.get<unknown>(path);
+    return unwrapList<Record<string, unknown>>(
+      payload as Record<string, unknown>[] | { results?: Record<string, unknown>[] },
+    ).map(mapFeedback);
+  } catch {
+    return [];
+  }
+}
+
+export async function createFeedback(
+  payloadInput: CreateFeedbackPayload,
+  organizationId?: string | null,
+): Promise<ClientFeedback> {
+  if (isDemoMode()) {
+    const now = new Date().toISOString();
+    const rating = payloadInput.rating ?? null;
+    const sentiment =
+      payloadInput.sentiment ??
+      (rating !== null && rating >= 4
+        ? "positive"
+        : rating !== null && rating <= 2
+          ? "negative"
+          : "neutral");
+    const item: ClientFeedback = {
+      id: `demo-feedback-${Date.now()}`,
+      contactId: payloadInput.contact_id ?? null,
+      companyId: payloadInput.company_id ?? null,
+      opportunityId: payloadInput.opportunity_id ?? null,
+      activityId: payloadInput.activity_id ?? null,
+      source: payloadInput.source ?? "manual",
+      rating,
+      sentiment,
+      comment: payloadInput.comment,
+      tags: payloadInput.tags ?? [],
+      followUpRequired:
+        payloadInput.follow_up_required ?? (rating !== null && rating <= 3),
+      createdAt: now,
+      updatedAt: now,
+    };
+    demoFeedbackStore.unshift(item);
+    return item;
+  }
+  if (!organizationId) throw new Error("organization_id is required");
+  const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.crm.feedback, {
+    organization_id: organizationId,
+    contact_id: payloadInput.contact_id || null,
+    company_id: payloadInput.company_id || null,
+    opportunity_id: payloadInput.opportunity_id || null,
+    activity_id: payloadInput.activity_id || null,
+    source: payloadInput.source ?? "manual",
+    rating: payloadInput.rating ?? null,
+    sentiment: payloadInput.sentiment,
+    comment: payloadInput.comment,
+    tags: payloadInput.tags ?? [],
+    follow_up_required: payloadInput.follow_up_required,
+  });
+  return mapFeedback(raw);
+}
+
+export async function fetchRecommendations(
+  organizationId?: string | null,
+): Promise<CrmRecommendation[]> {
+  if (isDemoMode()) return demoRecommendations();
+  try {
+    const payload = await api.get<unknown>(
+      withOrg(API_ENDPOINTS.crm.recommendations, organizationId),
+    );
+    const list = unwrapList(payload as Record<string, unknown>[] | { results?: Record<string, unknown>[] });
+    return list.map(mapRecommendation).filter((item) => item.title);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchClientInsights(
+  contactId: string,
+  organizationId?: string | null,
+): Promise<ClientInsights | null> {
+  if (!contactId) return null;
+  if (isDemoMode()) {
+    const contact = demoContacts().find((item) => item.id === contactId) ?? demoContacts()[0];
+    const company = demoCompanies().find((item) => item.id === contact.companyId) ?? null;
+    const activities = demoActivities().filter(
+      (item) => item.contactId === contact.id || item.companyId === contact.companyId,
+    );
+    const feedback = demoFeedback().filter(
+      (item) => item.contactId === contact.id || item.companyId === contact.companyId,
+    );
+    const opportunities = demoOpportunities().filter(
+      (item) => item.contactId === contact.id || item.companyId === contact.companyId,
+    );
+    const ratings = feedback.flatMap((item) => (item.rating ? [item.rating] : []));
+    return {
+      contact,
+      company,
+      healthScore: feedback.some((item) => item.followUpRequired) ? 58 : 82,
+      healthLabel: feedback.some((item) => item.followUpRequired) ? "Monitor" : "Healthy",
+      lastContactAt: activities[0]?.createdAt ?? null,
+      nextDueAt: activities[0]?.dueDate ?? null,
+      callCount: activities.filter((item) => item.type === "call").length,
+      activityCount: activities.length,
+      feedbackCount: feedback.length,
+      averageRating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null,
+      openOpportunityCount: opportunities.filter(
+        (item) => item.stage !== "closed_won" && item.stage !== "closed_lost",
+      ).length,
+      openOpportunityAmount: String(
+        opportunities.reduce((sum, item) => sum + item.amount, 0),
+      ),
+      overdueCount: 0,
+      recentActivities: activities,
+      recentFeedback: feedback,
+      openOpportunities: opportunities,
+      recommendations: demoRecommendations().filter(
+        (item) => item.contactId === contact.id || item.companyId === contact.companyId,
+      ),
+    };
+  }
+  try {
+    const path = withOrg(API_ENDPOINTS.crm.clientInsights(contactId), organizationId);
+    const raw = (await api.get<Record<string, unknown>>(path)) as Record<string, unknown>;
+    const contactRaw = (raw.contact as Record<string, unknown> | undefined) ?? {};
+    const companyRaw = raw.company as Record<string, unknown> | null | undefined;
+    return {
+      contact: mapContact(contactRaw),
+      company: companyRaw ? mapCompany(companyRaw) : null,
+      healthScore: pickNumber(raw, "healthScore", "health_score"),
+      healthLabel: pickString(raw, "healthLabel", "health_label") || "Monitor",
+      lastContactAt: (raw.lastContactAt ?? raw.last_contact_at ?? null) as string | null,
+      nextDueAt: (raw.nextDueAt ?? raw.next_due_at ?? null) as string | null,
+      callCount: pickNumber(raw, "callCount", "call_count"),
+      activityCount: pickNumber(raw, "activityCount", "activity_count"),
+      feedbackCount: pickNumber(raw, "feedbackCount", "feedback_count"),
+      averageRating:
+        raw.averageRating === null || raw.average_rating === null
+          ? null
+          : pickNumber(raw, "averageRating", "average_rating"),
+      openOpportunityCount: pickNumber(
+        raw,
+        "openOpportunityCount",
+        "open_opportunity_count",
+      ),
+      openOpportunityAmount: String(
+        raw.openOpportunityAmount ?? raw.open_opportunity_amount ?? "0",
+      ),
+      overdueCount: pickNumber(raw, "overdueCount", "overdue_count"),
+      recentActivities: ((raw.recentActivities ?? raw.recent_activities ?? []) as Record<
+        string,
+        unknown
+      >[]).map(mapActivity),
+      recentFeedback: ((raw.recentFeedback ?? raw.recent_feedback ?? []) as Record<
+        string,
+        unknown
+      >[]).map(mapFeedback),
+      openOpportunities: ((raw.openOpportunities ?? raw.open_opportunities ?? []) as Record<
+        string,
+        unknown
+      >[]).map(mapOpportunity),
+      recommendations: ((raw.recommendations ?? []) as Record<string, unknown>[]).map(
+        mapRecommendation,
+      ),
+    };
+  } catch {
+    return null;
+  }
 }

@@ -127,17 +127,46 @@ async function proxyRequest(req: NextRequest, pathSegments: string[]): Promise<N
     }
   }
 
-  let upstream: Response;
-  try {
-    upstream = await fetch(upstreamUrl, init);
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error: {
-          code: "proxy_upstream_error",
-          message: error instanceof Error ? error.message : "Failed to reach API",
+  let upstream: Response | undefined;
+  const maxAttempts = method === "GET" || method === "HEAD" ? 2 : 1;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      upstream = await fetch(upstreamUrl, {
+        ...init,
+        signal: AbortSignal.timeout(25_000),
+      });
+    } catch (error) {
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        continue;
+      }
+      return NextResponse.json(
+        {
+          error: {
+            code: "proxy_upstream_error",
+            message: error instanceof Error ? error.message : "Failed to reach API",
+          },
         },
-      },
+        { status: 502 },
+      );
+    }
+
+    // A cold serverless API can answer 502/503 while it wakes. One bounded
+    // retry for safe methods keeps that platform hiccup out of the browser.
+    if (
+      attempt + 1 < maxAttempts &&
+      (method === "GET" || method === "HEAD") &&
+      [502, 503, 504].includes(upstream.status)
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      continue;
+    }
+    break;
+  }
+
+  if (!upstream) {
+    return NextResponse.json(
+      { error: { code: "proxy_upstream_error", message: "Failed to reach API" } },
       { status: 502 },
     );
   }

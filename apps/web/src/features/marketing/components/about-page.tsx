@@ -31,23 +31,23 @@ const values = [
 
 export function AboutPage() {
   return (
-    <div className="novixa-public min-h-screen bg-white text-slate-900">
+    <div className="novixa-public min-h-screen bg-background text-foreground">
       <MarketingHeader />
 
       <main id="main-content">
-        <section className="relative overflow-hidden border-b border-slate-200/70">
+        <section className="relative overflow-hidden border-b border-border/70">
           <div
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_65%_55%_at_20%_-10%,rgba(129,140,248,0.3),transparent_60%),radial-gradient(ellipse_50%_45%_at_90%_0%,rgba(196,181,253,0.3),transparent_55%)]"
             aria-hidden
           />
           <div className="relative mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-24">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-600">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
               About {siteConfig.name}
             </p>
-            <h1 className="mt-4 max-w-4xl text-balance text-4xl font-semibold tracking-[-0.035em] text-slate-950 sm:text-5xl md:text-6xl">
+            <h1 className="mt-4 max-w-4xl text-balance text-4xl font-semibold tracking-[-0.035em] text-foreground sm:text-5xl md:text-6xl">
               An AI business operating system built for real operators.
             </h1>
-            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-slate-600">
+            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
               Novixa exists so founders and small teams can run assistants, automations, knowledge,
               CRM, and customer conversations without stitching ten tools together.
             </p>
@@ -57,10 +57,10 @@ export function AboutPage() {
         <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <div className="grid gap-12 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
             <div>
-              <h2 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">
+              <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
                 What we build
               </h2>
-              <div className="mt-4 space-y-4 text-base leading-relaxed text-slate-600">
+              <div className="mt-4 space-y-4 text-base leading-relaxed text-muted-foreground">
                 <p>
                   Novixa is designed for businesses that want AI that ships work — not demos. Teams
                   use Novixa to orchestrate day-to-day operations: ask an assistant, publish
@@ -85,44 +85,44 @@ export function AboutPage() {
                   return (
                     <div
                       key={service.id}
-                      className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3"
+                      className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3"
                     >
-                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary">
                         <Icon className="h-4 w-4" aria-hidden />
                       </span>
-                      <span className="text-sm font-medium text-slate-900">{service.title}</span>
+                      <span className="text-sm font-medium text-foreground">{service.title}</span>
                     </div>
                   );
                 })}
               </div>
             </div>
 
-            <aside className="rounded-[1.75rem] border border-indigo-100 bg-gradient-to-br from-indigo-50 via-white to-violet-50 p-7 sm:p-8">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600">
+            <aside className="rounded-[1.75rem] border border-border bg-gradient-to-br from-accent via-card to-card p-7 sm:p-8">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
                 Leadership
               </p>
-              <h2 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
+              <h2 className="mt-3 text-3xl font-semibold tracking-tight text-foreground">
                 {FOUNDER.name}
               </h2>
-              <p className="mt-1 text-sm font-medium text-slate-600">
+              <p className="mt-1 text-sm font-medium text-muted-foreground">
                 {FOUNDER.role} · {FOUNDER.title}
               </p>
-              <div className="mt-6 space-y-4 text-sm leading-relaxed text-slate-600">
+              <div className="mt-6 space-y-4 text-sm leading-relaxed text-muted-foreground">
                 {FOUNDER.bio.map((paragraph) => (
                   <p key={paragraph.slice(0, 24)}>{paragraph}</p>
                 ))}
               </div>
               <div className="mt-7 flex flex-wrap gap-2">
-                <span className="inline-flex items-center gap-2 rounded-full border border-indigo-100 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
-                  <Code2 className="h-3.5 w-3.5 text-indigo-600" aria-hidden />
+                <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
+                  <Code2 className="h-3.5 w-3.5 text-primary" aria-hidden />
                   Developer
                 </span>
-                <span className="inline-flex items-center gap-2 rounded-full border border-indigo-100 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
-                  <Rocket className="h-3.5 w-3.5 text-indigo-600" aria-hidden />
+                <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
+                  <Rocket className="h-3.5 w-3.5 text-primary" aria-hidden />
                   TechPreneur
                 </span>
-                <span className="inline-flex items-center gap-2 rounded-full border border-indigo-100 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
-                  <Globe2 className="h-3.5 w-3.5 text-indigo-600" aria-hidden />
+                <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
+                  <Globe2 className="h-3.5 w-3.5 text-primary" aria-hidden />
                   Liberia
                 </span>
               </div>
@@ -130,9 +130,9 @@ export function AboutPage() {
           </div>
         </section>
 
-        <section className="border-y border-slate-200/70 bg-slate-50/70 py-16 sm:py-20">
+        <section className="border-y border-border/70 bg-muted/70 py-16 sm:py-20">
           <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <h2 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
               How we work
             </h2>
             <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -141,13 +141,13 @@ export function AboutPage() {
                 return (
                   <div
                     key={value.title}
-                    className="rounded-3xl border border-slate-200 bg-white p-5"
+                    className="rounded-3xl border border-border bg-card p-5"
                   >
                     <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-900 text-white">
                       <Icon className="h-4 w-4" aria-hidden />
                     </span>
-                    <h3 className="mt-4 text-sm font-semibold text-slate-950">{value.title}</h3>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600">{value.body}</p>
+                    <h3 className="mt-4 text-sm font-semibold text-foreground">{value.title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{value.body}</p>
                   </div>
                 );
               })}

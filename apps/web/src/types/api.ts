@@ -52,6 +52,9 @@ export type AuthResponse = {
   user: User;
   organization: Organization | null;
   tokens: AuthTokens;
+  provider?: string;
+  isNewUser?: boolean;
+  selectedPlanCode?: string;
 };
 
 export type NotificationItem = {

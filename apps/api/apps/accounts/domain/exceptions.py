@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from apps.core.domain.exceptions import ConflictError, DomainError, NotFoundError
+from apps.core.domain.exceptions import (
+    AuthenticationError,
+    ConflictError,
+    DomainError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
 
 
 class UserNotFoundError(NotFoundError):
@@ -23,3 +29,13 @@ class InvalidCredentialsError(DomainError):
 class InvalidPasswordError(DomainError):
     default_message = "Current password is incorrect."
     code = "invalid_password"
+
+
+class OAuthNotConfiguredError(ServiceUnavailableError):
+    default_message = "Google sign-in is not configured."
+    code = "oauth_not_configured"
+
+
+class InvalidOAuthTokenError(AuthenticationError):
+    default_message = "Google sign-in could not be verified. Please try again."
+    code = "invalid_oauth_token"

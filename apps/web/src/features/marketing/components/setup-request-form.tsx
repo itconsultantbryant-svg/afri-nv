@@ -75,10 +75,10 @@ export function SetupRequestForm() {
     return (
       <div className="flex h-full flex-col items-start justify-center rounded-[1.75rem] border border-emerald-200 bg-emerald-50/70 p-7">
         <CheckCircle2 className="h-8 w-8 text-emerald-600" aria-hidden />
-        <h3 className="mt-4 text-xl font-semibold tracking-tight text-slate-900">
+        <h3 className="mt-4 text-xl font-semibold tracking-tight text-foreground">
           Request received.
         </h3>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-600">
+        <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
           We saved your request and will contact you at the email you provided. Nothing was charged
           and no workspace was created.
         </p>
@@ -96,7 +96,7 @@ export function SetupRequestForm() {
   return (
     <form
       onSubmit={onSubmit}
-      className="rounded-[1.75rem] border border-slate-200/80 bg-white/95 p-6 shadow-sm sm:p-7"
+      className="rounded-[1.75rem] border border-border/80 bg-card/95 p-6 shadow-sm sm:p-7"
       aria-label="Request assisted setup"
     >
       <div className="grid gap-4 sm:grid-cols-2">
@@ -107,7 +107,7 @@ export function SetupRequestForm() {
             onChange={(event) => update("name", event.target.value)}
             autoComplete="name"
             required
-            className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
           />
         </Field>
         <Field label="Work email" htmlFor="setup-email">
@@ -118,7 +118,7 @@ export function SetupRequestForm() {
             onChange={(event) => update("email", event.target.value)}
             autoComplete="email"
             required
-            className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
           />
         </Field>
         <Field label="Organization (optional)" htmlFor="setup-org">
@@ -127,7 +127,7 @@ export function SetupRequestForm() {
             value={form.organizationName}
             onChange={(event) => update("organizationName", event.target.value)}
             autoComplete="organization"
-            className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
           />
         </Field>
         <Field label="Phone / WhatsApp (optional)" htmlFor="setup-phone">
@@ -137,7 +137,7 @@ export function SetupRequestForm() {
             onChange={(event) => update("phone", event.target.value)}
             autoComplete="tel"
             inputMode="tel"
-            className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
           />
         </Field>
         <Field label="Plan of interest" htmlFor="setup-plan">
@@ -145,7 +145,7 @@ export function SetupRequestForm() {
             id="setup-plan"
             value={form.planCode}
             onChange={(event) => update("planCode", event.target.value)}
-            className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
           >
             <option value="">Not sure yet</option>
             {plans.map((plan) => (
@@ -160,7 +160,7 @@ export function SetupRequestForm() {
             id="setup-team"
             value={form.teamSize}
             onChange={(event) => update("teamSize", event.target.value as FormState["teamSize"])}
-            className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
           >
             <option value="solo">Just me</option>
             <option value="small">2-10 people</option>
@@ -178,7 +178,7 @@ export function SetupRequestForm() {
             onChange={(event) => update("message", event.target.value)}
             rows={3}
             placeholder="e.g. import our client list, set up follow-ups, and train the team"
-            className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            className="w-full resize-y rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
           />
         </Field>
       </div>
@@ -206,7 +206,7 @@ export function SetupRequestForm() {
           </>
         )}
       </button>
-      <p className="mt-3 text-center text-[11px] leading-relaxed text-slate-500">
+      <p className="mt-3 text-center text-[11px] leading-relaxed text-muted-foreground">
         No account needed. We only use these details to reply to your request.
       </p>
     </form>
@@ -224,7 +224,7 @@ function Field({
 }) {
   return (
     <div className="space-y-1.5">
-      <label htmlFor={htmlFor} className="text-xs font-medium text-slate-700">
+      <label htmlFor={htmlFor} className="text-xs font-medium text-foreground">
         {label}
       </label>
       {children}

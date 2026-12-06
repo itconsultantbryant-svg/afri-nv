@@ -19,6 +19,7 @@ from apps.accounts.application.dto import (
 from apps.accounts.infrastructure.dependencies import get_auth_service
 from apps.accounts.interfaces.serializers.serializers import (
     ChangePasswordSerializer,
+    GoogleAuthSerializer,
     LoginSerializer,
     RegisterSerializer,
     TokenPairSerializer,
@@ -123,6 +124,59 @@ class LoginView(APIView):
                 "organization": _ensure_organization(user),
                 "tokens": TokenPairSerializer(tokens).data,
             }
+        )
+
+
+class GoogleSocialAuthView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes: list[type] = []
+
+    @extend_schema(
+        request=GoogleAuthSerializer,
+        responses={200: TokenPairSerializer, 201: TokenPairSerializer},
+        tags=["auth"],
+    )
+    def post(self, request: Request) -> Response:
+        serializer = GoogleAuthSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        selected_plan = None
+        plan_code = (data.get("plan_code") or "").strip().lower()
+        if plan_code:
+            selected_plan = get_billing_service().get_public_plan(plan_code)
+            if selected_plan is None:
+                raise ValidationError(
+                    "That plan is not available. Pick a current plan to continue."
+                )
+
+        user, tokens, created = get_auth_service().login_with_google(
+            id_token=data.get("id_token", ""),
+            access_token=data.get("access_token", ""),
+            code=data.get("code", ""),
+            code_verifier=data.get("code_verifier", ""),
+            redirect_uri=data.get("redirect_uri", ""),
+            expected_nonce=data.get("nonce", ""),
+        )
+        payload = {
+            "user": _absolute_avatar(request, UserSerializer(user).data),
+            "organization": _ensure_organization(
+                # _ensure_organization expects a Django user-like object with
+                # id/email/names; UserDTO carries the same fields.
+                user,
+                workspace_name=data.get("organization_name", ""),
+            ),
+            "tokens": TokenPairSerializer(tokens).data,
+            "provider": "google",
+            "is_new_user": created,
+        }
+        if selected_plan is not None:
+            plan_payload = dict(PlanSerializer(selected_plan).data)
+            plan_payload["tagline"] = (selected_plan.features or {}).get("tagline", "")
+            payload["selected_plan"] = plan_payload
+        return Response(
+            payload,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
 
 

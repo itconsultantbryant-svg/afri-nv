@@ -10,8 +10,13 @@ export function usePublicCatalog() {
   return useQuery({
     queryKey: publicCatalogKey,
     queryFn: ({ signal }) => fetchPublicCatalog(signal),
-    staleTime: 5 * 60 * 1000,
-    retry: 1,
+    staleTime: 15 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    retry: 2,
+    retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 5000),
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 

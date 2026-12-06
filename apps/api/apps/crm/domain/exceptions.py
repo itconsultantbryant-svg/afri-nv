@@ -35,6 +35,11 @@ class ActivityNotFoundError(NotFoundError):
     code = "activity_not_found"
 
 
+class FeedbackNotFoundError(NotFoundError):
+    default_message = "Client feedback not found."
+    code = "feedback_not_found"
+
+
 class LeadAlreadyConvertedError(ValidationError):
     default_message = "Lead has already been converted."
     code = "lead_already_converted"

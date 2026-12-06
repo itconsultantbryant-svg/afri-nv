@@ -116,10 +116,19 @@ async function buildAuthResponse(raw: Record<string, unknown>): Promise<AuthResp
     organization = await fetchFirstOrganization(access);
   }
 
+  const selectedPlan = raw.selected_plan;
+  const selectedPlanCode =
+    selectedPlan && typeof selectedPlan === "object"
+      ? pickString(selectedPlan as Record<string, unknown>, "code", "id")
+      : "";
+
   return {
     user,
     organization,
     tokens: { access, refresh },
+    provider: pickString(raw, "provider") || undefined,
+    isNewUser: Boolean(raw.is_new_user ?? raw.isNewUser),
+    selectedPlanCode: selectedPlanCode || undefined,
   };
 }
 
@@ -355,20 +364,42 @@ export async function revokeSessionRequest(sessionId: string): Promise<void> {
   }
 }
 
+export type GoogleOAuthCompletion = {
+  code?: string | null;
+  codeVerifier?: string | null;
+  redirectUri?: string | null;
+  nonce?: string | null;
+  idToken?: string | null;
+  accessToken?: string | null;
+  planCode?: string | null;
+  organizationName?: string | null;
+};
+
 export async function completeGoogleOAuth(
-  idToken: string | null,
-  accessToken: string | null,
+  input: GoogleOAuthCompletion | string | null,
+  accessToken?: string | null,
 ): Promise<AuthResponse> {
+  const completion: GoogleOAuthCompletion =
+    typeof input === "string" || input === null ? { idToken: input, accessToken } : input;
+
   try {
     const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.auth.socialGoogle, {
-      id_token: idToken,
-      access_token: accessToken,
+      code: completion.code ?? "",
+      code_verifier: completion.codeVerifier ?? "",
+      redirect_uri: completion.redirectUri ?? "",
+      nonce: completion.nonce ?? "",
+      id_token: completion.idToken ?? "",
+      access_token: completion.accessToken ?? "",
+      plan_code: completion.planCode ?? "",
+      organization_name: completion.organizationName ?? "",
     });
     return buildAuthResponse(raw);
   } catch (error) {
     notAvailable("Google sign-in", error);
   }
 }
+
+export const completeGoogleOAuthCode = completeGoogleOAuth;
 
 export async function completeGithubOAuth(code: string): Promise<AuthResponse> {
   try {

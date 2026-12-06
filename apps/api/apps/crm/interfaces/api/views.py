@@ -23,6 +23,9 @@ from apps.crm.interfaces.serializers.serializers import (
     ContactSerializer,
     ContactUpdateSerializer,
     ContactWriteSerializer,
+    FeedbackSerializer,
+    FeedbackUpdateSerializer,
+    FeedbackWriteSerializer,
     LeadSerializer,
     LeadUpdateSerializer,
     LeadWriteSerializer,
@@ -43,6 +46,16 @@ def _require_org(request: Request) -> UUID:
         return UUID(str(org_id))
     except (TypeError, ValueError) as exc:
         raise ValidationError("organization_id must be a valid UUID.") from exc
+
+
+def _optional_uuid_param(request: Request, name: str) -> UUID | None:
+    value = request.query_params.get(name)
+    if not value:
+        return None
+    try:
+        return UUID(value)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError(f"{name} must be a valid UUID.") from exc
 
 
 def _with_org_from_query(request: Request) -> dict:
@@ -288,7 +301,7 @@ class ActivityListCreateView(APIView):
 
     @extend_schema(request=ActivityWriteSerializer, tags=["crm"])
     def post(self, request: Request) -> Response:
-        serializer = ActivityWriteSerializer(data=request.data)
+        serializer = ActivityWriteSerializer(data=_with_org_from_query(request))
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         org_id = data.pop("organization_id")
@@ -333,4 +346,104 @@ class ActivityAiFollowUpView(APIView):
                 "activity": ActivitySerializer(result["activity"]).data,
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+class CallListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["crm"])
+    def get(self, request: Request) -> Response:
+        items = get_crm_service().list_calls(request.user.id, _require_org(request))
+        return Response(ActivitySerializer(items, many=True).data)
+
+    @extend_schema(request=ActivityWriteSerializer, tags=["crm"])
+    def post(self, request: Request) -> Response:
+        serializer = ActivityWriteSerializer(data=_with_org_from_query(request))
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        org_id = data.pop("organization_id")
+        item = get_crm_service().create_call(request.user.id, org_id, data)
+        return Response(ActivitySerializer(item).data, status=status.HTTP_201_CREATED)
+
+
+class FeedbackListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["crm"])
+    def get(self, request: Request) -> Response:
+        items = get_crm_service().list_feedback(
+            request.user.id,
+            _require_org(request),
+            contact_id=_optional_uuid_param(request, "contact_id"),
+            company_id=_optional_uuid_param(request, "company_id"),
+        )
+        return Response(FeedbackSerializer(items, many=True).data)
+
+    @extend_schema(request=FeedbackWriteSerializer, tags=["crm"])
+    def post(self, request: Request) -> Response:
+        serializer = FeedbackWriteSerializer(data=_with_org_from_query(request))
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        org_id = data.pop("organization_id")
+        item = get_crm_service().create_feedback(request.user.id, org_id, data)
+        return Response(FeedbackSerializer(item).data, status=status.HTTP_201_CREATED)
+
+
+class FeedbackDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["crm"])
+    def get(self, request: Request, feedback_id: UUID) -> Response:
+        item = get_crm_service().get_feedback(request.user.id, feedback_id)
+        return Response(FeedbackSerializer(item).data)
+
+    @extend_schema(request=FeedbackUpdateSerializer, tags=["crm"])
+    def patch(self, request: Request, feedback_id: UUID) -> Response:
+        serializer = FeedbackUpdateSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        item = get_crm_service().update_feedback(
+            request.user.id, feedback_id, serializer.validated_data
+        )
+        return Response(FeedbackSerializer(item).data)
+
+    @extend_schema(tags=["crm"])
+    def delete(self, request: Request, feedback_id: UUID) -> Response:
+        get_crm_service().delete_feedback(request.user.id, feedback_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ClientInsightsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["crm"])
+    def get(self, request: Request, contact_id: UUID) -> Response:
+        insights = get_crm_service().client_insights(request.user.id, contact_id)
+        return Response(
+            {
+                **insights,
+                "contact": ContactSerializer(insights["contact"]).data,
+                "company": (
+                    CompanySerializer(insights["company"]).data if insights["company"] else None
+                ),
+                "recent_activities": ActivitySerializer(
+                    insights["recent_activities"], many=True
+                ).data,
+                "recent_feedback": FeedbackSerializer(
+                    insights["recent_feedback"], many=True
+                ).data,
+                "open_opportunities": OpportunitySerializer(
+                    insights["open_opportunities"], many=True
+                ).data,
+            }
+        )
+
+
+class RecommendationsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["crm"])
+    def get(self, request: Request) -> Response:
+        return Response(
+            get_crm_service().recommendations(request.user.id, _require_org(request))
         )

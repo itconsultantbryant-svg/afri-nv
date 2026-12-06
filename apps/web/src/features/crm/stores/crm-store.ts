@@ -2,7 +2,13 @@
 
 import { create } from "zustand";
 
-export type CrmTab = "pipeline" | "companies" | "contacts" | "leads" | "activities";
+export type CrmTab =
+  | "pipeline"
+  | "companies"
+  | "contacts"
+  | "clients"
+  | "leads"
+  | "activities";
 
 type CrmUiState = {
   activeTab: CrmTab;

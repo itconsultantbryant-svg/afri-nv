@@ -21,14 +21,14 @@ export default async function RegisterPage({ searchParams }: PageProps) {
 
   return (
     <div className="grid items-start gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-12">
-      <section className="rounded-3xl border border-indigo-100 bg-gradient-to-br from-indigo-50 via-violet-50 to-white p-7 sm:p-9">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600">
+      <section className="rounded-3xl border border-border bg-gradient-to-br from-accent via-card to-card p-7 sm:p-9">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
           {plan ? `${plan.name} plan` : "Start free"}
         </p>
-        <p className="mt-3 text-3xl font-semibold tracking-tight text-slate-900">
+        <p className="mt-3 text-3xl font-semibold tracking-tight text-foreground">
           {plan ? `Set up your ${plan.name} workspace.` : "Set up your Novixa workspace."}
         </p>
-        <p className="mt-3 text-sm leading-relaxed text-slate-600">
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
           {plan
             ? plan.tagline
             : "Pick a plan after you create your account. You can change or cancel before you are charged."}
@@ -36,28 +36,28 @@ export default async function RegisterPage({ searchParams }: PageProps) {
 
         {plan ? (
           <>
-            <p className="mt-6 flex items-baseline gap-1.5 text-slate-900">
+            <p className="mt-6 flex items-baseline gap-1.5 text-foreground">
               <span className="text-4xl font-bold tracking-tight">
                 {formatPlanPrice(plan.amountCents)}
               </span>
-              <span className="text-sm text-slate-500">/ month</span>
+              <span className="text-sm text-muted-foreground">/ month</span>
             </p>
-            <ul className="mt-5 space-y-2.5 text-sm text-slate-700">
+            <ul className="mt-5 space-y-2.5 text-sm text-foreground">
               {plan.features.map((feature) => (
                 <li key={feature} className="flex items-start gap-2">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden />
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
                   <span>{feature}</span>
                 </li>
               ))}
             </ul>
           </>
         ) : (
-          <ul className="mt-5 space-y-2.5 text-sm text-slate-700">
+          <ul className="mt-5 space-y-2.5 text-sm text-foreground">
             {PUBLIC_PLANS.map((item) => (
               <li key={item.code} className="flex items-start gap-2">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden />
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
                 <span>
-                  <strong className="font-medium text-slate-900">{item.name}</strong> —{" "}
+                  <strong className="font-medium text-foreground">{item.name}</strong> —{" "}
                   {formatPlanPrice(item.amountCents)}/mo
                 </span>
               </li>
@@ -65,25 +65,25 @@ export default async function RegisterPage({ searchParams }: PageProps) {
           </ul>
         )}
 
-        <div className="mt-7 space-y-3 border-t border-indigo-100 pt-5 text-xs text-slate-600">
+        <div className="mt-7 space-y-3 border-t border-border pt-5 text-xs text-muted-foreground">
           <p className="flex items-start gap-2">
-            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-600" aria-hidden />
+            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
             {DEFAULT_TRIAL.days}-day trial. We confirm the exact price, renewal date, and payment
             method before any charge.
           </p>
           <p className="flex items-start gap-2">
-            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-600" aria-hidden />
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
             Your workspace data stays private. Cancel before renewal from Billing at any time.
           </p>
         </div>
 
-        <p className="mt-6 text-xs text-slate-500">
+        <p className="mt-6 text-xs text-muted-foreground">
           Not ready?{" "}
-          <Link href="/pricing" className="font-medium text-indigo-600 hover:underline">
+          <Link href="/pricing" className="font-medium text-primary hover:underline">
             Compare plans
           </Link>{" "}
           or{" "}
-          <Link href="/#setup" className="font-medium text-indigo-600 hover:underline">
+          <Link href="/#setup" className="font-medium text-primary hover:underline">
             request assisted setup
           </Link>
           .

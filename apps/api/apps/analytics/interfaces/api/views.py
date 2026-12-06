@@ -35,23 +35,37 @@ class PublicEventCreateView(APIView):
     def post(self, request: Request) -> Response:
         if not getattr(settings, "PUBLIC_ANALYTICS_ENABLED", True):
             return Response(status=status.HTTP_204_NO_CONTENT)
-        serializer = PublicEventCreateSerializer(data=request.data)
+
+        payload = request.data
+        if isinstance(payload, dict) and isinstance(payload.get("events"), list):
+            payload = payload["events"][:50]
+        elif isinstance(payload, list):
+            payload = payload[:50]
+        else:
+            payload = [payload]
+
+        serializer = PublicEventCreateSerializer(data=payload, many=True)
         serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
-        metadata = {
-            str(key)[:40]: value
-            for key, value in (data.get("metadata") or {}).items()
-            if not any(blocked in str(key).lower() for blocked in _BLOCKED_METADATA_KEYS)
-        }
-        PublicEvent.objects.create(
-            name=data["name"],
-            path=(data.get("path") or "")[:255],
-            plan_code=(data.get("plan_code") or "")[:64],
-            session_id=(data.get("session_id") or "")[:64],
-            referrer_host=(data.get("referrer_host") or "")[:255],
-            metadata=metadata,
-        )
-        return Response({"ok": True}, status=status.HTTP_202_ACCEPTED)
+        events = []
+        for data in serializer.validated_data:
+            metadata = {
+                str(key)[:40]: value
+                for key, value in (data.get("metadata") or {}).items()
+                if not any(blocked in str(key).lower() for blocked in _BLOCKED_METADATA_KEYS)
+            }
+            events.append(
+                PublicEvent(
+                    name=data["name"],
+                    path=(data.get("path") or "")[:255],
+                    plan_code=(data.get("plan_code") or "")[:64],
+                    session_id=(data.get("session_id") or "")[:64],
+                    referrer_host=(data.get("referrer_host") or "")[:255],
+                    metadata=metadata,
+                )
+            )
+        if events:
+            PublicEvent.objects.bulk_create(events)
+        return Response({"ok": True, "count": len(events)}, status=status.HTTP_202_ACCEPTED)
 
 
 class OverviewView(APIView):

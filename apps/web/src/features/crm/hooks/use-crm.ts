@@ -18,10 +18,17 @@ import {
   fetchPipeline,
   fetchActivities,
   triggerFollowUp,
+  fetchFeedback,
+  createFeedback,
+  createCall,
+  fetchRecommendations,
+  fetchClientInsights,
 } from "@/features/crm/api/crm-api";
 import type {
+  CreateCallPayload,
   CreateCompanyPayload,
   CreateContactPayload,
+  CreateFeedbackPayload,
   CreateLeadPayload,
   CreateOpportunityPayload,
   PipelineStage,
@@ -35,6 +42,12 @@ export const crmKeys = {
   opportunities: (orgId: string | null) => [...crmKeys.all, "opportunities", orgId] as const,
   pipeline: (orgId: string | null) => [...crmKeys.all, "pipeline", orgId] as const,
   activities: (orgId: string | null) => [...crmKeys.all, "activities", orgId] as const,
+  feedback: (orgId: string | null, contactId?: string | null) =>
+    [...crmKeys.all, "feedback", orgId, contactId ?? null] as const,
+  recommendations: (orgId: string | null) =>
+    [...crmKeys.all, "recommendations", orgId] as const,
+  clientInsights: (orgId: string | null, contactId: string | null) =>
+    [...crmKeys.all, "client-insights", orgId, contactId] as const,
 };
 
 export function useCompanies() {
@@ -204,5 +217,69 @@ export function useFollowUp() {
     onError: (error) => {
       toast.error(getErrorMessage(error));
     },
+  });
+}
+
+export function useFeedback(contactId?: string | null) {
+  const orgId = useActiveOrganizationId();
+  return useQuery({
+    queryKey: crmKeys.feedback(orgId, contactId ?? null),
+    queryFn: () => fetchFeedback(orgId, contactId ?? null),
+    enabled: Boolean(orgId),
+    refetchInterval: 12000,
+  });
+}
+
+export function useCreateFeedback() {
+  const orgId = useActiveOrganizationId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateFeedbackPayload) => createFeedback(payload, orgId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: crmKeys.feedback(orgId) });
+      void queryClient.invalidateQueries({ queryKey: crmKeys.recommendations(orgId) });
+      void queryClient.invalidateQueries({ queryKey: ["crm", "client-insights", orgId] });
+      toast.success("Client feedback saved");
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error));
+    },
+  });
+}
+
+export function useCreateCall() {
+  const orgId = useActiveOrganizationId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateCallPayload) => createCall(payload, orgId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: crmKeys.activities(orgId) });
+      void queryClient.invalidateQueries({ queryKey: crmKeys.recommendations(orgId) });
+      void queryClient.invalidateQueries({ queryKey: ["crm", "client-insights", orgId] });
+      toast.success("Call logged");
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error));
+    },
+  });
+}
+
+export function useRecommendations() {
+  const orgId = useActiveOrganizationId();
+  return useQuery({
+    queryKey: crmKeys.recommendations(orgId),
+    queryFn: () => fetchRecommendations(orgId),
+    enabled: Boolean(orgId),
+    refetchInterval: 30000,
+  });
+}
+
+export function useClientInsights(contactId: string | null) {
+  const orgId = useActiveOrganizationId();
+  return useQuery({
+    queryKey: crmKeys.clientInsights(orgId, contactId),
+    queryFn: () => (contactId ? fetchClientInsights(contactId, orgId) : null),
+    enabled: Boolean(orgId && contactId),
+    refetchInterval: 30000,
   });
 }

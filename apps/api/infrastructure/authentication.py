@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.utils import timezone
 from rest_framework.request import Request
 from rest_framework_simplejwt.authentication import JWTAuthentication
@@ -50,25 +51,33 @@ class OnboardingJWTAuthentication(JWTAuthentication):
             .first()
         )
         now = timezone.now()
+        trial_active = bool(
+            subscription
+            and subscription.status == Subscription.Status.TRIALING
+            and subscription.trial_end
+            and subscription.trial_end > now
+        )
         entitled = bool(
             subscription
-            and (
-                subscription.status == Subscription.Status.ACTIVE
-                or (
-                    subscription.status == Subscription.Status.TRIALING
-                    and subscription.trial_end
-                    and subscription.trial_end > now
-                )
-            )
+            and (subscription.status == Subscription.Status.ACTIVE or trial_active)
+        )
+        # Cardless trials are entitled for the trial window when the deployment
+        # allows starting without a card. Active plans still need a ready
+        # payment method below.
+        cardless_trial_ready = bool(
+            trial_active and not getattr(settings, "TRIAL_REQUIRES_CARD", False)
         )
         payment_ready = bool(
-            subscription
-            and subscription.payment_method_ref
-            and (
-                (subscription.payment_method == "card" and subscription.auto_charge)
-                or (
-                    subscription.status == Subscription.Status.ACTIVE
-                    and subscription.payment_method in {"mtn_momo", "orange_money"}
+            cardless_trial_ready
+            or (
+                subscription
+                and subscription.payment_method_ref
+                and (
+                    (subscription.payment_method == "card" and subscription.auto_charge)
+                    or (
+                        subscription.status == Subscription.Status.ACTIVE
+                        and subscription.payment_method in {"mtn_momo", "orange_money"}
+                    )
                 )
             )
         )

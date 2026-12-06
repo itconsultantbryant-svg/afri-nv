@@ -7,6 +7,7 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
@@ -37,6 +38,35 @@ from apps.organizations.infrastructure.models import Membership, Organization
 from infrastructure.external.dodo import DodoPaymentsClient
 
 logger = logging.getLogger(__name__)
+
+# Seeding writes to Neon on every catalog/plan read unless it is guarded. The
+# flags below keep reads on the hot path side-effect free on warm instances.
+_PLANS_SEEDED_CACHE_KEY = "billing:plans_seeded:v2"
+_PUBLIC_CATALOG_CACHE_KEY = "billing:public_catalog:v2"
+_PUBLIC_CATALOG_TTL = 300
+
+
+def _cache_get(key: str):
+    try:
+        return cache.get(key)
+    except Exception:
+        logger.warning("Billing cache get failed; continuing without cache", exc_info=True)
+        return None
+
+
+def _cache_set(key: str, value, timeout: int) -> None:
+    try:
+        cache.set(key, value, timeout)
+    except Exception:
+        logger.warning("Billing cache set failed; continuing without cache", exc_info=True)
+
+
+def _cache_delete(key: str) -> None:
+    try:
+        cache.delete(key)
+    except Exception:
+        logger.warning("Billing cache delete failed; continuing without cache", exc_info=True)
+
 
 # Canonical plan catalog. Public tiers are Solo / Business / Agency. Legacy
 # Starter, Pro, and Business ($299) plans stay in the database for existing
@@ -152,6 +182,20 @@ class BillingService:
         self._dodo = dodo_client or DodoPaymentsClient()
 
     def seed_plans(self) -> None:
+        # Fast path: plans already seeded and matches the canonical catalog.
+        # This keeps catalog/plan reads from writing to Neon on every request.
+        # Verify with one cheap read instead of trusting a cache flag alone:
+        # a warm per-instance cache must never mask an empty/rolled-back DB.
+        expected = {item["code"]: item["amount_cents"] for item in DEFAULT_PLANS}
+        if len(expected) == len(DEFAULT_PLANS):
+            existing = dict(
+                Plan.objects.filter(code__in=expected).values_list("code", "amount_cents")
+            )
+            legacy_exists = Plan.objects.filter(code="business", amount_cents=29900).exists()
+            if not legacy_exists and all(existing.get(code) == amount for code, amount in expected.items()):
+                _cache_set(_PLANS_SEEDED_CACHE_KEY, 1, _PUBLIC_CATALOG_TTL)
+                return
+
         # The original Business plan was $299/mo. Rename it before creating the
         # new $49 Business tier so existing subscriptions keep their entitlements.
         legacy_business = Plan.objects.filter(code="business", amount_cents=29900).first()
@@ -186,16 +230,21 @@ class BillingService:
                 },
             )
         self._ensure_trial_charge_schedule()
+        _cache_set(_PLANS_SEEDED_CACHE_KEY, 1, _PUBLIC_CATALOG_TTL)
+        _cache_delete(_PUBLIC_CATALOG_CACHE_KEY)
 
     def public_catalog(self) -> dict:
         """Plan + payment availability for the unauthenticated marketing site."""
+        cached = _cache_get(_PUBLIC_CATALOG_CACHE_KEY)
+        if cached is not None:
+            return cached
         self.seed_plans()
         public_plans = [
             self._public_plan_dict(p)
             for p in Plan.objects.filter(is_active=True).order_by("amount_cents")
             if (p.features or {}).get("public")
         ]
-        return {
+        payload = {
             "currency": "usd",
             "plans": public_plans,
             "trial": {
@@ -217,6 +266,8 @@ class BillingService:
                 },
             },
         }
+        _cache_set(_PUBLIC_CATALOG_CACHE_KEY, payload, _PUBLIC_CATALOG_TTL)
+        return payload
 
     def get_public_plan(self, plan_code: str) -> PlanDTO | None:
         """Resolve an active, publicly sold plan (used by registration)."""

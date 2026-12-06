@@ -21,22 +21,22 @@ const billingFacts = [
 
 export default function PricingPage() {
   return (
-    <div className="novixa-public min-h-screen bg-white text-slate-900">
+    <div className="novixa-public min-h-screen bg-background text-foreground">
       <MarketingHeader />
       <main id="main-content">
-        <section className="relative overflow-hidden border-b border-slate-200/70">
+        <section className="relative overflow-hidden border-b border-border/70">
           <div
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_55%_at_50%_-10%,rgba(129,140,248,0.3),transparent_60%)]"
             aria-hidden
           />
           <div className="relative mx-auto max-w-6xl px-5 pb-8 pt-16 text-center sm:px-8 sm:pt-24">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-600">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
               {siteConfig.name} pricing
             </p>
-            <h1 className="mx-auto mt-4 max-w-3xl text-balance text-4xl font-semibold tracking-[-0.035em] text-slate-950 sm:text-5xl">
+            <h1 className="mx-auto mt-4 max-w-3xl text-balance text-4xl font-semibold tracking-[-0.035em] text-foreground sm:text-5xl">
               Pick the capacity you need. Change it as you grow.
             </h1>
-            <p className="mx-auto mt-5 max-w-2xl text-balance text-base leading-relaxed text-slate-600">
+            <p className="mx-auto mt-5 max-w-2xl text-balance text-base leading-relaxed text-muted-foreground">
               Solo, Business, and Agency plans all include the core workspace. The difference is
               seats, module depth, and the level of setup help you want.
             </p>
@@ -47,44 +47,44 @@ export default function PricingPage() {
         <PricingSection showHeading={false} compact={false} />
 
         <section className="mx-auto max-w-6xl px-5 pb-16 sm:px-8">
-          <div className="grid gap-4 rounded-[1.75rem] border border-slate-200 bg-slate-50/70 p-6 sm:grid-cols-3 sm:p-8">
+          <div className="grid gap-4 rounded-[1.75rem] border border-border bg-muted/70 p-6 sm:grid-cols-3 sm:p-8">
             <div>
-              <CreditCard className="h-5 w-5 text-indigo-600" aria-hidden />
-              <h2 className="mt-3 text-sm font-semibold text-slate-900">Card payments</h2>
-              <p className="mt-1 text-sm leading-relaxed text-slate-600">
+              <CreditCard className="h-5 w-5 text-primary" aria-hidden />
+              <h2 className="mt-3 text-sm font-semibold text-foreground">Card payments</h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 When card checkout is enabled, you confirm the card and renewal terms before the
                 trial ends.
               </p>
             </div>
             <div>
-              <Smartphone className="h-5 w-5 text-indigo-600" aria-hidden />
-              <h2 className="mt-3 text-sm font-semibold text-slate-900">Mobile money</h2>
-              <p className="mt-1 text-sm leading-relaxed text-slate-600">
+              <Smartphone className="h-5 w-5 text-primary" aria-hidden />
+              <h2 className="mt-3 text-sm font-semibold text-foreground">Mobile money</h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 MTN Mobile Money and Orange Money requests show up only when the merchant numbers
                 are active. Requests are reviewed before activation.
               </p>
             </div>
             <div>
-              <ReceiptText className="h-5 w-5 text-indigo-600" aria-hidden />
-              <h2 className="mt-3 text-sm font-semibold text-slate-900">
+              <ReceiptText className="h-5 w-5 text-primary" aria-hidden />
+              <h2 className="mt-3 text-sm font-semibold text-foreground">
                 Subscription vs client invoices
               </h2>
-              <p className="mt-1 text-sm leading-relaxed text-slate-600">
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 These plans cover your Novixa subscription only. They are not a client invoicing or
                 client payment service.
               </p>
             </div>
           </div>
 
-          <div className="mt-8 rounded-[1.75rem] border border-indigo-100 bg-indigo-50/50 p-6 sm:p-8">
+          <div className="mt-8 rounded-[1.75rem] border border-border bg-accent/50 p-6 sm:p-8">
             <div className="flex items-start gap-3">
-              <Info className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600" aria-hidden />
+              <Info className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">Billing facts to know</h2>
-                <ul className="mt-3 grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
+                <h2 className="text-sm font-semibold text-foreground">Billing facts to know</h2>
+                <ul className="mt-3 grid gap-2 text-sm text-foreground sm:grid-cols-2">
                   {billingFacts.map((fact) => (
                     <li key={fact} className="flex items-start gap-2">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden />
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
                       <span>{fact}</span>
                     </li>
                   ))}

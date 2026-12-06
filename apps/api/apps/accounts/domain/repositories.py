@@ -22,12 +22,13 @@ class AbstractUserRepository(ABC):
         self,
         *,
         email: str,
-        password: str,
+        password: str | None,
         first_name: str = "",
         last_name: str = "",
         is_staff: bool = False,
         is_superuser: bool = False,
         is_active: bool = True,
+        is_email_verified: bool = False,
     ) -> UserEntity: ...
 
     @abstractmethod

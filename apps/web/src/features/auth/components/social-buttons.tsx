@@ -3,9 +3,12 @@
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSocialAuth } from "@/features/auth/hooks/use-auth";
+import { isDemoMode } from "@/lib/constants";
 
 export function SocialButtons() {
   const social = useSocialAuth();
+  const googleConfigured =
+    isDemoMode() || Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim());
 
   return (
     <div className="space-y-3">
@@ -22,9 +25,10 @@ export function SocialButtons() {
         <Button
           type="button"
           variant="outline"
-          disabled={social.isPending}
+          disabled={social.isPending || !googleConfigured}
           onClick={() => social.mutate("google")}
           aria-label="Continue with Google"
+          title={googleConfigured ? undefined : "Google sign-in is not configured yet"}
         >
           {social.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />

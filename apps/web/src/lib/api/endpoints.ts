@@ -105,6 +105,11 @@ export const API_ENDPOINTS = {
     activities: "/crm/activities/",
     activity: (id: string) => `/crm/activities/${id}/`,
     followUp: (id: string) => `/crm/activities/${id}/ai-follow-up/`,
+    calls: "/crm/calls/",
+    feedback: "/crm/feedback/",
+    feedbackDetail: (id: string) => `/crm/feedback/${id}/`,
+    clientInsights: (contactId: string) => `/crm/clients/${contactId}/insights/`,
+    recommendations: "/crm/recommendations/",
   },
   support: {
     channels: "/support/channels/",

@@ -8,6 +8,7 @@ from apps.crm.application.dto import (
     ActivityDTO,
     CompanyDTO,
     ContactDTO,
+    FeedbackDTO,
     LeadDTO,
     NoteDTO,
     OpportunityDTO,
@@ -287,6 +288,19 @@ class ActivityWriteSerializer(serializers.Serializer):
     completed_at = serializers.DateTimeField(required=False, allow_null=True)
     related_type = serializers.CharField(required=False, allow_blank=True, default="")
     related_id = serializers.UUIDField(required=False, allow_null=True)
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
+    company_id = serializers.UUIDField(required=False, allow_null=True)
+    opportunity_id = serializers.UUIDField(required=False, allow_null=True)
+    direction = serializers.ChoiceField(
+        choices=["", "inbound", "outbound"], required=False, allow_blank=True, default=""
+    )
+    outcome = serializers.CharField(required=False, allow_blank=True, default="", max_length=128)
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+    duration_minutes = serializers.IntegerField(
+        required=False, allow_null=True, min_value=0
+    )
+    recording_url = serializers.URLField(required=False, allow_blank=True, default="")
+    transcript = serializers.CharField(required=False, allow_blank=True, default="")
     assignee_id = serializers.UUIDField(required=False, allow_null=True)
 
 
@@ -297,6 +311,19 @@ class ActivityUpdateSerializer(serializers.Serializer):
     completed_at = serializers.DateTimeField(required=False, allow_null=True)
     related_type = serializers.CharField(required=False, allow_blank=True)
     related_id = serializers.UUIDField(required=False, allow_null=True)
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
+    company_id = serializers.UUIDField(required=False, allow_null=True)
+    opportunity_id = serializers.UUIDField(required=False, allow_null=True)
+    direction = serializers.ChoiceField(
+        choices=["", "inbound", "outbound"], required=False, allow_blank=True
+    )
+    outcome = serializers.CharField(required=False, allow_blank=True, max_length=128)
+    notes = serializers.CharField(required=False, allow_blank=True)
+    duration_minutes = serializers.IntegerField(
+        required=False, allow_null=True, min_value=0
+    )
+    recording_url = serializers.URLField(required=False, allow_blank=True)
+    transcript = serializers.CharField(required=False, allow_blank=True)
     assignee_id = serializers.UUIDField(required=False, allow_null=True)
 
 
@@ -312,6 +339,15 @@ class ActivitySerializer(serializers.Serializer):
     assignee_id = serializers.UUIDField(allow_null=True)
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
+    contact_id = serializers.UUIDField(allow_null=True, required=False)
+    company_id = serializers.UUIDField(allow_null=True, required=False)
+    opportunity_id = serializers.UUIDField(allow_null=True, required=False)
+    direction = serializers.CharField(required=False, allow_blank=True)
+    outcome = serializers.CharField(required=False, allow_blank=True)
+    notes = serializers.CharField(required=False, allow_blank=True)
+    duration_minutes = serializers.IntegerField(allow_null=True, required=False)
+    recording_url = serializers.CharField(required=False, allow_blank=True)
+    transcript = serializers.CharField(required=False, allow_blank=True)
 
     def to_representation(self, instance: ActivityDTO | dict) -> dict:
         if isinstance(instance, ActivityDTO):
@@ -325,6 +361,101 @@ class ActivitySerializer(serializers.Serializer):
                 "related_type": instance.related_type,
                 "related_id": str(instance.related_id) if instance.related_id else None,
                 "assignee_id": str(instance.assignee_id) if instance.assignee_id else None,
+                "created_at": instance.created_at,
+                "updated_at": instance.updated_at,
+                "contact_id": str(instance.contact_id) if instance.contact_id else None,
+                "company_id": str(instance.company_id) if instance.company_id else None,
+                "opportunity_id": str(instance.opportunity_id)
+                if instance.opportunity_id
+                else None,
+                "direction": instance.direction,
+                "outcome": instance.outcome,
+                "notes": instance.notes,
+                "duration_minutes": instance.duration_minutes,
+                "recording_url": instance.recording_url,
+                "transcript": instance.transcript,
+            }
+        return super().to_representation(instance)
+
+
+class FeedbackWriteSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
+    company_id = serializers.UUIDField(required=False, allow_null=True)
+    opportunity_id = serializers.UUIDField(required=False, allow_null=True)
+    activity_id = serializers.UUIDField(required=False, allow_null=True)
+    source = serializers.ChoiceField(
+        choices=["call", "email", "meeting", "support", "survey", "manual"],
+        required=False,
+        default="manual",
+    )
+    rating = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=5)
+    sentiment = serializers.ChoiceField(
+        choices=["positive", "neutral", "negative"], required=False
+    )
+    comment = serializers.CharField()
+    tags = serializers.ListField(
+        child=serializers.CharField(max_length=64), required=False, default=list
+    )
+    follow_up_required = serializers.BooleanField(required=False)
+
+
+class FeedbackUpdateSerializer(serializers.Serializer):
+    contact_id = serializers.UUIDField(required=False, allow_null=True)
+    company_id = serializers.UUIDField(required=False, allow_null=True)
+    opportunity_id = serializers.UUIDField(required=False, allow_null=True)
+    activity_id = serializers.UUIDField(required=False, allow_null=True)
+    source = serializers.ChoiceField(
+        choices=["call", "email", "meeting", "support", "survey", "manual"], required=False
+    )
+    rating = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=5)
+    sentiment = serializers.ChoiceField(
+        choices=["positive", "neutral", "negative"], required=False
+    )
+    comment = serializers.CharField(required=False)
+    tags = serializers.ListField(
+        child=serializers.CharField(max_length=64), required=False
+    )
+    follow_up_required = serializers.BooleanField(required=False)
+
+
+class FeedbackSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    organization_id = serializers.UUIDField()
+    contact_id = serializers.UUIDField(allow_null=True)
+    company_id = serializers.UUIDField(allow_null=True)
+    opportunity_id = serializers.UUIDField(allow_null=True)
+    activity_id = serializers.UUIDField(allow_null=True)
+    source = serializers.CharField()
+    rating = serializers.IntegerField(allow_null=True)
+    sentiment = serializers.CharField()
+    comment = serializers.CharField()
+    tags = serializers.ListField(child=serializers.CharField())
+    follow_up_required = serializers.BooleanField()
+    created_by_id = serializers.UUIDField(allow_null=True)
+    created_at = serializers.DateTimeField()
+    updated_at = serializers.DateTimeField()
+
+    def to_representation(self, instance: FeedbackDTO | dict) -> dict:
+        if isinstance(instance, FeedbackDTO):
+            return {
+                "id": str(instance.id),
+                "organization_id": str(instance.organization_id),
+                "contact_id": str(instance.contact_id) if instance.contact_id else None,
+                "company_id": str(instance.company_id) if instance.company_id else None,
+                "opportunity_id": str(instance.opportunity_id)
+                if instance.opportunity_id
+                else None,
+                "activity_id": str(instance.activity_id) if instance.activity_id else None,
+                "source": instance.source,
+                "rating": instance.rating,
+                "sentiment": instance.sentiment,
+                "comment": instance.comment,
+                "tags": instance.tags,
+                "follow_up_required": instance.follow_up_required,
+                "created_by_id": str(instance.created_by_id)
+                if instance.created_by_id
+                else None,
                 "created_at": instance.created_at,
                 "updated_at": instance.updated_at,
             }

@@ -4,7 +4,7 @@
   "installCommand": "python -m pip install --upgrade pip && python -m pip install -r requirements/production.txt",
   "functions": {
     "config/wsgi.py": {
-      "maxDuration": 300,
+      "maxDuration": 60,
       "memory": 1024,
       "excludeFiles": "{**/tests/**,**/__pycache__/**,**/*.pyc,media/**,staticfiles/**,.venv/**,.env*,.pytest_cache/**,.mypy_cache/**,.ruff_cache/**}"
     }

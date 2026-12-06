@@ -191,6 +191,11 @@ class CrmActivity(BaseModel):
         TASK = "task", "Task"
         FOLLOW_UP = "follow_up", "Follow Up"
 
+    class Direction(models.TextChoices):
+        INBOUND = "inbound", "Inbound"
+        OUTBOUND = "outbound", "Outbound"
+        UNKNOWN = "", "Not recorded"
+
     organization = models.ForeignKey(
         "organizations.Organization",
         on_delete=models.CASCADE,
@@ -202,6 +207,35 @@ class CrmActivity(BaseModel):
     completed_at = models.DateTimeField(null=True, blank=True)
     related_type = models.CharField(max_length=64, blank=True, default="")
     related_id = models.UUIDField(null=True, blank=True)
+    contact = models.ForeignKey(
+        Contact,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="activities",
+    )
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="activities",
+    )
+    opportunity = models.ForeignKey(
+        Opportunity,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="activities",
+    )
+    direction = models.CharField(
+        max_length=32, choices=Direction.choices, default=Direction.UNKNOWN, blank=True
+    )
+    outcome = models.CharField(max_length=128, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+    duration_minutes = models.PositiveIntegerField(null=True, blank=True)
+    recording_url = models.URLField(blank=True, default="")
+    transcript = models.TextField(blank=True, default="")
     assignee = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -213,7 +247,96 @@ class CrmActivity(BaseModel):
     class Meta:
         db_table = "crm_activity"
         ordering = ("-created_at",)
-        indexes = [models.Index(fields=["organization", "type"])]
+        indexes = [
+            models.Index(fields=["organization", "type"]),
+            models.Index(fields=["organization", "contact"]),
+            models.Index(fields=["organization", "company"]),
+        ]
 
     def __str__(self) -> str:
         return self.subject
+
+
+class ClientFeedback(BaseModel):
+    class Source(models.TextChoices):
+        CALL = "call", "Call"
+        EMAIL = "email", "Email"
+        MEETING = "meeting", "Meeting"
+        SUPPORT = "support", "Support"
+        SURVEY = "survey", "Survey"
+        MANUAL = "manual", "Manual entry"
+
+    class Sentiment(models.TextChoices):
+        POSITIVE = "positive", "Positive"
+        NEUTRAL = "neutral", "Neutral"
+        NEGATIVE = "negative", "Negative"
+
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        related_name="crm_client_feedback",
+    )
+    contact = models.ForeignKey(
+        Contact,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="feedback_entries",
+    )
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="feedback_entries",
+    )
+    opportunity = models.ForeignKey(
+        Opportunity,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="feedback_entries",
+    )
+    activity = models.ForeignKey(
+        CrmActivity,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="feedback_entries",
+    )
+    source = models.CharField(
+        max_length=32, choices=Source.choices, default=Source.MANUAL, db_index=True
+    )
+    rating = models.PositiveIntegerField(null=True, blank=True)
+    sentiment = models.CharField(
+        max_length=32, choices=Sentiment.choices, default=Sentiment.NEUTRAL, db_index=True
+    )
+    comment = models.TextField()
+    tags = models.JSONField(default=list, blank=True)
+    follow_up_required = models.BooleanField(default=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="crm_client_feedback",
+    )
+
+    class Meta:
+        db_table = "crm_client_feedback"
+        ordering = ("-created_at",)
+        indexes = [
+            models.Index(fields=["organization", "contact"]),
+            models.Index(fields=["organization", "company"]),
+            models.Index(fields=["organization", "created_at"]),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                check=models.Q(rating__isnull=True)
+                | models.Q(rating__gte=1, rating__lte=5),
+                name="crm_feedback_rating_between_1_and_5",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.comment[:60]

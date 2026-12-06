@@ -13,6 +13,7 @@ import {
   TrendingUp,
   Phone,
   Mail,
+  HeartHandshake,
 } from "lucide-react";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -55,6 +56,7 @@ import {
   useActivities,
   useFollowUp,
 } from "@/features/crm/hooks/use-crm";
+import { ClientManagementPanel } from "@/features/crm/components/client-management-panel";
 import { useCrmStore } from "@/features/crm/stores/crm-store";
 import {
   PIPELINE_STAGES,
@@ -1246,6 +1248,23 @@ function PipelineSummary() {
   );
 }
 
+function ClientsTab() {
+  const { data: contacts = [] } = useContacts();
+  const { data: companies = [] } = useCompanies();
+  const { data: activities = [] } = useActivities();
+  const { data: pipeline } = usePipeline();
+  const opportunities = pipeline?.stages.flatMap((stage) => stage.opportunities) ?? [];
+
+  return (
+    <ClientManagementPanel
+      contacts={contacts}
+      companies={companies}
+      opportunities={opportunities}
+      activities={activities}
+    />
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Main workspace
 // ---------------------------------------------------------------------------
@@ -1257,7 +1276,7 @@ export function CrmWorkspace() {
     <div>
       <PageHeader
         title="CRM"
-        description="Manage your pipeline, companies, contacts, and leads in one place."
+        description="Manage your pipeline, clients, calls, feedback, and next actions in one place."
       />
 
       <PipelineSummary />
@@ -1275,6 +1294,10 @@ export function CrmWorkspace() {
           <TabsTrigger value="contacts" className="flex items-center gap-1.5">
             <Users className="h-3.5 w-3.5" aria-hidden />
             Contacts
+          </TabsTrigger>
+          <TabsTrigger value="clients" className="flex items-center gap-1.5">
+            <HeartHandshake className="h-3.5 w-3.5" aria-hidden />
+            Clients
           </TabsTrigger>
           <TabsTrigger value="leads" className="flex items-center gap-1.5">
             <UserPlus className="h-3.5 w-3.5" aria-hidden />
@@ -1296,6 +1319,10 @@ export function CrmWorkspace() {
 
         <TabsContent value="contacts">
           <ContactsTab />
+        </TabsContent>
+
+        <TabsContent value="clients">
+          <ClientsTab />
         </TabsContent>
 
         <TabsContent value="leads">

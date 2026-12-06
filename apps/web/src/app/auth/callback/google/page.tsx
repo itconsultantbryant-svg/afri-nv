@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { completeGoogleOAuth } from "@/features/auth/api/auth-api";
+import { GOOGLE_OAUTH_STORAGE_KEYS } from "@/features/auth/hooks/use-auth";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
 import { useOrganizationsStore } from "@/features/organizations/stores/organizations-store";
 import { ROUTES } from "@/lib/constants";
@@ -17,6 +19,24 @@ function readHashParams(): URLSearchParams {
   return new URLSearchParams(hash);
 }
 
+function storedValue(key: string): string {
+  try {
+    return window.sessionStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function clearGoogleOAuthStorage(): void {
+  try {
+    Object.values(GOOGLE_OAUTH_STORAGE_KEYS).forEach((key) => {
+      window.sessionStorage.removeItem(key);
+    });
+  } catch {
+    // Storage may be unavailable in restricted browser contexts.
+  }
+}
+
 export default function GoogleCallbackPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -28,16 +48,41 @@ export default function GoogleCallbackPage() {
       try {
         const hash = readHashParams();
         const query = new URLSearchParams(window.location.search);
+        const oauthError = query.get("error") || hash.get("error");
+        if (oauthError) {
+          throw new Error("Google sign-in was cancelled or denied.");
+        }
+
+        const code = query.get("code");
+        const state = query.get("state") ?? "";
+        const expectedState = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.state);
+        const verifier = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.verifier);
+        const nonce = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.nonce);
+        const redirectUri = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.redirectUri);
+        const planCode = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.planCode);
         const idToken = hash.get("id_token") || query.get("id_token");
         const accessToken = hash.get("access_token") || query.get("access_token");
 
-        if (!idToken && !accessToken) {
-          throw new Error(
-            "Missing Google token. Configure OAuth or use the stub Google button in development.",
-          );
+        if (expectedState && state !== expectedState) {
+          throw new Error("Google sign-in state did not match. Please try again.");
+        }
+        if (!code && !idToken && !accessToken) {
+          throw new Error("Missing Google authorization response. Please try again.");
+        }
+        if (code && (!verifier || !redirectUri)) {
+          throw new Error("Google PKCE details were lost. Please sign in again.");
         }
 
-        const response = await completeGoogleOAuth(idToken, accessToken);
+        const response = await completeGoogleOAuth({
+          code,
+          codeVerifier: verifier,
+          redirectUri,
+          nonce,
+          idToken,
+          accessToken,
+          planCode: planCode || undefined,
+        });
+        clearGoogleOAuthStorage();
         if (cancelled) return;
 
         useAuthStore.getState().setSession({
@@ -49,14 +94,20 @@ export default function GoogleCallbackPage() {
         if (response.organization?.id) {
           useOrganizationsStore.getState().setActiveOrganizationId(response.organization.id);
         }
-        router.replace(
+
+        const destination =
           response.user.isStaff || response.user.isSuperuser
             ? ROUTES.admin
-            : response.organization
-              ? ROUTES.dashboard
-              : ROUTES.onboarding,
+            : response.isNewUser || !response.organization
+              ? ROUTES.onboarding
+              : ROUTES.dashboard;
+        router.replace(
+          response.selectedPlanCode && destination === ROUTES.onboarding
+            ? `${ROUTES.onboarding}?plan=${encodeURIComponent(response.selectedPlanCode)}`
+            : destination,
         );
       } catch (err) {
+        clearGoogleOAuthStorage();
         if (!cancelled) setError(getErrorMessage(err));
       }
     }
@@ -68,11 +119,21 @@ export default function GoogleCallbackPage() {
   }, [router]);
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-6">
+    <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
       {error ? (
-        <p className="text-destructive max-w-md text-center text-sm" role="alert">
-          {error}
-        </p>
+        <>
+          <p className="text-destructive max-w-md text-sm" role="alert">
+            {error}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 text-sm font-medium">
+            <Link href={ROUTES.login} className="text-primary hover:underline">
+              Back to sign in
+            </Link>
+            <Link href={ROUTES.register} className="text-primary hover:underline">
+              Create account
+            </Link>
+          </div>
+        </>
       ) : (
         <>
           <Loader2 className="text-primary h-6 w-6 animate-spin" aria-hidden />

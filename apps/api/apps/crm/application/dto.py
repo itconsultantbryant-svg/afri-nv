@@ -96,6 +96,34 @@ class ActivityDTO:
     assignee_id: UUID | None
     created_at: datetime
     updated_at: datetime
+    contact_id: UUID | None = None
+    company_id: UUID | None = None
+    opportunity_id: UUID | None = None
+    direction: str = ""
+    outcome: str = ""
+    notes: str = ""
+    duration_minutes: int | None = None
+    recording_url: str = ""
+    transcript: str = ""
+
+
+@dataclass(slots=True)
+class FeedbackDTO:
+    id: UUID
+    organization_id: UUID
+    contact_id: UUID | None
+    company_id: UUID | None
+    opportunity_id: UUID | None
+    activity_id: UUID | None
+    source: str
+    rating: int | None
+    sentiment: str
+    comment: str
+    tags: list
+    follow_up_required: bool
+    created_by_id: UUID | None
+    created_at: datetime
+    updated_at: datetime
 
 
 @dataclass(slots=True)

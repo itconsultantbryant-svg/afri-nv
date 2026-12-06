@@ -54,7 +54,9 @@ class PublicCatalogView(APIView):
 
     @extend_schema(tags=["billing"])
     def get(self, request: Request) -> Response:
-        return Response(get_billing_service().public_catalog())
+        response = Response(get_billing_service().public_catalog())
+        response["Cache-Control"] = "public, max-age=300, stale-while-revalidate=600"
+        return response
 
 
 class StartTrialView(APIView):
