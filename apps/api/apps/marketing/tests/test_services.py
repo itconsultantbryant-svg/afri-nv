@@ -15,7 +15,7 @@ from apps.organizations.infrastructure.dependencies import get_organization_serv
 @pytest.mark.unit
 def test_marketing_generate_and_improve() -> None:
     auth = get_auth_service()
-    user = auth.register(RegisterUserDTO(email="mkt@novixa.ai", password="securepass123")).user
+    user, _ = auth.register(RegisterUserDTO(email="mkt@novixa.ai", password="securepass123"))
     org = get_organization_service().create(
         user.id, CreateOrganizationDTO(name="Mkt Org", slug="mkt-org")
     )

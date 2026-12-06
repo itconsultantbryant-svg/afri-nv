@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 from uuid import UUID, uuid4
 
+from django.conf import settings
 from django.utils import timezone
 
 from apps.billing.application.dto import InvoiceDTO, PlanDTO, SubscriptionDTO, UsageDTO
@@ -30,27 +31,106 @@ from apps.organizations.domain.repositories import AbstractMembershipRepository
 from apps.organizations.infrastructure.models import Organization
 from infrastructure.external.dodo import DodoPaymentsClient
 
+# Canonical plan catalog. Public tiers are Solo / Business / Agency. Legacy
+# Starter, Pro, and Business ($299) plans stay in the database for existing
+# subscriptions, but are hidden from public pricing and new checkouts.
 DEFAULT_PLANS = [
     {
-        "code": "starter",
-        "name": "Starter",
-        "amount_cents": 2900,
-        "trial_days": 15,
-        "features": {"seats": 5, "ai_tokens": -1, "unlimited_trial": True},
-    },
-    {
-        "code": "pro",
-        "name": "Pro",
-        "amount_cents": 9900,
-        "trial_days": 15,
-        "features": {"seats": 25, "ai_tokens": -1, "unlimited_trial": True},
+        "code": "solo",
+        "name": "Solo",
+        "amount_cents": 1900,
+        "trial_days": 14,
+        "features": {
+            "public": True,
+            "seats": 1,
+            "ai_tokens": -1,
+            "unlimited_trial": True,
+            "tagline": "For one operator who wants AI doing the busywork.",
+            "highlights": [
+                "1 workspace seat",
+                "AI Assistant + knowledge base",
+                "Workflow Studio and automations",
+                "Email support",
+            ],
+        },
     },
     {
         "code": "business",
         "name": "Business",
+        "amount_cents": 4900,
+        "trial_days": 14,
+        "features": {
+            "public": True,
+            "highlighted": True,
+            "seats": 10,
+            "ai_tokens": -1,
+            "unlimited_trial": True,
+            "tagline": "For small teams running sales, support, and delivery together.",
+            "highlights": [
+                "Up to 10 seats",
+                "CRM, Support inbox, and Marketing Studio",
+                "Shared knowledge and automations",
+                "Priority email support",
+            ],
+        },
+    },
+    {
+        "code": "agency",
+        "name": "Agency",
+        "amount_cents": 9900,
+        "trial_days": 14,
+        "features": {
+            "public": True,
+            "seats": 25,
+            "ai_tokens": -1,
+            "unlimited_trial": True,
+            "tagline": "For agencies and multi-client teams that need room to grow.",
+            "highlights": [
+                "Up to 25 seats",
+                "Unlimited workspaces and organizations",
+                "AI agents for client operations",
+                "Assisted onboarding and priority support",
+            ],
+        },
+    },
+    {
+        "code": "starter",
+        "name": "Starter (legacy)",
+        "amount_cents": 2900,
+        "trial_days": 14,
+        "features": {
+            "public": False,
+            "legacy": True,
+            "seats": 5,
+            "ai_tokens": -1,
+            "unlimited_trial": True,
+        },
+    },
+    {
+        "code": "pro",
+        "name": "Pro (legacy)",
+        "amount_cents": 9900,
+        "trial_days": 14,
+        "features": {
+            "public": False,
+            "legacy": True,
+            "seats": 25,
+            "ai_tokens": -1,
+            "unlimited_trial": True,
+        },
+    },
+    {
+        "code": "business_legacy",
+        "name": "Business (legacy)",
         "amount_cents": 29900,
-        "trial_days": 15,
-        "features": {"seats": 100, "ai_tokens": -1, "unlimited_trial": True},
+        "trial_days": 14,
+        "features": {
+            "public": False,
+            "legacy": True,
+            "seats": 100,
+            "ai_tokens": -1,
+            "unlimited_trial": True,
+        },
     },
 ]
 
@@ -65,7 +145,25 @@ class BillingService:
         self._dodo = dodo_client or DodoPaymentsClient()
 
     def seed_plans(self) -> None:
+        # The original Business plan was $299/mo. Rename it before creating the
+        # new $49 Business tier so existing subscriptions keep their entitlements.
+        legacy_business = Plan.objects.filter(code="business", amount_cents=29900).first()
+        if legacy_business is not None:
+            if not Plan.objects.filter(code="business_legacy").exists():
+                legacy_business.code = "business_legacy"
+                legacy_business.name = "Business (legacy)"
+                legacy_business.is_active = False
+                legacy_business.save(update_fields=["code", "name", "is_active", "updated_at"])
+            else:
+                # A previous seed already created the archive row; hide the
+                # duplicate instead of risking a unique-code conflict.
+                legacy_business.is_active = False
+                legacy_business.save(update_fields=["is_active", "updated_at"])
+
+        trial_days = max(int(getattr(settings, "TRIAL_DAYS", 14) or 0), 1)
         for item in DEFAULT_PLANS:
+            features = dict(item["features"])
+            features.setdefault("public", False)
             Plan.objects.update_or_create(
                 code=item["code"],
                 defaults={
@@ -73,12 +171,130 @@ class BillingService:
                     "amount_cents": item["amount_cents"],
                     "currency": "usd",
                     "interval": Plan.Interval.MONTH,
-                    "trial_days": int(item.get("trial_days", 15)),
-                    "features": item["features"],
+                    "trial_days": trial_days
+                    if features.get("public")
+                    else int(item.get("trial_days", trial_days)),
+                    "features": features,
                     "is_active": True,
                 },
             )
         self._ensure_trial_charge_schedule()
+
+    def public_catalog(self) -> dict:
+        """Plan + payment availability for the unauthenticated marketing site."""
+        self.seed_plans()
+        public_plans = [
+            self._public_plan_dict(p)
+            for p in Plan.objects.filter(is_active=True).order_by("amount_cents")
+            if (p.features or {}).get("public")
+        ]
+        return {
+            "currency": "usd",
+            "plans": public_plans,
+            "trial": {
+                "days": int(getattr(settings, "TRIAL_DAYS", 14) or 0),
+                "requires_card": bool(getattr(settings, "TRIAL_REQUIRES_CARD", True)),
+            },
+            "payment_methods": {
+                "card": {
+                    "enabled": bool(getattr(settings, "DODO_API_KEY", "")) or self._dodo.is_stub,
+                    "label": "Card",
+                },
+                "mtn_momo": {
+                    "enabled": bool(getattr(settings, "MTN_MOMO_NUMBER", "")),
+                    "label": "MTN Mobile Money",
+                },
+                "orange_money": {
+                    "enabled": bool(getattr(settings, "ORANGE_MONEY_NUMBER", "")),
+                    "label": "Orange Money",
+                },
+            },
+        }
+
+    def get_public_plan(self, plan_code: str) -> PlanDTO | None:
+        """Resolve an active, publicly sold plan (used by registration)."""
+        self.seed_plans()
+        plan = Plan.objects.filter(code=(plan_code or "").strip().lower(), is_active=True).first()
+        if plan is None or not (plan.features or {}).get("public"):
+            return None
+        return self._plan_dto(plan)
+
+    @staticmethod
+    def _public_plan_dict(plan: Plan) -> dict:
+        features = plan.features or {}
+        return {
+            "id": str(plan.id),
+            "code": plan.code,
+            "name": plan.name,
+            "amount_cents": plan.amount_cents,
+            "currency": plan.currency,
+            "interval": plan.interval,
+            "trial_days": plan.trial_days,
+            "tagline": features.get("tagline", ""),
+            "features": features,
+            "is_active": plan.is_active,
+        }
+
+    def start_trial(self, actor_id: UUID, organization_id: UUID, plan_code: str) -> dict:
+        """Start a cardless trial when TRIAL_REQUIRES_CARD is disabled.
+
+        Duplicate submits are idempotent: an existing trial on the same plan is
+        returned unchanged instead of creating a second subscription.
+        """
+        self._require_owner_or_admin(actor_id, organization_id)
+        if bool(getattr(settings, "TRIAL_REQUIRES_CARD", True)):
+            raise ValidationError(
+                "This workspace requires a card before the trial can start. Use checkout instead."
+            )
+        plan = self.get_public_plan(plan_code)
+        if plan is None:
+            raise PlanNotFoundError()
+        trial_days = int(getattr(settings, "TRIAL_DAYS", 0) or plan.trial_days or 0)
+        if trial_days <= 0:
+            raise ValidationError("Trials are not available right now.")
+
+        existing = (
+            Subscription.objects.filter(organization_id=organization_id)
+            .exclude(status=Subscription.Status.CANCELLED)
+            .select_related("plan")
+            .order_by("-created_at")
+            .first()
+        )
+        if existing is not None:
+            if (
+                existing.status == Subscription.Status.TRIALING
+                and existing.plan_id == plan.id
+                and existing.trial_end is not None
+            ):
+                return self._trial_payload(existing, trial_days)
+            raise ValidationError("This workspace already has a subscription.")
+
+        now = timezone.now()
+        sub = Subscription.objects.create(
+            organization_id=organization_id,
+            plan_id=plan.id,
+            status=Subscription.Status.TRIALING,
+            current_period_start=now,
+            current_period_end=now + timedelta(days=30),
+            trial_end=now + timedelta(days=trial_days),
+            payment_method="none",
+            auto_charge=False,
+        )
+        Organization.objects.filter(pk=organization_id).update(
+            plan=self._organization_plan(plan.code)
+        )
+        return self._trial_payload(sub, trial_days)
+
+    @staticmethod
+    def _trial_payload(sub: Subscription, trial_days: int) -> dict:
+        return {
+            "subscription": BillingService._subscription_dto(sub),
+            "plan_code": sub.plan.code,
+            "trial_days": trial_days,
+            "trial_end": sub.trial_end.isoformat() if sub.trial_end else None,
+            "card_required": False,
+            "requires_card": False,
+        }
 
     @staticmethod
     def _ensure_trial_charge_schedule() -> None:
@@ -124,6 +340,8 @@ class BillingService:
             plan = Plan.objects.get(code=plan_code, is_active=True)
         except Plan.DoesNotExist as exc:
             raise PlanNotFoundError() from exc
+        if not (plan.features or {}).get("public"):
+            raise PlanNotFoundError()
         if coupon:
             self.validate_coupon(coupon)
         from apps.accounts.infrastructure.models import User
@@ -139,7 +357,7 @@ class BillingService:
             customer_name=actor.get_full_name() if actor else "",
         )
         now = timezone.now()
-        trial_days = int(plan.trial_days or 15)
+        trial_days = int(plan.trial_days or getattr(settings, "TRIAL_DAYS", 14) or 14)
         # Cancel prior open subscriptions for this org.
         Subscription.objects.filter(organization_id=organization_id).exclude(
             status=Subscription.Status.CANCELLED
@@ -166,7 +384,9 @@ class BillingService:
             auto_charge=checkout_confirmed,
         )
         if checkout_confirmed:
-            Organization.objects.filter(pk=organization_id).update(plan=plan.code)
+            Organization.objects.filter(pk=organization_id).update(
+                plan=self._organization_plan(plan.code)
+            )
         return {
             "checkout_url": session.checkout_url,
             "session_id": session.id,
@@ -285,6 +505,7 @@ class BillingService:
                 .first()
             )
             if sub:
+                previous_status = sub.status
                 status = data.get("status")
                 event_type = payload.get("type") or payload.get("event_type") or ""
                 if event_type in {"payment.succeeded", "subscription.active"}:
@@ -316,7 +537,9 @@ class BillingService:
                     sub.card_last4 = str(data.get("card_last4") or "")[-4:]
                     sub.card_brand = str(data.get("card_brand") or "")
                     sub.auto_charge = True
-                    Organization.objects.filter(pk=org_id).update(plan=sub.plan.code)
+                    Organization.objects.filter(pk=org_id).update(
+                        plan=self._organization_plan(sub.plan.code)
+                    )
                 sub.save(
                     update_fields=[
                         "status",
@@ -329,6 +552,20 @@ class BillingService:
                         "updated_at",
                     ]
                 )
+                # Count verified paid conversions once, when a subscription
+                # leaves trial/past-due for an active state. Never store payer
+                # details or payment references in product analytics.
+                if (
+                    sub.status == Subscription.Status.ACTIVE
+                    and previous_status != Subscription.Status.ACTIVE
+                ):
+                    from apps.analytics.models import PublicEvent
+
+                    PublicEvent.objects.create(
+                        name=PublicEvent.Name.PAID_UPGRADE,
+                        plan_code=sub.plan.code,
+                        metadata={"source": "dodo_webhook"},
+                    )
                 if data.get("create_invoice"):
                     Invoice.objects.create(
                         organization_id=sub.organization_id,
@@ -524,12 +761,17 @@ class BillingService:
             processed_at=now,
         )
 
-        org_plan = {
-            "starter": "starter",
-            "pro": "pro",
-            "business": "enterprise",
-        }.get(req.plan.code, "starter")
-        Organization.objects.filter(pk=req.organization_id).update(plan=org_plan)
+        Organization.objects.filter(pk=req.organization_id).update(
+            plan=self._organization_plan(req.plan.code)
+        )
+
+        from apps.analytics.models import PublicEvent
+
+        PublicEvent.objects.create(
+            name=PublicEvent.Name.PAID_UPGRADE,
+            plan_code=req.plan.code,
+            metadata={"source": "manual_payment"},
+        )
 
         req.status = PaymentRequest.Status.APPROVED
         req.reviewed_by_id = admin_id
@@ -619,6 +861,23 @@ class BillingService:
             raise InsufficientRoleError()
 
     @staticmethod
+    def _organization_plan(plan_code: str) -> str:
+        """Map a billing plan code to the organization's coarse plan bucket.
+
+        Organization.plan predates the public catalog and only understands
+        free/starter/pro/enterprise. Keep it consistent while billing plans take
+        their own codes (solo/business/agency).
+        """
+        return {
+            "solo": Organization.Plan.STARTER,
+            "starter": Organization.Plan.STARTER,
+            "business": Organization.Plan.PRO,
+            "pro": Organization.Plan.PRO,
+            "agency": Organization.Plan.ENTERPRISE,
+            "business_legacy": Organization.Plan.ENTERPRISE,
+        }.get(plan_code, Organization.Plan.FREE)
+
+    @staticmethod
     def _plan_dto(p: Plan) -> PlanDTO:
         return PlanDTO(
             id=p.id,
@@ -685,7 +944,7 @@ class BillingService:
             if plan is None:
                 raise PlanNotFoundError("No plans available to start a trial.")
             now = timezone.now()
-            trial_days = int(plan.trial_days or 15)
+            trial_days = int(plan.trial_days or getattr(settings, "TRIAL_DAYS", 14) or 14)
             sub = Subscription.objects.create(
                 organization_id=organization_id,
                 plan=plan,
@@ -697,7 +956,9 @@ class BillingService:
                 payment_method="card",
                 auto_charge=True,
             )
-            Organization.objects.filter(pk=organization_id).update(plan=plan.code)
+            Organization.objects.filter(pk=organization_id).update(
+                plan=self._organization_plan(plan.code)
+            )
         sub.payment_method = "card"
         sub.payment_method_ref = payment_method_ref.strip()
         sub.card_last4 = (card_last4 or "")[:4]
@@ -772,7 +1033,9 @@ class BillingService:
                         "updated_at",
                     ]
                 )
-                Organization.objects.filter(pk=sub.organization_id).update(plan=sub.plan.code)
+                Organization.objects.filter(pk=sub.organization_id).update(
+                    plan=self._organization_plan(sub.plan.code)
+                )
                 charged += 1
             except Exception:
                 sub.status = Subscription.Status.PAST_DUE

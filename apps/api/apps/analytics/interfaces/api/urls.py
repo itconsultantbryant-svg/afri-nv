@@ -9,6 +9,7 @@ from apps.analytics.interfaces.api.views import (
     MrrView,
     OverviewView,
     PerformanceView,
+    PublicEventCreateView,
     RetentionView,
     RevenueView,
     SatisfactionView,
@@ -17,6 +18,7 @@ from apps.analytics.interfaces.api.views import (
 app_name = "analytics"
 
 urlpatterns = [
+    path("events/", PublicEventCreateView.as_view(), name="public-events"),
     path("overview/", OverviewView.as_view(), name="overview"),
     path("revenue/", RevenueView.as_view(), name="revenue"),
     path("mrr/", MrrView.as_view(), name="mrr"),

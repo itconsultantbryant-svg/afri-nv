@@ -403,6 +403,18 @@ DODO_PRODUCT_STARTER = env("DODO_PRODUCT_STARTER", default="")
 DODO_PRODUCT_GROWTH = env("DODO_PRODUCT_GROWTH", default="")
 DODO_PRODUCT_SCALE = env("DODO_PRODUCT_SCALE", default="")
 
+# Free trial policy. Card capture is opt-in so the public site only ever says
+# "No card required" when the billing flow can actually start a cardless trial.
+TRIAL_DAYS = env.int("TRIAL_DAYS", default=14)
+TRIAL_REQUIRES_CARD = env.bool("TRIAL_REQUIRES_CARD", default=False)
+
+# Where assisted-setup requests are announced (leave empty to persist only).
+SETUP_NOTIFICATION_EMAIL = env("SETUP_NOTIFICATION_EMAIL", default="")
+
+# First-party, PII-free product analytics for the public site.
+PUBLIC_ANALYTICS_ENABLED = env.bool("PUBLIC_ANALYTICS_ENABLED", default=True)
+PUBLIC_ANALYTICS_SALT = env("PUBLIC_ANALYTICS_SALT", default="novixa-public")
+
 # Meta Graph / WhatsApp Cloud — empty token keeps verified-local stub connect/publish.
 META_GRAPH_ACCESS_TOKEN = env("META_GRAPH_ACCESS_TOKEN", default="")
 META_WHATSAPP_PHONE_NUMBER_ID = env("META_WHATSAPP_PHONE_NUMBER_ID", default="")

@@ -164,17 +164,21 @@ export async function registerRequest(credentials: RegisterCredentials): Promise
       first_name,
       last_name,
       full_name: credentials.fullName,
-      organization_name: credentials.organizationName,
+      organization_name: credentials.organizationName || "",
+      plan_code: credentials.planCode || "",
     });
     return buildAuthResponse(raw);
   } catch (error) {
-    // Retry without org fields if backend rejects unknown keys.
+    // Older deployments may reject the optional organization key. Keep the
+    // server-side plan validation intact on the retry.
     if (error instanceof ApiError && (error.status === 400 || error.status === 422)) {
       const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.auth.register, {
         email: credentials.email,
         password: credentials.password,
         first_name,
         last_name,
+        full_name: credentials.fullName,
+        plan_code: credentials.planCode || "",
       });
       return buildAuthResponse(raw);
     }

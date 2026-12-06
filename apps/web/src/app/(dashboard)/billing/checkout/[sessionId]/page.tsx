@@ -16,7 +16,7 @@ export default function BillingCheckoutPage() {
   const attachCard = useAttachCard();
   const ran = useRef(false);
   const [liveError, setLiveError] = useState(false);
-  const plan = search.get("plan") || "starter";
+  const plan = search.get("plan") || "solo";
   const isLiveReturn = params.sessionId === "dodo";
 
   useEffect(() => {
@@ -77,7 +77,7 @@ export default function BillingCheckoutPage() {
     <div className="mx-auto max-w-lg space-y-6 py-10">
       <PageHeader
         title="Confirming card checkout"
-        description="Attaching your payment method and activating the 15-day unlimited trial."
+        description="Confirming your payment method and trial terms."
       />
       <div className="border-border bg-card flex items-center gap-3 rounded-xl border p-4 text-sm">
         {attachCard.isPending || (isLiveReturn && !liveError) ? (

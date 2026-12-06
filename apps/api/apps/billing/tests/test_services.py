@@ -21,9 +21,9 @@ def test_billing_checkout() -> None:
     service = get_billing_service()
     plans = service.list_plans()
     assert any(p.code == "starter" for p in plans)
-    result = service.checkout(user.id, org.id, "pro")
+    result = service.checkout(user.id, org.id, "business")
     assert "checkout_url" in result
-    assert result["plan_code"] == "pro"
+    assert result["plan_code"] == "business"
     sub = service.get_subscription(user.id, org.id)
     assert sub is not None
-    assert sub.plan_code == "pro"
+    assert sub.plan_code == "business"

@@ -27,6 +27,7 @@ import type { LoginCredentials, RegisterCredentials } from "@/features/auth/type
 import type { ForgotPasswordInput, ResetPasswordInput } from "@/lib/validations/auth";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { APP_URL, isDemoMode, ROUTES } from "@/lib/constants";
+import { trackPublicEvent } from "@/lib/public-analytics";
 import type { AuthResponse } from "@/types/api";
 
 export const authKeys = {
@@ -103,20 +104,26 @@ export function useRegister() {
   const router = useRouter();
 
   return useMutation({
-    mutationFn: async (credentials: RegisterCredentials) =>
-      withDemoFallback(
+    mutationFn: async (credentials: RegisterCredentials) => {
+      trackPublicEvent("registration_started", { planCode: credentials.planCode });
+      return withDemoFallback(
         () => registerRequest(credentials),
         () =>
           createDemoAuthResponse(
             credentials.email,
             credentials.fullName,
-            credentials.organizationName,
+            credentials.organizationName ?? "",
           ),
-      ),
-    onSuccess: (data) => {
+      );
+    },
+    onSuccess: (data, variables) => {
       applySession(data);
+      trackPublicEvent("registration_completed", { planCode: variables.planCode });
       toast.success("Account created");
-      router.push(postAuthRoute(data));
+      const route = postAuthRoute(data);
+      router.push(
+        variables.planCode ? `${route}?plan=${encodeURIComponent(variables.planCode)}` : route,
+      );
     },
     onError: (error) => {
       toast.error(getErrorMessage(error));

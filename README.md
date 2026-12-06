@@ -177,9 +177,12 @@ Copy `.env.example` → `.env`. Important keys:
 | Variable | Purpose |
 |----------|---------|
 | `SECRET_KEY` | Django secret |
-| `DATABASE_URL` | PostgreSQL connection |
+| `DATABASE_URL` | PostgreSQL + pgvector (Neon in production) |
 | `REDIS_URL` / `CELERY_*` | Cache and job broker |
 | `NEXT_PUBLIC_API_URL` | Frontend → API base URL |
+| `TRIAL_DAYS` / `TRIAL_REQUIRES_CARD` | Trial length and card policy |
+| `SETUP_NOTIFICATION_EMAIL` | Optional assisted-setup notification inbox |
+| `PUBLIC_ANALYTICS_*` | Anonymous public-site event capture |
 | `OPENAI_API_KEY` | Optional embeddings / LLM |
 
 See `.env.example` for the full list.
@@ -200,10 +203,11 @@ Images are multi-stage (`development` / `production`) for both `apps/api` and `a
 
 | Piece | Host |
 |-------|------|
-| API + Celery + Postgres + Redis | **Render** (`render.yaml`) |
+| API + Celery + Redis | **Render** (`render.yaml`) |
+| PostgreSQL + pgvector | **Neon** (`DATABASE_URL`) |
 | Next.js | **Vercel** (`apps/web`) |
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Wire secrets in Render/Vercel dashboards; deploy hooks are in `.github/workflows/deploy.yml`.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Wire secrets in Render/Vercel/Neon dashboards; deploy hooks are in `.github/workflows/deploy.yml`.
 
 ## Quality gates
 

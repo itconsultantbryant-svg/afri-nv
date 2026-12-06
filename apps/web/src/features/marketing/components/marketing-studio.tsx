@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DEFAULT_TRIAL } from "@/config/plans";
 import {
   useCampaigns,
   useConnectSocial,
@@ -425,7 +426,7 @@ function FacebookAdsPanel() {
             id="ad-prompt"
             value={captionPrompt}
             onChange={(e) => setCaptionPrompt(e.target.value)}
-            placeholder="Promote our 15-day unlimited trial…"
+            placeholder={`Promote our ${DEFAULT_TRIAL.days}-day trial…`}
             required
           />
         </div>

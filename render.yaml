@@ -2,7 +2,8 @@
 # Render Blueprint — Novixa
 # https://render.com/docs/blueprint-spec
 #
-# Backend only (API + Celery + Redis + Postgres). Frontend deploys on Vercel.
+# Backend only (API + Celery + Redis). Postgres is Neon (external); frontend
+# deploys on Vercel. Set DATABASE_URL to the Neon connection string.
 # =============================================================================
 services:
   - type: web
@@ -19,10 +20,6 @@ services:
         value: "False"
       - key: SECRET_KEY
         generateValue: true
-      - key: DATABASE_URL
-        fromDatabase:
-          name: novixa-db
-          property: connectionString
       - key: REDIS_URL
         fromService:
           name: novixa-redis
@@ -88,10 +85,6 @@ services:
           name: novixa-api
           type: web
           envVarKey: SECRET_KEY
-      - key: DATABASE_URL
-        fromDatabase:
-          name: novixa-db
-          property: connectionString
       - key: CELERY_BROKER_URL
         fromService:
           name: novixa-redis
@@ -110,18 +103,24 @@ services:
     maxmemoryPolicy: allkeys-lru
     ipAllowList: []
 
-databases:
-  - name: novixa-db
-    # Legacy "starter" Postgres plans are no longer valid for new DBs.
-    # Current options: free | basic-256mb | basic-1gb | basic-4gb | pro-*
-    plan: basic-256mb
-    postgresMajorVersion: "16"
-    databaseName: novixa
-    user: novixa
-
 envVarGroups:
   - name: novixa-secrets
     envVars:
+      # Neon Postgres (external). Paste the pooled connection string from the
+      # Neon console. Keep `sslmode=require`; use the direct (non-pooled) URL
+      # for migrations if your plan restricts DDL through the pooler.
+      - key: DATABASE_URL
+        sync: false
+      - key: TRIAL_DAYS
+        value: "14"
+      - key: TRIAL_REQUIRES_CARD
+        value: "False"
+      - key: SETUP_NOTIFICATION_EMAIL
+        sync: false
+      - key: PUBLIC_ANALYTICS_ENABLED
+        value: "True"
+      - key: PUBLIC_ANALYTICS_SALT
+        generateValue: true
       - key: OPENAI_API_KEY
         sync: false
       - key: OPENAI_BASE_URL

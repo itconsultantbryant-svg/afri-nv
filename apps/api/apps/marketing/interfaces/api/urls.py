@@ -13,6 +13,7 @@ from apps.marketing.interfaces.api.views import (
     FacebookAdListCreateView,
     FacebookAdMetricsView,
     GenerateView,
+    SetupRequestCreateView,
     SocialConnectionDetailView,
     SocialConnectionListCreateView,
     SocialPostListCreateView,
@@ -50,4 +51,5 @@ urlpatterns = [
         name="facebook-ad-metrics",
     ),
     path("social/posts/", SocialPostListCreateView.as_view(), name="social-posts"),
+    path("setup-requests/", SetupRequestCreateView.as_view(), name="setup-requests"),
 ]

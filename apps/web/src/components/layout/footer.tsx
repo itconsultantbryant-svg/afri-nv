@@ -3,44 +3,81 @@ import { Logo } from "@/components/shared/logo";
 import { siteConfig } from "@/config/site";
 import { ROUTES } from "@/lib/constants";
 
-const footerLinks = [
-  { href: "/#services", label: "Services" },
-  { href: "/#pricing", label: "Pricing" },
-  { href: ROUTES.about, label: "About" },
-  { href: ROUTES.login, label: "Sign in" },
-  { href: ROUTES.register, label: "Start free" },
+const columns = [
+  {
+    title: "Product",
+    links: [
+      { href: "/#product", label: "Features" },
+      { href: "/#how-it-works", label: "How it works" },
+      { href: "/#demo", label: "Interactive demo" },
+      { href: "/pricing", label: "Pricing" },
+    ],
+  },
+  {
+    title: "Company",
+    links: [
+      { href: ROUTES.about, label: "About" },
+      { href: "/#setup", label: "Assisted setup" },
+      { href: "/#faq", label: "FAQ" },
+      { href: "mailto:hello@novixa.ai", label: "Contact" },
+    ],
+  },
+  {
+    title: "Account",
+    links: [
+      { href: ROUTES.login, label: "Sign in" },
+      { href: ROUTES.register, label: "Start free trial" },
+      { href: ROUTES.billing, label: "Billing" },
+      { href: ROUTES.settings, label: "Settings" },
+    ],
+  },
 ] as const;
 
 export function Footer() {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="border-border/60 relative overflow-hidden border-t">
-      <div className="bg-brand-glow pointer-events-none absolute inset-0 opacity-50" aria-hidden />
-      <div className="container relative flex flex-col gap-8 py-12 md:flex-row md:items-start md:justify-between">
-        <div className="max-w-sm space-y-3">
-          <Logo size="md" />
-          <p className="text-muted-foreground text-sm leading-relaxed">{siteConfig.description}</p>
+    <footer className="border-t border-slate-200/80 bg-slate-50/80">
+      <div className="mx-auto max-w-6xl px-5 py-14 sm:px-8">
+        <div className="grid gap-10 md:grid-cols-[1.3fr_2fr]">
+          <div className="max-w-sm space-y-4">
+            <Logo size="md" />
+            <p className="text-sm leading-relaxed text-slate-600">{siteConfig.description}</p>
+            <p className="text-xs text-slate-500">
+              Built in Liberia for teams everywhere. USD pricing; local payment options appear when
+              available.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3">
+            {columns.map((column) => (
+              <div key={column.title}>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  {column.title}
+                </p>
+                <ul className="mt-3 space-y-2">
+                  {column.links.map((link) => (
+                    <li key={`${column.title}-${link.label}`}>
+                      <Link
+                        href={link.href}
+                        className="text-sm text-slate-600 transition hover:text-slate-900"
+                      >
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
         </div>
-        <nav
-          className="text-muted-foreground flex flex-wrap gap-x-5 gap-y-2 text-sm"
-          aria-label="Footer"
-        >
-          {footerLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="hover:text-foreground focus-visible:ring-ring transition-colors focus-visible:outline-none focus-visible:ring-2"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </nav>
       </div>
-      <div className="border-border/50 relative border-t">
-        <p className="text-muted-foreground container py-4 text-xs">
-          © {year} {siteConfig.name} · Built in Liberia · Founded by Samson Bryant
-        </p>
+      <div className="border-t border-slate-200/80">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+          <p>
+            © {year} {siteConfig.name}. All rights reserved.
+          </p>
+          <p>Founded by Samson Bryant · AI business operating system</p>
+        </div>
       </div>
     </footer>
   );

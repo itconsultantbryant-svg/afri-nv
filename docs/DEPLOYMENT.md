@@ -1,9 +1,37 @@
-# Novixa deployment — Render (API) + Vercel (web)
+# Novixa deployment — Neon (Postgres) + Render (API) + Vercel (web)
 
-| Piece                                  | Host       |
-| -------------------------------------- | ---------- |
-| Django API + Celery + Postgres + Redis | **Render** |
-| Next.js frontend                       | **Vercel** |
+| Piece                          | Host                                    |
+| ------------------------------ | --------------------------------------- |
+| PostgreSQL + pgvector          | **Neon**                                |
+| Django API + Celery + Redis    | **Render** (`render.yaml`)              |
+| Next.js frontend               | **Vercel** (`apps/web`)                 |
+
+> Neon is the database. Render is only the API/worker host. The Vercel frontend
+> talks to Render through same-origin `/api/v1` Route Handlers.
+
+---
+
+## 0. Neon Postgres
+
+1. Create/restore a Neon project and branch (the repo uses `novixa-main`).
+2. Copy the **pooled** connection string (add `?sslmode=require`) and use it as
+   `DATABASE_URL` on Render. For migrations that need DDL through the pooler,
+   use the **direct** (non-pooled) host instead.
+3. Enable pgvector on the branch (Django migrations attempt this too):
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+```
+
+4. Run migrations and seed the plan catalog:
+
+```bash
+python manage.py migrate --noinput
+python manage.py shell -c "from apps.billing.infrastructure.dependencies import get_billing_service; get_billing_service().seed_plans()"
+```
+
+Never commit `DATABASE_URL`. Put it in Render's `novixa-secrets` env group.
 
 ---
 
@@ -14,9 +42,10 @@
 - `novixa-api` — Django (Docker)
 - `novixa-celery` — Celery worker
 - `novixa-redis` — Redis
-- `novixa-db` — Postgres 16 on plan `basic-256mb` (`DATABASE_URL` wired automatically)
 
-> Postgres plan must be a current type (`free`, `basic-256mb`, `basic-1gb`, …). Legacy `starter` is rejected for new databases.
+The blueprint expects `DATABASE_URL` to be supplied manually (Neon). It also
+sets `TRIAL_DAYS=14`, `TRIAL_REQUIRES_CARD=False`, and anonymous public
+analytics defaults.
 
 ### Deploy
 
@@ -25,6 +54,7 @@
 3. Fill sync:false env vars in the dashboard:
 
 ```
+DATABASE_URL=postgresql://USER:PASSWORD@ep-xxxx-pooler.region.aws.neon.tech/neondb?sslmode=require
 ALLOWED_HOSTS=novixa-api.onrender.com
 CORS_ALLOWED_ORIGINS=https://novixa-omega.vercel.app
 CSRF_TRUSTED_ORIGINS=https://novixa-omega.vercel.app
@@ -40,6 +70,11 @@ MTN_MOMO_ACCOUNT_NAME=Novixa
 ORANGE_MONEY_NUMBER=690000000
 ORANGE_MONEY_ACCOUNT_NAME=Novixa
 MANUAL_PAYMENT_CURRENCY=usd
+TRIAL_DAYS=14
+TRIAL_REQUIRES_CARD=False
+SETUP_NOTIFICATION_EMAIL=hello@novixa.ai
+PUBLIC_ANALYTICS_ENABLED=True
+PUBLIC_ANALYTICS_SALT=<long-random-value>
 GOOGLE_OAUTH_CLIENT_ID=...
 GITHUB_OAUTH_CLIENT_ID=...
 GITHUB_OAUTH_CLIENT_SECRET=...
@@ -62,9 +97,13 @@ DODO_PRODUCT_GROWTH=pdt_...
 DODO_PRODUCT_SCALE=pdt_...
 ```
 
-Payments are **USD only** — plan prices and mobile-money requests use USD amounts (no local FX conversion).
+Payments are **USD only** — plan prices and mobile-money requests use USD amounts (no local FX conversion). Public plans are `solo`, `business`, and `agency`; legacy plans stay in the database for existing subscriptions but are hidden from the public catalog and onboarding.
 
-`ALLOWED_HOSTS` defaults in the blueprint; the API also auto-appends Render’s `RENDER_EXTERNAL_HOSTNAME` so health checks pass even if the env var is empty. Blank `CORS_*` / `CSRF_*` values are ignored, and `FRONTEND_URL` is always merged into both. `SECRET_KEY`, `DATABASE_URL`, Redis URLs, and `JWT_SIGNING_KEY` are provided by the blueprint.
+Trial copy comes from the live catalog. Set `TRIAL_REQUIRES_CARD=False` only if your billing flow can actually start a cardless trial; the site shows “No card required” only when the catalog confirms it. Mobile-money labels appear only when `MTN_MOMO_NUMBER` / `ORANGE_MONEY_NUMBER` are configured.
+
+Anonymous public analytics are written to `analytics_public_event` through `POST /api/v1/analytics/events/`. They never include emails, names, phone numbers, free-text messages, or payment references. Prefer `sendBeacon`-compatible payloads and keep `PUBLIC_ANALYTICS_SALT` server-side.
+
+`ALLOWED_HOSTS` defaults in the blueprint; the API also auto-appends Render’s `RENDER_EXTERNAL_HOSTNAME` so health checks pass even if the env var is empty. Blank `CORS_*` / `CSRF_*` values are ignored, and `FRONTEND_URL` is always merged into both. `SECRET_KEY`, Redis URLs, and `JWT_SIGNING_KEY` are provided by the blueprint; `DATABASE_URL` must be the Neon connection string.
 
 4. After first deploy, open the API shell or one-off job and run:
 
@@ -82,12 +121,9 @@ python manage.py bootstrap_admin
 python manage.py shell -c "from apps.accounts.infrastructure.models import User; u=User.objects.get(email='you@example.com'); u.is_staff=True; u.is_superuser=True; u.save()"
 ```
 
-Enable pgvector on Render Postgres if your plan supports extensions:
-
-```sql
-CREATE EXTENSION IF NOT EXISTS vector;
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-```
+Neon supports pgvector; the migration `ai_engine.0001` runs
+`CREATE EXTENSION IF NOT EXISTS vector`. If your role cannot create extensions,
+run it once in the Neon SQL editor for the branch.
 
 Health check: `GET /api/v1/health/`
 

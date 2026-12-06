@@ -7,7 +7,14 @@ import { Building2, Check, CreditCard, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AuthGuard } from "@/features/auth/components/auth-guard";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
-import { useCheckout, usePlans } from "@/features/billing/hooks/use-billing";
+import { useCheckout, useStartTrial } from "@/features/billing/hooks/use-billing";
+import {
+  resolvePlans,
+  resolveTrial,
+  usePublicCatalog,
+} from "@/features/marketing/hooks/use-public-catalog";
+import { formatPlanPrice } from "@/config/plans";
+import { trackPublicEvent } from "@/lib/public-analytics";
 import {
   completeOnboardingRequest,
   fetchBootstrapState,
@@ -28,8 +35,13 @@ function OnboardingFlow() {
   const search = useSearchParams();
   const organization = useAuthStore((state) => state.organization);
   const setOrganization = useAuthStore((state) => state.setOrganization);
-  const { data: plans = [], isLoading: plansLoading } = usePlans();
+  const { data: catalog, isLoading: plansLoading } = usePublicCatalog();
+  const publicPlans = useMemo(() => resolvePlans(catalog), [catalog]);
+  const trial = useMemo(() => resolveTrial(catalog), [catalog]);
   const checkout = useCheckout();
+  const trialMutation = useStartTrial();
+  const requestedPlan = search.get("plan");
+  const [startingPlan, setStartingPlan] = useState<string | null>(null);
   const [step, setStep] = useState<Step>(search.get("step") === "profile" ? "profile" : "trial");
   const [checking, setChecking] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -76,10 +88,22 @@ function OnboardingFlow() {
     return () => URL.revokeObjectURL(url);
   }, [logo]);
 
-  const availablePlans = useMemo(() => plans.filter((plan) => plan.id !== "enterprise"), [plans]);
-
   function updateField(name: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [name]: value }));
+  }
+
+  function choosePlan(planCode: string) {
+    trackPublicEvent("plan_selected", { planCode, source: "onboarding" });
+    setStartingPlan(planCode);
+    const onSuccess = () => {
+      setStep("profile");
+      setStartingPlan(null);
+    };
+    if (trial.verified && trial.noCard) {
+      trialMutation.mutate(planCode, { onSuccess, onError: () => setStartingPlan(null) });
+      return;
+    }
+    checkout.mutate({ planId: planCode }, { onSuccess, onError: () => setStartingPlan(null) });
   }
 
   async function saveProfile() {
@@ -162,7 +186,7 @@ function OnboardingFlow() {
               {step === "profile" && item === "trial" ? <Check className="h-4 w-4" /> : index + 1}
             </span>
             <span className="text-sm font-medium">
-              {item === "trial" ? "15-day trial" : "Business profile"}
+              {item === "trial" ? `${trial.days}-day trial` : "Business profile"}
             </span>
           </li>
         ))}
@@ -175,8 +199,9 @@ function OnboardingFlow() {
             <div>
               <h2 className="font-display text-xl font-semibold">Choose your plan</h2>
               <p className="text-muted-foreground text-sm">
-                Your card is saved for automatic billing after 15 free days. Cancel before the trial
-                ends to avoid a charge.
+                {trial.verified && trial.noCard
+                  ? `Start your ${trial.days}-day trial without a card. We confirm the plan price and renewal date before any charge.`
+                  : `Start your ${trial.days}-day trial. Payment details and renewal terms are confirmed before activation.`}
               </p>
             </div>
           </div>
@@ -186,33 +211,55 @@ function OnboardingFlow() {
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-3">
-              {availablePlans.map((plan) => (
-                <div
-                  key={plan.id}
-                  className={`rounded-xl border p-5 ${
-                    plan.recommended ? "border-primary ring-primary/20 ring-2" : "border-border"
-                  }`}
-                >
-                  <h3 className="font-display text-lg font-semibold">{plan.name}</h3>
-                  <p className="mt-2 text-2xl font-bold">
-                    ${plan.priceMonthly}
-                    <span className="text-muted-foreground text-sm font-normal">/month</span>
-                  </p>
-                  <p className="text-muted-foreground mt-2 min-h-10 text-sm">{plan.description}</p>
-                  <ul className="text-muted-foreground my-4 space-y-1 text-sm">
-                    {plan.features.slice(0, 4).map((feature) => (
-                      <li key={feature}>• {feature}</li>
-                    ))}
-                  </ul>
-                  <Button
-                    className="w-full"
-                    disabled={checkout.isPending}
-                    onClick={() => checkout.mutate({ planId: plan.id })}
+              {publicPlans.map((plan) => {
+                const selected = requestedPlan === plan.code;
+                const pending = startingPlan === plan.code;
+                return (
+                  <div
+                    key={plan.code}
+                    className={`rounded-xl border p-5 ${
+                      plan.highlighted || selected
+                        ? "border-primary ring-primary/20 ring-2"
+                        : "border-border"
+                    }`}
                   >
-                    {checkout.isPending ? "Opening checkout…" : "Start free trial"}
-                  </Button>
-                </div>
-              ))}
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-lg font-semibold">{plan.name}</h3>
+                      {selected ? (
+                        <span className="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                          Selected
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-2 text-2xl font-bold">
+                      {formatPlanPrice(plan.amountCents)}
+                      <span className="text-muted-foreground text-sm font-normal">/month</span>
+                    </p>
+                    <p className="text-muted-foreground mt-2 min-h-10 text-sm">{plan.tagline}</p>
+                    <ul className="text-muted-foreground my-4 space-y-1 text-sm">
+                      {plan.features.slice(0, 4).map((feature) => (
+                        <li key={feature}>• {feature}</li>
+                      ))}
+                    </ul>
+                    <Button
+                      className="w-full"
+                      disabled={startingPlan !== null || checkout.isPending}
+                      onClick={() => choosePlan(plan.code)}
+                    >
+                      {pending ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                          Starting trial…
+                        </>
+                      ) : trial.verified && trial.noCard ? (
+                        `Start ${plan.name} trial`
+                      ) : (
+                        `Continue with ${plan.name}`
+                      )}
+                    </Button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>

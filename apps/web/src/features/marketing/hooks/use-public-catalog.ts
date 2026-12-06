@@ -1,0 +1,69 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { PUBLIC_PLANS, type PublicPlan } from "@/config/plans";
+import { fetchPublicCatalog, type PublicCatalog } from "@/features/marketing/api/public-api";
+
+export const publicCatalogKey = ["public", "catalog"] as const;
+
+export function usePublicCatalog() {
+  return useQuery({
+    queryKey: publicCatalogKey,
+    queryFn: ({ signal }) => fetchPublicCatalog(signal),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+/**
+ * Prefer live catalog pricing and entitlements; keep curated copy as fallback.
+ * Falls back to the canonical config while the request is in flight.
+ */
+export function resolvePlans(catalog?: PublicCatalog): PublicPlan[] {
+  if (!catalog?.plans?.length) return [...PUBLIC_PLANS];
+  return PUBLIC_PLANS.map((plan) => {
+    const remote = catalog.plans.find((item) => item.code === plan.code);
+    if (!remote) return plan;
+    const features = (remote.features ?? {}) as Record<string, unknown>;
+    const highlights = Array.isArray(features.highlights)
+      ? features.highlights.filter((item): item is string => typeof item === "string")
+      : [];
+    const seats = typeof features.seats === "number" ? features.seats : plan.seats;
+    return {
+      ...plan,
+      name: remote.name || plan.name,
+      amountCents: remote.amount_cents,
+      tagline: remote.tagline || plan.tagline,
+      seats,
+      features: highlights.length > 0 ? highlights : plan.features,
+    };
+  });
+}
+
+export type TrialDisplay = {
+  days: number;
+  /** Only true when the live catalog confirmed the policy. */
+  verified: boolean;
+  noCard: boolean;
+};
+
+export function resolveTrial(catalog?: PublicCatalog): TrialDisplay {
+  if (!catalog?.trial) {
+    return { days: 14, verified: false, noCard: false };
+  }
+  return {
+    days: catalog.trial.days,
+    verified: true,
+    noCard: !catalog.trial.requires_card,
+  };
+}
+
+export function enabledPaymentLabels(catalog?: PublicCatalog): string[] {
+  if (!catalog?.payment_methods) return [];
+  const methods = catalog.payment_methods;
+  return [
+    methods.card?.enabled ? methods.card.label || "Card" : "",
+    methods.mtn_momo?.enabled ? methods.mtn_momo.label || "MTN Mobile Money" : "",
+    methods.orange_money?.enabled ? methods.orange_money.label || "Orange Money" : "",
+  ].filter(Boolean);
+}

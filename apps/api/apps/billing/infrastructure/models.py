@@ -17,7 +17,7 @@ class Plan(BaseModel):
     amount_cents = models.PositiveIntegerField()
     currency = models.CharField(max_length=8, default="usd")
     interval = models.CharField(max_length=16, choices=Interval.choices, default=Interval.MONTH)
-    trial_days = models.PositiveIntegerField(default=0)
+    trial_days = models.PositiveIntegerField(default=14)
     features = models.JSONField(default=dict, blank=True)
     is_active = models.BooleanField(default=True)
 

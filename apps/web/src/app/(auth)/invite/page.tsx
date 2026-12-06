@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AuthCard } from "@/features/auth/components/auth-card";
 import { InviteAcceptPanel } from "@/features/auth/components/invite-accept-panel";
 
 export const metadata: Metadata = {
@@ -15,14 +16,16 @@ export default async function InvitePage({ searchParams }: InvitePageProps) {
   const token = params.token ?? "";
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-2 text-center">
-        <h1 className="font-display text-2xl font-semibold tracking-tight">Join a workspace</h1>
-        <p className="text-muted-foreground text-sm">
-          Accept your invitation to collaborate on Novixa
-        </p>
+    <AuthCard>
+      <div className="space-y-6">
+        <div className="space-y-2 text-center">
+          <h1 className="font-display text-2xl font-semibold tracking-tight">Join a workspace</h1>
+          <p className="text-muted-foreground text-sm">
+            Accept your invitation to collaborate on Novixa
+          </p>
+        </div>
+        <InviteAcceptPanel token={token} />
       </div>
-      <InviteAcceptPanel token={token} />
-    </div>
+    </AuthCard>
   );
 }

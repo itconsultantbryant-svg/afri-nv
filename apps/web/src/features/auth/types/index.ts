@@ -11,6 +11,7 @@ export type LoginCredentials = {
 export type RegisterCredentials = {
   fullName: string;
   email: string;
-  organizationName: string;
+  organizationName?: string;
+  planCode?: string;
   password: string;
 };
