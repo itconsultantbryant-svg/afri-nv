@@ -22,13 +22,13 @@ def test_billing_checkout() -> None:
     )
     service = get_billing_service()
     plans = service.list_plans()
-    assert any(p.code == "starter" for p in plans)
-    result = service.checkout(user.id, org.id, "pro")
+    assert any(p.code == "solo" for p in plans)
+    result = service.checkout(user.id, org.id, "business")
     assert "checkout_url" in result
-    assert result["plan_code"] == "pro"
+    assert result["plan_code"] == "business"
     sub = service.get_subscription(user.id, org.id)
     assert sub is not None
-    assert sub.plan_code == "pro"
+    assert sub.plan_code == "business"
 
 
 @pytest.mark.django_db
@@ -48,7 +48,7 @@ def test_billing_checkout_translates_provider_failure(monkeypatch: pytest.Monkey
     monkeypatch.setattr(service._dodo, "create_checkout", fail_checkout)
 
     with pytest.raises(PaymentProviderUnavailableError):
-        service.checkout(user.id, org.id, "starter")
+        service.checkout(user.id, org.id, "solo")
 
 
 @pytest.mark.django_db
@@ -63,9 +63,9 @@ def test_approved_mobile_payment_creates_payment_ready_subscription() -> None:
     service = get_billing_service()
     payment = service.create_manual_payment(
         user.id,
-        org.id,
-        "starter",
-        "mtn_momo",
+        organization_id=org.id,
+        plan_code="solo",
+        provider="mtn_momo",
         payer_phone="0888123456",
         transaction_id="TXN-123456",
     )

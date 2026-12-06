@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AuthCard } from "@/features/auth/components/auth-card";
 import { ResetPasswordForm } from "@/features/auth/components/reset-password-form";
 
 export const metadata: Metadata = {
@@ -15,14 +16,16 @@ export default async function ResetPasswordPage({ searchParams }: ResetPasswordP
   const token = params.token ?? "";
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-2 text-center">
-        <h1 className="font-display text-2xl font-semibold tracking-tight">
-          Choose a new password
-        </h1>
-        <p className="text-muted-foreground text-sm">Enter a strong password for your account</p>
+    <AuthCard>
+      <div className="space-y-6">
+        <div className="space-y-2 text-center">
+          <h1 className="font-display text-2xl font-semibold tracking-tight">
+            Choose a new password
+          </h1>
+          <p className="text-muted-foreground text-sm">Enter a strong password for your account</p>
+        </div>
+        <ResetPasswordForm token={token} />
       </div>
-      <ResetPasswordForm token={token} />
-    </div>
+    </AuthCard>
   );
 }

@@ -23,6 +23,7 @@ from apps.billing.interfaces.serializers.serializers import (
     PlanSerializer,
     PortalSerializer,
     RefundSerializer,
+    StartTrialSerializer,
     SubscriptionSerializer,
     UsageSerializer,
 )
@@ -43,6 +44,35 @@ class PlanListView(APIView):
     @extend_schema(tags=["billing"])
     def get(self, request: Request) -> Response:
         return Response(PlanSerializer(get_billing_service().list_plans(), many=True).data)
+
+
+class PublicCatalogView(APIView):
+    """Unauthenticated pricing + trial + payment availability."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list[type] = []
+
+    @extend_schema(tags=["billing"])
+    def get(self, request: Request) -> Response:
+        return Response(get_billing_service().public_catalog())
+
+
+class StartTrialView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=StartTrialSerializer, tags=["billing"])
+    def post(self, request: Request) -> Response:
+        serializer = StartTrialSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        result = get_billing_service().start_trial(
+            request.user.id, data["organization_id"], data["plan_code"]
+        )
+        payload = {
+            **result,
+            "subscription": SubscriptionSerializer(result["subscription"]).data,
+        }
+        return Response(payload, status=status.HTTP_201_CREATED)
 
 
 class SubscriptionView(APIView):

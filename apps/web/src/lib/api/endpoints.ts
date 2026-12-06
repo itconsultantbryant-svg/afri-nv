@@ -173,6 +173,8 @@ export const API_ENDPOINTS = {
     plans: "/billing/plans/",
     subscription: "/billing/subscription/",
     checkout: "/billing/checkout/",
+    catalog: "/billing/catalog/",
+    startTrial: "/billing/start-trial/",
     attachCard: "/billing/attach-card/",
     portal: "/billing/portal/",
     invoices: "/billing/invoices/",

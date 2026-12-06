@@ -7,10 +7,10 @@ Missing optional keys usually fall back to stubs; missing **required** infra bre
 | --------------------- | ----------------------------------- |
 | Monorepo `.env`       | Django API (reads repo-root `.env`) |
 | `apps/web/.env.local` | Local Next.js                       |
-| Render service env    | Production API + Celery             |
-| Vercel project env    | Production web                      |
+| Vercel API env        | Production Django API (serverless)  |
+| Vercel web env        | Production Next.js                  |
 
-Also see [DEPLOYMENT.md](./DEPLOYMENT.md) for Render + Vercel hosting.
+Also see [DEPLOYMENT.md](./DEPLOYMENT.md) for Neon + Vercel hosting.
 
 ---
 
@@ -42,7 +42,7 @@ Also see [DEPLOYMENT.md](./DEPLOYMENT.md) for Render + Vercel hosting.
 | -------------- | ----------------------------------------- |
 | `DATABASE_URL` | `postgresql://user:pass@host:5432/novixa` |
 
-On Render Postgres (if extensions allowed):
+On Neon Postgres:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;
@@ -76,11 +76,11 @@ pgvector powers knowledge / RAG embeddings when `USE_PGVECTOR` is enabled.
 | Variable                | Where                  | Value                             |
 | ----------------------- | ---------------------- | --------------------------------- |
 | `NEXT_PUBLIC_API_URL`   | Vercel                 | `/api/v1` (same-origin)           |
-| `API_PROXY_TARGET`      | Vercel **server-only** | `https://novixa-api.onrender.com` |
+| `API_PROXY_TARGET`      | Vercel **server-only** | `https://novixa-api.vercel.app` |
 | `NEXT_PUBLIC_APP_URL`   | Vercel                 | Public site URL                   |
 | `NEXT_PUBLIC_DEMO_MODE` | Vercel                 | `false`                           |
 
-Browsers must **not** call Render directly on networks that block `*.onrender.com` (e.g. some Orange Liberia routes). The Next.js `/api/v1/*` Route Handler proxies to `API_PROXY_TARGET`.
+Browsers call the frontend origin only. The Next.js `/api/v1/*` Route Handler proxies to `API_PROXY_TARGET` (`https://novixa-api.vercel.app`).
 
 ---
 
@@ -238,7 +238,7 @@ Shown as “Pay with MoMo instead” instructions (admin approval flow).
 
 1. Meta Developer App → add Facebook Login / WhatsApp product.
 2. Generate a long-lived Page or System User token with `pages_manage_posts`, `whatsapp_business_messaging` as needed.
-3. Set env on Render; paste token in Marketing → Connect (optional UI field) or rely on `META_GRAPH_ACCESS_TOKEN`.
+3. Set the env var on the Vercel API project; paste the token in Marketing → Connect (optional UI field) or rely on `META_GRAPH_ACCESS_TOKEN`.
 4. For WhatsApp: register a Cloud API number; set phone number ID + test `to` number.
 
 Client: `apps/api/infrastructure/external/meta_graph.py`.
@@ -303,7 +303,7 @@ Used for password reset and email verification. Development uses console backend
 | `AWS_S3_REGION_NAME`                          | e.g. `us-east-1`             |
 | `AWS_S3_ENDPOINT_URL`                         | Optional (R2, MinIO, etc.)   |
 
-Knowledge documents and avatars use default storage. On Render disk is ephemeral — use S3 for durable uploads in production.
+Knowledge documents and avatars use default storage. Vercel Functions have an ephemeral filesystem — use S3 (or Neon Object Storage) for durable uploads in production.
 
 ---
 
@@ -332,7 +332,7 @@ Change the password immediately. Platform admin routes require `is_staff=True`.
 
 ## Environment cheat sheet (production)
 
-### Render (API)
+### Vercel API (Django)
 
 ```
 FRONTEND_URL=https://novixa-omega.vercel.app
@@ -369,12 +369,12 @@ REPORTS_PROCESS_INLINE=True
 SENTRY_DSN=
 ```
 
-### Vercel (web)
+### Vercel web (Next.js)
 
 ```
 NEXT_PUBLIC_APP_URL=https://novixa-omega.vercel.app
 NEXT_PUBLIC_API_URL=/api/v1
-API_PROXY_TARGET=https://novixa-api.onrender.com
+API_PROXY_TARGET=https://novixa-api.vercel.app
 NEXT_PUBLIC_APP_NAME=Novixa
 NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID=...
 NEXT_PUBLIC_GITHUB_OAUTH_CLIENT_ID=...

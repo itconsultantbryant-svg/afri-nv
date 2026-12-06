@@ -10,9 +10,14 @@ import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { useRegister } from "@/features/auth/hooks/use-auth";
 import { registerSchema, type RegisterInput } from "@/lib/validations/auth";
+import type { PublicPlan } from "@/config/plans";
 import { ROUTES } from "@/lib/constants";
 
-export function RegisterForm() {
+type RegisterFormProps = {
+  plan?: PublicPlan;
+};
+
+export function RegisterForm({ plan }: RegisterFormProps) {
   const registerMutation = useRegister();
   const {
     register,
@@ -24,6 +29,7 @@ export function RegisterForm() {
       fullName: "",
       email: "",
       organizationName: "",
+      planCode: plan?.code ?? "",
       password: "",
       confirmPassword: "",
     },
@@ -33,7 +39,8 @@ export function RegisterForm() {
     registerMutation.mutate({
       fullName: values.fullName,
       email: values.email,
-      organizationName: values.organizationName,
+      organizationName: values.organizationName || undefined,
+      planCode: plan?.code ?? (values.planCode || undefined),
       password: values.password,
     });
   }
@@ -81,15 +88,22 @@ export function RegisterForm() {
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="organizationName">Organization</Label>
+        <Label htmlFor="organizationName">
+          Organization <span className="text-muted-foreground font-normal">(optional)</span>
+        </Label>
         <Input
           id="organizationName"
           autoComplete="organization"
           placeholder="Acme Inc."
           aria-invalid={!!errors.organizationName}
-          aria-describedby={errors.organizationName ? "organizationName-error" : undefined}
+          aria-describedby={
+            errors.organizationName ? "organizationName-error" : "organizationName-help"
+          }
           {...register("organizationName")}
         />
+        <p id="organizationName-help" className="text-muted-foreground text-xs">
+          Leave blank and we will create a personal workspace you can rename later.
+        </p>
         {errors.organizationName ? (
           <p id="organizationName-error" className="text-destructive text-sm" role="alert">
             {errors.organizationName.message}
@@ -137,10 +151,23 @@ export function RegisterForm() {
             <Loader2 className="animate-spin" aria-hidden />
             Creating account…
           </>
+        ) : plan ? (
+          `Create account · ${plan.name}`
         ) : (
           "Create account"
         )}
       </Button>
+
+      <p className="text-muted-foreground text-center text-xs leading-relaxed">
+        {plan ? (
+          <>
+            You are starting on <strong className="text-foreground">{plan.name}</strong>. Your trial
+            terms are confirmed before any charge.
+          </>
+        ) : (
+          <>Choose a plan during onboarding. Your trial terms are confirmed before any charge.</>
+        )}
+      </p>
 
       <p className="text-muted-foreground text-center text-sm">
         Already have an account?{" "}

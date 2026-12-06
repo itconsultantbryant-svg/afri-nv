@@ -14,7 +14,9 @@ from apps.billing.interfaces.api.views import (
     ManualPaymentSubmitView,
     PlanListView,
     PortalView,
+    PublicCatalogView,
     RefundView,
+    StartTrialView,
     SubscriptionView,
     UsageView,
 )
@@ -22,7 +24,9 @@ from apps.billing.interfaces.api.views import (
 app_name = "billing"
 
 urlpatterns = [
+    path("catalog/", PublicCatalogView.as_view(), name="public-catalog"),
     path("plans/", PlanListView.as_view(), name="plans"),
+    path("start-trial/", StartTrialView.as_view(), name="start-trial"),
     path("subscription/", SubscriptionView.as_view(), name="subscription"),
     path("checkout/", CheckoutView.as_view(), name="checkout"),
     path("attach-card/", AttachCardView.as_view(), name="attach-card"),

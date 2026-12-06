@@ -20,7 +20,7 @@ function resolveProxyOrigin(): string {
   }
 
   throw new Error(
-    "API_PROXY_TARGET is not set. Set it to your Render API origin, e.g. https://novixa-api.onrender.com",
+    "API_PROXY_TARGET is not set. Set it to your API origin, e.g. https://novixa-api.vercel.app",
   );
 }
 
@@ -70,7 +70,7 @@ function filterRequestHeaders(source: Headers, upstreamHost: string): Headers {
     if (lower.startsWith("x-vercel-")) return;
     headers.set(key, value);
   });
-  // Talk to Render as HTTPS; do not leak the Vercel Host (SSL redirect loops).
+  // Talk to the API over HTTPS; do not leak the frontend Host (SSL redirect loops).
   headers.set("host", upstreamHost);
   headers.set("x-forwarded-proto", "https");
   headers.set("x-forwarded-host", upstreamHost);
@@ -175,7 +175,7 @@ async function proxyRequest(req: NextRequest, pathSegments: string[]): Promise<N
     );
   }
 
-  // Buffer the decoded body. Streaming upstream.body while Cloudflare/Render sent
+  // Buffer the decoded body. Streaming upstream.body while the CDN sent
   // content-encoding caused Vercel to advertise br/gzip with a plain body →
   // net::ERR_CONTENT_DECODING_FAILED in the browser.
   const clientHeaders = buildClientHeaders(upstream.headers);

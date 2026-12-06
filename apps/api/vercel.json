@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "django",
+  "installCommand": "python -m pip install --upgrade pip && python -m pip install -r requirements/production.txt",
+  "functions": {
+    "config/wsgi.py": {
+      "maxDuration": 300,
+      "memory": 1024,
+      "excludeFiles": "{**/tests/**,**/__pycache__/**,**/*.pyc,media/**,staticfiles/**,.venv/**,.env*,.pytest_cache/**,.mypy_cache/**,.ruff_cache/**}"
+    }
+  }
+}

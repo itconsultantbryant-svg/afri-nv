@@ -39,6 +39,11 @@ class CheckoutSerializer(serializers.Serializer):
     coupon = serializers.CharField(required=False, allow_blank=True)
 
 
+class StartTrialSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    plan_code = serializers.CharField()
+
+
 class AttachCardSerializer(serializers.Serializer):
     organization_id = serializers.UUIDField()
     payment_method_ref = serializers.CharField(max_length=255)

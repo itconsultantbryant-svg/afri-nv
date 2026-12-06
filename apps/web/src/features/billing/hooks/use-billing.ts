@@ -19,6 +19,7 @@ import {
   fetchPlans,
   fetchSubscription,
   fetchUsage,
+  startTrial,
 } from "@/features/billing/api/billing-api";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
 import { useOrganizationsStore } from "@/features/organizations/stores/organizations-store";
@@ -88,7 +89,21 @@ export function useCheckout() {
         window.location.href = result.url;
         return;
       }
-      toast.success("14-day trial started — save your card for auto-debit");
+      toast.success("Trial started — add a card before it ends to keep auto-renewal on");
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useStartTrial() {
+  const orgId = useOrgId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (planCode: string) => startTrial(planCode, orgId),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: billingKeys.subscription(orgId) });
+      void queryClient.invalidateQueries({ queryKey: billingKeys.plans(orgId) });
+      toast.success(`Your ${result.planCode ?? "plan"} trial is active`);
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });

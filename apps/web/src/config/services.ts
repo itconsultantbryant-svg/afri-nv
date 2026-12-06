@@ -78,57 +78,8 @@ export const NOVIXA_SERVICES: NovixaService[] = [
   },
 ];
 
-export const NOVIXA_PLANS = [
-  {
-    id: "trial",
-    name: "14-day Free Trial",
-    price: "$0",
-    cadence: "for 14 days",
-    description:
-      "Explore every core module for 14 days with up to 100 AI requests. Add a card at signup; billing starts automatically when the trial ends.",
-    features: [
-      "Up to 100 AI requests during trial",
-      "Card required (auto-debit after trial)",
-      "All core modules unlocked",
-    ],
-    cta: "Start free trial",
-    href: ROUTES.register,
-    featured: true,
-  },
-  {
-    id: "starter",
-    name: "Solo",
-    price: "$19",
-    cadence: "/ month",
-    description: "For freelancers and independent consultants managing their own client pipeline.",
-    features: ["1 user", "CRM + proposals", "Follow-up reminders"],
-    cta: "Choose Solo",
-    href: ROUTES.register,
-    featured: false,
-  },
-  {
-    id: "pro",
-    name: "Business",
-    price: "$49",
-    cadence: "/ month",
-    description: "For small service teams that need shared sales, support, and automation tools.",
-    features: ["Up to 5 users", "Support + knowledge assistant", "WhatsApp workflows"],
-    cta: "Choose Business",
-    href: ROUTES.register,
-    featured: false,
-  },
-  {
-    id: "agency",
-    name: "Agency",
-    price: "$99",
-    cadence: "/ month",
-    description: "For agencies managing more clients, teammates, campaigns, and follow-ups.",
-    features: ["Up to 15 users", "Higher AI capacity", "Priority support"],
-    cta: "Choose Agency",
-    href: ROUTES.register,
-    featured: false,
-  },
-] as const;
+// Pricing lives in one canonical module; keep this re-export for older imports.
+export { PUBLIC_PLANS as NOVIXA_PLANS } from "@/config/plans";
 
 export const FOUNDER = {
   name: "Samson Bryant",

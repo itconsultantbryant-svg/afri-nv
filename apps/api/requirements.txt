@@ -1,0 +1,3 @@
+# Vercel Python runtime entry requirements.
+# Installs the exact production dependency set used by the API.
+-r requirements/production.txt

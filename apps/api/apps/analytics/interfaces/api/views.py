@@ -2,14 +2,20 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from django.conf import settings
 from drf_spectacular.utils import extend_schema
-from rest_framework.permissions import IsAuthenticated
+from rest_framework import status
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.analytics.infrastructure.dependencies import get_analytics_service
+from apps.analytics.interfaces.serializers.serializers import PublicEventCreateSerializer
+from apps.analytics.models import PublicEvent
 from apps.core.domain.exceptions import ValidationError
+
+_BLOCKED_METADATA_KEYS = ("email", "phone", "name", "token", "reference", "message")
 
 
 def _require_org(request: Request) -> UUID:
@@ -17,6 +23,35 @@ def _require_org(request: Request) -> UUID:
     if not org_id:
         raise ValidationError("organization_id is required.")
     return UUID(org_id)
+
+
+class PublicEventCreateView(APIView):
+    """Anonymous first-party event capture from the public website."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list[type] = []
+
+    @extend_schema(request=PublicEventCreateSerializer, tags=["analytics"])
+    def post(self, request: Request) -> Response:
+        if not getattr(settings, "PUBLIC_ANALYTICS_ENABLED", True):
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        serializer = PublicEventCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        metadata = {
+            str(key)[:40]: value
+            for key, value in (data.get("metadata") or {}).items()
+            if not any(blocked in str(key).lower() for blocked in _BLOCKED_METADATA_KEYS)
+        }
+        PublicEvent.objects.create(
+            name=data["name"],
+            path=(data.get("path") or "")[:255],
+            plan_code=(data.get("plan_code") or "")[:64],
+            session_id=(data.get("session_id") or "")[:64],
+            referrer_host=(data.get("referrer_host") or "")[:255],
+            metadata=metadata,
+        )
+        return Response({"ok": True}, status=status.HTTP_202_ACCEPTED)
 
 
 class OverviewView(APIView):

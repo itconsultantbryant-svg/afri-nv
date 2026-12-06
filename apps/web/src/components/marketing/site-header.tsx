@@ -3,10 +3,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu } from "lucide-react";
+import { ArrowRight, Menu } from "lucide-react";
 import { Logo } from "@/components/shared/logo";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
-import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
@@ -19,9 +18,9 @@ import { cn } from "@/lib/utils/cn";
 import { ROUTES } from "@/lib/constants";
 
 const links = [
-  { href: ROUTES.home, label: "Home" },
-  { href: "/#services", label: "Services" },
-  { href: "/#pricing", label: "Pricing" },
+  { href: "/#product", label: "Product" },
+  { href: "/#how-it-works", label: "How it works" },
+  { href: "/pricing", label: "Pricing" },
   { href: ROUTES.about, label: "About" },
 ] as const;
 
@@ -36,21 +35,27 @@ export function MarketingHeader({ variant = "default" }: MarketingHeaderProps) {
 
   function isActive(href: string) {
     if (href === ROUTES.about) return pathname === ROUTES.about;
-    if (href === ROUTES.home) return pathname === ROUTES.home;
+    if (href === "/pricing") return pathname === "/pricing";
     return false;
   }
 
   return (
     <header
       className={cn(
-        "relative z-20",
+        "z-40 w-full",
         overlay
           ? "absolute inset-x-0 top-0"
-          : "border-border/60 bg-background/80 border-b backdrop-blur-md",
+          : "sticky top-0 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl",
       )}
     >
-      <div className="container flex h-16 items-center justify-between gap-4">
-        <Logo size="md" light={overlay} href={ROUTES.home} />
+      <a
+        href="#main-content"
+        className="sr-only rounded-full bg-slate-900 px-4 py-2 text-sm font-semibold text-white focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50"
+      >
+        Skip to content
+      </a>
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
+        <Logo size="md" href={ROUTES.home} />
         <nav className="hidden items-center gap-1 md:flex" aria-label="Marketing">
           {links.map((link) => {
             const active = isActive(link.href);
@@ -59,14 +64,10 @@ export function MarketingHeader({ variant = "default" }: MarketingHeaderProps) {
                 key={link.href}
                 href={link.href}
                 className={cn(
-                  "rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                  overlay
-                    ? active
-                      ? "bg-white/15 text-white"
-                      : "text-white/75 hover:bg-white/10 hover:text-white"
-                    : active
-                      ? "bg-accent text-accent-foreground"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted",
+                  "rounded-full px-3.5 py-2 text-sm font-medium transition-colors",
+                  active
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
                 )}
               >
                 {link.label}
@@ -74,40 +75,36 @@ export function MarketingHeader({ variant = "default" }: MarketingHeaderProps) {
             );
           })}
         </nav>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <ThemeToggle />
-          <Button
-            variant={overlay ? "secondary" : "ghost"}
-            asChild
-            className={cn(
-              "hidden sm:inline-flex",
-              overlay && "bg-white/10 text-white hover:bg-white/20",
-            )}
+          <Link
+            href={ROUTES.login}
+            className="hidden rounded-full px-3.5 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 sm:inline-flex"
           >
-            <Link href={ROUTES.login}>Sign in</Link>
-          </Button>
-          <Button asChild className="hidden sm:inline-flex">
-            <Link href={ROUTES.register}>Get started</Link>
-          </Button>
+            Sign in
+          </Link>
+          <Link
+            href={ROUTES.register}
+            className="hidden h-10 items-center gap-1.5 rounded-full bg-indigo-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 sm:inline-flex"
+          >
+            Start free trial
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+          </Link>
 
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className={cn(
-                  "md:hidden",
-                  overlay && "text-white hover:bg-white/10 hover:text-white",
-                )}
+              <button
+                type="button"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 md:hidden"
                 aria-label="Open menu"
               >
                 <Menu className="h-5 w-5" aria-hidden />
-              </Button>
+              </button>
             </SheetTrigger>
-            <SheetContent side="right" className="w-[min(100%,20rem)]">
+            <SheetContent side="right" className="w-[min(100%,21rem)]">
               <SheetHeader>
                 <SheetTitle>Novixa</SheetTitle>
-                <SheetDescription>Navigate services, pricing, and account.</SheetDescription>
+                <SheetDescription>Product, pricing, and account.</SheetDescription>
               </SheetHeader>
               <nav className="mt-8 flex flex-col gap-1" aria-label="Mobile marketing">
                 {links.map((link) => (
@@ -116,10 +113,10 @@ export function MarketingHeader({ variant = "default" }: MarketingHeaderProps) {
                     href={link.href}
                     onClick={() => setOpen(false)}
                     className={cn(
-                      "rounded-lg px-3 py-3 text-sm font-medium transition-colors",
+                      "rounded-xl px-3 py-3 text-sm font-medium transition-colors",
                       isActive(link.href)
-                        ? "bg-accent text-accent-foreground"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
                     )}
                   >
                     {link.label}
@@ -127,16 +124,20 @@ export function MarketingHeader({ variant = "default" }: MarketingHeaderProps) {
                 ))}
               </nav>
               <div className="mt-8 flex flex-col gap-2">
-                <Button asChild variant="outline">
-                  <Link href={ROUTES.login} onClick={() => setOpen(false)}>
-                    Sign in
-                  </Link>
-                </Button>
-                <Button asChild>
-                  <Link href={ROUTES.register} onClick={() => setOpen(false)}>
-                    Get started
-                  </Link>
-                </Button>
+                <Link
+                  href={ROUTES.login}
+                  onClick={() => setOpen(false)}
+                  className="inline-flex h-11 items-center justify-center rounded-full border border-slate-300 text-sm font-semibold text-slate-900"
+                >
+                  Sign in
+                </Link>
+                <Link
+                  href={ROUTES.register}
+                  onClick={() => setOpen(false)}
+                  className="inline-flex h-11 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white"
+                >
+                  Start free trial
+                </Link>
               </div>
             </SheetContent>
           </Sheet>

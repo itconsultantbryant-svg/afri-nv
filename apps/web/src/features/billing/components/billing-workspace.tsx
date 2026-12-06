@@ -37,6 +37,7 @@ import {
   useUsageMeters,
 } from "@/features/billing/hooks/use-billing";
 import type { BillingPlan, MobileMoneyProvider } from "@/features/billing/types";
+import { DEFAULT_TRIAL } from "@/config/plans";
 import { openInvoiceDocument } from "@/features/billing/api/billing-api";
 import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/format";
@@ -77,6 +78,13 @@ export function BillingWorkspace() {
     [instructions, provider],
   );
 
+  // Mobile-money providers only appear once a merchant number is configured.
+  const activeProviders = useMemo(
+    () => (instructions?.providers ?? []).filter((p) => p.number.trim().length > 0),
+    [instructions],
+  );
+  const mobileMoneyAvailable = activeProviders.length > 0;
+
   const usdAmountLabel = useMemo(() => {
     if (!selectedPlan) return "";
     return formatMoney(Math.round(selectedPlan.priceMonthly * 100));
@@ -90,19 +98,17 @@ export function BillingWorkspace() {
     <div>
       <PageHeader
         title="Billing"
-        description="Explore all core modules for 14 days with up to 100 AI requests. When the trial ends, we auto-debit your plan in USD. Mobile money is available in supported markets."
+        description={`Start with a ${DEFAULT_TRIAL.days}-day trial. Card and mobile-money terms are confirmed before any charge. Mobile money requests are reviewed before activation.`}
       />
 
       <section className="border-border bg-card mb-8 rounded-xl border p-5">
         <div className="flex items-start gap-3">
           <CreditCard className="text-muted-foreground mt-0.5 h-5 w-5" />
           <div className="flex-1">
-            <h2 className="font-display text-lg font-semibold">
-              Card on file (required for trial)
-            </h2>
+            <h2 className="font-display text-lg font-semibold">Card on file</h2>
             <p className="text-muted-foreground mt-1 text-sm">
-              Add a payment method so Novixa can charge your selected plan automatically when the
-              14-day trial ends.
+              Add a card for automatic renewal. If your trial started without one, add it before the
+              trial ends to keep the workspace active.
             </p>
             {subscription?.cardLast4 ? (
               <p className="mt-3 text-sm">
@@ -164,25 +170,29 @@ export function BillingWorkspace() {
         </div>
       </section>
 
-      <section className="border-border bg-card mb-8 rounded-xl border p-5">
-        <div className="flex items-start gap-3">
-          <Smartphone className="text-muted-foreground mt-0.5 h-5 w-5" />
-          <div>
-            <h2 className="font-display text-lg font-semibold">Mobile money (interim)</h2>
-            <p className="text-muted-foreground mt-1 text-sm">
-              Prefer MTN MoMo or Orange Money while card processors finish approval — send the exact
-              USD plan amount and submit your transaction ID for admin activation.
-            </p>
-            {instructions?.steps?.length ? (
-              <ol className="text-muted-foreground mt-3 list-decimal space-y-1 pl-5 text-sm">
-                {instructions.steps.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ol>
-            ) : null}
+      {mobileMoneyAvailable ? (
+        <section className="border-border bg-card mb-8 rounded-xl border p-5">
+          <div className="flex items-start gap-3">
+            <Smartphone className="text-muted-foreground mt-0.5 h-5 w-5" />
+            <div>
+              <h2 className="font-display text-lg font-semibold">Mobile money (interim)</h2>
+              <p className="text-muted-foreground mt-1 text-sm">
+                Prefer mobile money while card processors finish approval — send the exact USD plan
+                amount and submit your transaction ID for admin activation. Requests stay pending
+                until a person verifies the payment; approved payments activate the plan, rejected
+                or failed payments do not.
+              </p>
+              {instructions?.steps?.length ? (
+                <ol className="text-muted-foreground mt-3 list-decimal space-y-1 pl-5 text-sm">
+                  {instructions.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              ) : null}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
       <section className="border-border bg-card mb-8 rounded-xl border p-5">
         <h2 className="font-display text-lg font-semibold">Current plan</h2>
@@ -197,7 +207,7 @@ export function BillingWorkspace() {
               </div>
               <p className="text-muted-foreground mt-1 text-sm">
                 {subscription.status === "trialing" && subscription.trialEnd
-                  ? `Trial until ${formatDate(subscription.trialEnd, "PP")} · up to 100 AI requests · then auto-charge`
+                  ? `Trial until ${formatDate(subscription.trialEnd, "PP")} · then renews`
                   : `Renews ${formatDate(subscription.currentPeriodEnd, "PP")}`}
                 {` · ${subscription.seats} seats`}
                 {subscription.cancelAtPeriodEnd ? " · Cancels at period end" : ""}
@@ -206,7 +216,7 @@ export function BillingWorkspace() {
           </div>
         ) : (
           <p className="text-muted-foreground mt-3 text-sm">
-            No active subscription yet. Choose a plan to start the 14-day trial.
+            No active subscription yet. Choose a plan to start your {DEFAULT_TRIAL.days}-day trial.
           </p>
         )}
       </section>
@@ -269,11 +279,8 @@ export function BillingWorkspace() {
                                 return;
                               }
                               toast.success(
-                                "14-day trial started — add a card below for auto-debit.",
+                                "Trial started — add a card before it ends to keep auto-renewal on.",
                               );
-                              setCardRef(`pm_trial_${plan.id}_${Date.now()}`);
-                              setCardLast4("4242");
-                              setCardBrand("visa");
                             },
                           },
                         );
@@ -285,22 +292,24 @@ export function BillingWorkspace() {
                           ? "Contact sales"
                           : checkout.isPending
                             ? "Starting…"
-                            : "Start with card (14-day trial)"}
+                            : "Start trial"}
                     </Button>
-                    <Button
-                      variant="outline"
-                      disabled={current || plan.id === "enterprise"}
-                      onClick={() => {
-                        setSelectedPlan(plan);
-                        setProvider("mtn_momo");
-                        setPayerPhone("");
-                        setPayerName("");
-                        setTransactionId("");
-                        setNotes("");
-                      }}
-                    >
-                      Pay with MoMo instead
-                    </Button>
+                    {mobileMoneyAvailable ? (
+                      <Button
+                        variant="outline"
+                        disabled={current || plan.id === "enterprise"}
+                        onClick={() => {
+                          setSelectedPlan(plan);
+                          if (activeProviders[0]) setProvider(activeProviders[0].id);
+                          setPayerPhone("");
+                          setPayerName("");
+                          setTransactionId("");
+                          setNotes("");
+                        }}
+                      >
+                        Pay with mobile money
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
               );
@@ -313,7 +322,9 @@ export function BillingWorkspace() {
         <h2 className="font-display mb-4 text-lg font-semibold">Payment requests</h2>
         {openRequests.length === 0 && manualPayments.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            No mobile money payment requests yet. Choose a package above to start.
+            {mobileMoneyAvailable
+              ? "No mobile money payment requests yet. Choose a package above to start."
+              : "Mobile money is not available right now. Use card checkout above."}
           </p>
         ) : (
           <Table>
@@ -498,22 +509,17 @@ export function BillingWorkspace() {
               Amount due: <strong>{usdAmountLabel}</strong> USD.
             </p>
             <div className="flex gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant={provider === "mtn_momo" ? "default" : "outline"}
-                onClick={() => setProvider("mtn_momo")}
-              >
-                MTN MoMo
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={provider === "orange_money" ? "default" : "outline"}
-                onClick={() => setProvider("orange_money")}
-              >
-                Orange Money
-              </Button>
+              {activeProviders.map((option) => (
+                <Button
+                  key={option.id}
+                  type="button"
+                  size="sm"
+                  variant={provider === option.id ? "default" : "outline"}
+                  onClick={() => setProvider(option.id)}
+                >
+                  {option.name}
+                </Button>
+              ))}
             </div>
             <div className="border-border bg-muted/40 rounded-lg border p-3 text-sm">
               <p>

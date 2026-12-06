@@ -229,3 +229,44 @@ class SocialPost(BaseModel):
 
     def __str__(self) -> str:
         return f"post:{self.status}:{self.id}"
+
+
+class SetupRequest(BaseModel):
+    """Assisted-setup enquiry submitted from the public website.
+
+    Deliberately not tied to an organization: the person may not have an
+    account yet. Contact details are stored here only, never in analytics.
+    """
+
+    class Status(models.TextChoices):
+        NEW = "new", "New"
+        CONTACTED = "contacted", "Contacted"
+        SCHEDULED = "scheduled", "Scheduled"
+        COMPLETED = "completed", "Completed"
+        CLOSED = "closed", "Closed"
+
+    class TeamSize(models.TextChoices):
+        SOLO = "solo", "Just me"
+        SMALL = "small", "2-10 people"
+        MID = "mid", "11-50 people"
+        LARGE = "large", "51+ people"
+
+    name = models.CharField(max_length=160)
+    email = models.EmailField(db_index=True)
+    phone = models.CharField(max_length=64, blank=True, default="")
+    organization_name = models.CharField(max_length=255, blank=True, default="")
+    plan_code = models.CharField(max_length=64, blank=True, default="")
+    team_size = models.CharField(max_length=16, choices=TeamSize.choices, default=TeamSize.SOLO)
+    message = models.TextField(blank=True, default="")
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.NEW, db_index=True
+    )
+    source = models.CharField(max_length=64, blank=True, default="website")
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = "marketing_setup_request"
+        ordering = ("-created_at",)
+
+    def __str__(self) -> str:
+        return f"setup:{self.email}:{self.status}"

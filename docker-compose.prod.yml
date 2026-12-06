@@ -1,5 +1,5 @@
 # =============================================================================
-# Novixa — Docker Compose (Production / Render-compatible)
+# Novixa — Docker Compose (self-hosted production reference)
 # =============================================================================
 services:
   api:

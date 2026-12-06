@@ -6,12 +6,13 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.marketing.application.setup_service import SetupRequestService
 from apps.marketing.infrastructure.dependencies import get_marketing_service
 from apps.marketing.interfaces.serializers.serializers import (
     AssetSerializer,
@@ -21,6 +22,8 @@ from apps.marketing.interfaces.serializers.serializers import (
     CampaignUpdateSerializer,
     CampaignWriteSerializer,
     GenerateSerializer,
+    SetupRequestCreateSerializer,
+    SetupRequestSerializer,
 )
 
 
@@ -210,3 +213,23 @@ class SocialPostListCreateView(APIView):
         org_id = UUID(str(data.pop("organization_id")))
         item = get_marketing_service().publish_social_post(request.user.id, org_id, data)
         return Response(item, status=status.HTTP_201_CREATED)
+
+
+class SetupRequestCreateView(APIView):
+    """Public assisted-setup form. Stores the enquiry, never analytics PII."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list[type] = []
+
+    @extend_schema(request=SetupRequestCreateSerializer, tags=["marketing"])
+    def post(self, request: Request) -> Response:
+        serializer = SetupRequestCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        item = SetupRequestService().create(dict(serializer.validated_data))
+        return Response(
+            {
+                "request": SetupRequestSerializer(item).data,
+                "detail": "Thanks — we received your request and will be in touch shortly.",
+            },
+            status=status.HTTP_201_CREATED,
+        )

@@ -25,6 +25,9 @@ from apps.accounts.interfaces.serializers.serializers import (
     UpdateProfileSerializer,
     UserSerializer,
 )
+from apps.billing.infrastructure.dependencies import get_billing_service
+from apps.billing.interfaces.serializers.serializers import PlanSerializer
+from apps.core.domain.exceptions import ValidationError
 from apps.organizations.infrastructure.dependencies import get_organization_service
 from apps.organizations.interfaces.serializers.serializers import OrganizationSerializer
 
@@ -59,25 +62,44 @@ class RegisterView(APIView):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+
+        # Resolve the plan server-side so the selected CTA cannot be tampered
+        # with and the response always carries catalog pricing.
+        selected_plan = None
+        plan_code = (data.get("plan_code") or "").strip().lower()
+        if plan_code:
+            selected_plan = get_billing_service().get_public_plan(plan_code)
+            if selected_plan is None:
+                raise ValidationError(
+                    "That plan is not available. Pick a current plan to continue."
+                )
+
         service = get_auth_service()
+        first_name = data.get("first_name", "")
+        last_name = data.get("last_name", "")
+        if not first_name and not last_name:
+            full_name = (data.get("full_name") or "").strip()
+            first_name, _, last_name = full_name.partition(" ")
         user, tokens = service.register(
             RegisterUserDTO(
                 email=data["email"],
                 password=data["password"],
-                first_name=data.get("first_name", ""),
-                last_name=data.get("last_name", ""),
+                first_name=first_name,
+                last_name=last_name,
             )
         )
-        return Response(
-            {
-                "user": _absolute_avatar(request, UserSerializer(user).data),
-                "organization": _ensure_organization(
-                    user, workspace_name=data.get("organization_name", "")
-                ),
-                "tokens": TokenPairSerializer(tokens).data,
-            },
-            status=status.HTTP_201_CREATED,
-        )
+        payload = {
+            "user": _absolute_avatar(request, UserSerializer(user).data),
+            "organization": _ensure_organization(
+                user, workspace_name=data.get("organization_name", "")
+            ),
+            "tokens": TokenPairSerializer(tokens).data,
+        }
+        if selected_plan is not None:
+            plan_payload = dict(PlanSerializer(selected_plan).data)
+            plan_payload["tagline"] = (selected_plan.features or {}).get("tagline", "")
+            payload["selected_plan"] = plan_payload
+        return Response(payload, status=status.HTTP_201_CREATED)
 
 
 class LoginView(APIView):

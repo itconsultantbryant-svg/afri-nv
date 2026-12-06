@@ -5,20 +5,23 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Vercel deploys the Django API and the Next.js frontend as two projects.
+# Connect both Vercel projects to this Git repository (or set the deploy hooks
+# below) so pushes to main build automatically.
 jobs:
-  notify-render:
-    name: Trigger Render Deploy
+  notify-vercel:
+    name: Trigger Vercel Deploy
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Deploy API (Render)
-        if: ${{ secrets.RENDER_API_DEPLOY_HOOK != '' }}
+      - name: Deploy API (Vercel)
+        if: ${{ secrets.VERCEL_API_DEPLOY_HOOK != '' }}
         run: |
-          curl -X POST "${{ secrets.RENDER_API_DEPLOY_HOOK }}"
+          curl -X POST "${{ secrets.VERCEL_API_DEPLOY_HOOK }}"
 
-      - name: Deploy Web (Render)
-        if: ${{ secrets.RENDER_WEB_DEPLOY_HOOK != '' }}
+      - name: Deploy Web (Vercel)
+        if: ${{ secrets.VERCEL_WEB_DEPLOY_HOOK != '' }}
         run: |
-          curl -X POST "${{ secrets.RENDER_WEB_DEPLOY_HOOK }}"
+          curl -X POST "${{ secrets.VERCEL_WEB_DEPLOY_HOOK }}"

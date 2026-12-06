@@ -13,15 +13,13 @@ from apps.organizations.infrastructure.dependencies import get_organization_serv
 @pytest.mark.django_db
 @pytest.mark.unit
 def test_analytics_overview() -> None:
-    user = (
-        get_auth_service()
-        .register(RegisterUserDTO(email="analytics@novixa.ai", password="securepass123"))
-        .user
+    user, _ = get_auth_service().register(
+        RegisterUserDTO(email="analytics@novixa.ai", password="securepass123")
     )
     org = get_organization_service().create(
         user.id, CreateOrganizationDTO(name="Analytics Org", slug="analytics-org")
     )
-    get_billing_service().checkout(user.id, org.id, "starter")
+    get_billing_service().checkout(user.id, org.id, "solo")
     overview = get_analytics_service().overview(user.id, org.id)
     assert "mrr" in overview
     assert overview["mrr"] >= 0

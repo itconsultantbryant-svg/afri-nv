@@ -12,9 +12,16 @@ import {
   useCreateManualPayment,
   useManualPaymentInstructions,
   useManualPayments,
-  usePlans,
+  useStartTrial,
 } from "@/features/billing/hooks/use-billing";
-import type { BillingPlan, MobileMoneyProvider } from "@/features/billing/types";
+import {
+  resolvePlans,
+  resolveTrial,
+  usePublicCatalog,
+} from "@/features/marketing/hooks/use-public-catalog";
+import { formatPlanPrice, type PublicPlan } from "@/config/plans";
+import { trackPublicEvent } from "@/lib/public-analytics";
+import type { MobileMoneyProvider } from "@/features/billing/types";
 import {
   completeOnboardingRequest,
   fetchBootstrapState,
@@ -43,12 +50,17 @@ function OnboardingFlow() {
   const search = useSearchParams();
   const organization = useAuthStore((state) => state.organization);
   const setOrganization = useAuthStore((state) => state.setOrganization);
-  const { data: plans = [], isLoading: plansLoading } = usePlans();
+  const { data: catalog, isLoading: plansLoading } = usePublicCatalog();
+  const publicPlans = useMemo(() => resolvePlans(catalog), [catalog]);
+  const trial = useMemo(() => resolveTrial(catalog), [catalog]);
   const checkout = useCheckout();
+  const trialMutation = useStartTrial();
+  const requestedPlan = search.get("plan");
+  const [startingPlan, setStartingPlan] = useState<string | null>(null);
   const { data: instructions } = useManualPaymentInstructions();
   const { data: manualPayments = [] } = useManualPayments(true);
   const createManualPayment = useCreateManualPayment();
-  const [mobilePlan, setMobilePlan] = useState<BillingPlan | null>(null);
+  const [mobilePlan, setMobilePlan] = useState<PublicPlan | null>(null);
   const [provider, setProvider] = useState<MobileMoneyProvider>("mtn_momo");
   const [payerPhone, setPayerPhone] = useState("");
   const [payerName, setPayerName] = useState("");
@@ -99,7 +111,12 @@ function OnboardingFlow() {
     return () => URL.revokeObjectURL(url);
   }, [logo]);
 
-  const availablePlans = useMemo(() => plans.filter((plan) => plan.id !== "enterprise"), [plans]);
+  // Mobile-money providers only appear once a merchant number is configured.
+  const activeProviders = useMemo(
+    () => (instructions?.providers ?? []).filter((item) => item.number.trim().length > 0),
+    [instructions],
+  );
+  const mobileMoneyAvailable = activeProviders.length > 0;
   const selectedProvider = useMemo(
     () => instructions?.providers.find((item) => item.id === provider),
     [instructions, provider],
@@ -116,16 +133,29 @@ function OnboardingFlow() {
     setStep("profile");
   }, [manualPayments, step]);
 
-  function openMobilePayment(plan: BillingPlan) {
+  function openMobilePayment(plan: PublicPlan) {
     setMobilePlan(plan);
-    setProvider("mtn_momo");
+    if (activeProviders[0]) setProvider(activeProviders[0].id);
     setPayerPhone("");
     setPayerName("");
     setTransactionId("");
   }
-
   function updateField(name: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [name]: value }));
+  }
+
+  function choosePlan(planCode: string) {
+    trackPublicEvent("plan_selected", { planCode, source: "onboarding" });
+    setStartingPlan(planCode);
+    const onSuccess = () => {
+      setStep("profile");
+      setStartingPlan(null);
+    };
+    if (trial.verified && trial.noCard) {
+      trialMutation.mutate(planCode, { onSuccess, onError: () => setStartingPlan(null) });
+      return;
+    }
+    checkout.mutate({ planId: planCode }, { onSuccess, onError: () => setStartingPlan(null) });
   }
 
   async function saveProfile() {
@@ -208,7 +238,7 @@ function OnboardingFlow() {
               {step === "profile" && item === "trial" ? <Check className="h-4 w-4" /> : index + 1}
             </span>
             <span className="text-sm font-medium">
-              {item === "trial" ? "14-day trial" : "Business profile"}
+              {item === "trial" ? `${trial.days}-day trial` : "Business profile"}
             </span>
           </li>
         ))}
@@ -221,8 +251,12 @@ function OnboardingFlow() {
             <div>
               <h2 className="font-display text-xl font-semibold">Choose your plan</h2>
               <p className="text-muted-foreground text-sm">
-                Pay by card, MTN MoMo, or Orange Money. Mobile-money access starts after an admin
-                verifies the transfer.
+                {trial.verified && trial.noCard
+                  ? `Start your ${trial.days}-day trial without a card. We confirm the plan price and renewal date before any charge.`
+                  : `Start your ${trial.days}-day trial. Payment details and renewal terms are confirmed before activation.`}{" "}
+                {mobileMoneyAvailable
+                  ? "You can also pay by mobile money; access starts after an admin verifies the transfer."
+                  : null}
               </p>
             </div>
           </div>
@@ -232,49 +266,67 @@ function OnboardingFlow() {
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-3">
-              {availablePlans.map((plan) => (
-                <div
-                  key={plan.id}
-                  className={`rounded-xl border p-5 ${
-                    plan.recommended ? "border-primary ring-primary/20 ring-2" : "border-border"
-                  }`}
-                >
-                  <h3 className="font-display text-lg font-semibold">{plan.name}</h3>
-                  <p className="mt-2 text-2xl font-bold">
-                    ${plan.priceMonthly}
-                    <span className="text-muted-foreground text-sm font-normal">/month</span>
-                  </p>
-                  <p className="text-muted-foreground mt-2 min-h-10 text-sm">{plan.description}</p>
-                  <ul className="text-muted-foreground my-4 space-y-1 text-sm">
-                    {plan.features.slice(0, 4).map((feature) => (
-                      <li key={feature}>• {feature}</li>
-                    ))}
-                  </ul>
-                  <div className="space-y-2">
+              {publicPlans.map((plan) => {
+                const selected = requestedPlan === plan.code;
+                const pending = startingPlan === plan.code;
+                return (
+                  <div
+                    key={plan.code}
+                    className={`rounded-xl border p-5 ${
+                      plan.highlighted || selected
+                        ? "border-primary ring-primary/20 ring-2"
+                        : "border-border"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-lg font-semibold">{plan.name}</h3>
+                      {selected ? (
+                        <span className="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                          Selected
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-2 text-2xl font-bold">
+                      {formatPlanPrice(plan.amountCents)}
+                      <span className="text-muted-foreground text-sm font-normal">/month</span>
+                    </p>
+                    <p className="text-muted-foreground mt-2 min-h-10 text-sm">{plan.tagline}</p>
+                    <ul className="text-muted-foreground my-4 space-y-1 text-sm">
+                      {plan.features.slice(0, 4).map((feature) => (
+                        <li key={feature}>• {feature}</li>
+                      ))}
+                    </ul>
                     <Button
                       className="w-full"
-                      disabled={checkout.isPending}
-                      onClick={() =>
-                        checkout.mutate(
-                          { planId: plan.id },
-                          { onError: () => openMobilePayment(plan) },
-                        )
-                      }
+                      disabled={startingPlan !== null || checkout.isPending}
+                      onClick={() => choosePlan(plan.code)}
                     >
-                      {checkout.isPending ? "Opening checkout…" : "Pay with card"}
+                      {pending ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                          Starting trial…
+                        </>
+                      ) : trial.verified && trial.noCard ? (
+                        `Start ${plan.name} trial`
+                      ) : (
+                        `Continue with ${plan.name}`
+                      )}
                     </Button>
-                    <Button
-                      className="w-full"
-                      type="button"
-                      variant="outline"
-                      onClick={() => openMobilePayment(plan)}
-                    >
-                      <Smartphone className="mr-2 h-4 w-4" />
-                      Pay with mobile money
-                    </Button>
+                    {mobileMoneyAvailable ? (
+                      <Button
+                        className="mt-2 w-full"
+                        type="button"
+                        variant="outline"
+                        disabled={startingPlan !== null || checkout.isPending}
+                        onClick={() => openMobilePayment(plan)}
+                      >
+                        <Smartphone className="mr-2 h-4 w-4" />
+                        Pay with mobile money
+                      </Button>
+                    ) : null}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
           {pendingPayment ? (
@@ -492,7 +544,7 @@ function OnboardingFlow() {
                 if (!mobilePlan) return;
                 createManualPayment.mutate(
                   {
-                    planId: mobilePlan.id,
+                    planId: mobilePlan.code,
                     provider,
                     payerPhone: payerPhone.trim(),
                     payerName: payerName.trim(),

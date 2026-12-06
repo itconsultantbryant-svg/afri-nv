@@ -12,10 +12,9 @@ novixa/
 │   ├── web/          # Next.js 15 · React 19 · TypeScript · Tailwind · shadcn/ui
 │   └── api/          # Django 5 · DRF · Celery · Clean Architecture
 ├── docker/           # PostgreSQL, Redis, Nginx configs
-├── .github/workflows # CI + Render deploy hooks
+├── .github/workflows # CI + Vercel deploy hooks
 ├── docker-compose.yml
-├── Makefile
-└── render.yaml
+└── Makefile
 ```
 
 ### Design principles
@@ -38,7 +37,7 @@ novixa/
 | Database | PostgreSQL 16 + pgvector |
 | Cache / broker | Redis 7 |
 | Jobs | Celery + django-celery-beat |
-| Deploy | Docker, Render |
+| Deploy | Vercel (API + web), Neon Postgres |
 | Quality | ESLint, Prettier, Husky, Commitlint, Ruff, Mypy, Vitest, Pytest, GitHub Actions |
 
 ## Quick start
@@ -177,9 +176,12 @@ Copy `.env.example` → `.env`. Important keys:
 | Variable | Purpose |
 |----------|---------|
 | `SECRET_KEY` | Django secret |
-| `DATABASE_URL` | PostgreSQL connection |
+| `DATABASE_URL` | PostgreSQL + pgvector (Neon in production) |
 | `REDIS_URL` / `CELERY_*` | Cache and job broker |
 | `NEXT_PUBLIC_API_URL` | Frontend → API base URL |
+| `TRIAL_DAYS` / `TRIAL_REQUIRES_CARD` | Trial length and card policy |
+| `SETUP_NOTIFICATION_EMAIL` | Optional assisted-setup notification inbox |
+| `PUBLIC_ANALYTICS_*` | Anonymous public-site event capture |
 | `OPENAI_API_KEY` | Optional embeddings / LLM |
 
 See `.env.example` for the full list.
@@ -200,10 +202,11 @@ Images are multi-stage (`development` / `production`) for both `apps/api` and `a
 
 | Piece | Host |
 |-------|------|
-| API + Celery + Postgres + Redis | **Render** (`render.yaml`) |
+| Django API | **Vercel** (`apps/api`) |
+| PostgreSQL + pgvector | **Neon** (`DATABASE_URL`) |
 | Next.js | **Vercel** (`apps/web`) |
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Wire secrets in Render/Vercel dashboards; deploy hooks are in `.github/workflows/deploy.yml`.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Wire secrets in the Vercel and Neon dashboards; deploy hooks are in `.github/workflows/deploy.yml`.
 
 ## Quality gates
 

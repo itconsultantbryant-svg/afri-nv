@@ -11,8 +11,10 @@ export const registerSchema = z
     email: z.string().min(1, "Email is required").email("Enter a valid email address"),
     organizationName: z
       .string()
-      .min(2, "Organization name must be at least 2 characters")
-      .max(100, "Organization name is too long"),
+      .max(100, "Organization name is too long")
+      .optional()
+      .or(z.literal("")),
+    planCode: z.string().max(64).optional().or(z.literal("")),
     password: z
       .string()
       .min(8, "Password must be at least 8 characters")

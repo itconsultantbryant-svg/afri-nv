@@ -2,6 +2,7 @@ import { api, getAccessToken } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { pickIso, pickNumber, pickString, unwrapList, withOrg } from "@/lib/api/org";
 import { API_URL, isDemoMode } from "@/lib/constants";
+import { DEFAULT_TRIAL, LEGACY_PLAN_CODES, PUBLIC_PLANS } from "@/config/plans";
 import type {
   AttachCardInput,
   BillingPlan,
@@ -15,49 +16,30 @@ import type {
   UsageMeter,
 } from "@/features/billing/types";
 
-const demoPlans: BillingPlan[] = [
-  {
-    id: "starter",
-    name: "Solo",
-    description: "For freelancers and independent consultants",
-    priceMonthly: 19,
-    currency: "USD",
-    features: ["1 user", "500 AI requests/mo", "CRM + proposals"],
-  },
-  {
-    id: "pro",
-    name: "Business",
-    description: "For small service teams",
-    priceMonthly: 49,
-    currency: "USD",
-    features: ["5 users", "3,000 AI requests/mo", "Support + automations"],
-    highlighted: true,
-    recommended: true,
-  },
-  {
-    id: "business",
-    name: "Agency",
-    description: "For agencies managing more clients",
-    priceMonthly: 99,
-    currency: "USD",
-    features: ["15 users", "10,000 AI requests/mo", "Priority support"],
-  },
-  {
-    id: "enterprise",
-    name: "Enterprise",
-    description: "Custom security and contracts",
-    priceMonthly: 0,
-    currency: "USD",
-    features: ["Unlimited seats", "Custom limits", "Audit logs"],
-  },
-];
+// Demo mode mirrors the canonical catalog so local screens never show stale prices.
+const demoPlans: BillingPlan[] = PUBLIC_PLANS.map((plan) => ({
+  id: plan.code,
+  name: plan.name,
+  description: plan.tagline,
+  priceMonthly: plan.priceMonthly,
+  currency: "USD",
+  features: plan.features,
+  highlighted: plan.highlighted,
+  recommended: plan.highlighted,
+}));
 
 function mapPlanFeatures(raw: Record<string, unknown>): string[] {
   if (Array.isArray(raw.features)) return raw.features.map(String);
   if (raw.features && typeof raw.features === "object") {
-    return Object.entries(raw.features as Record<string, unknown>).map(
-      ([key, value]) => `${key}: ${String(value)}`,
-    );
+    const record = raw.features as Record<string, unknown>;
+    if (Array.isArray(record.highlights)) return record.highlights.map(String);
+    return Object.entries(record)
+      .filter(
+        ([key, value]) =>
+          (typeof value === "string" || typeof value === "number") &&
+          !["public", "legacy", "tagline", "seats", "ai_tokens", "unlimited_trial"].includes(key),
+      )
+      .map(([key, value]) => `${key.replace(/_/g, " ")}: ${String(value)}`);
   }
   return [];
 }
@@ -69,15 +51,22 @@ function mapPlan(raw: Record<string, unknown>): BillingPlan {
       ? amountCents / 100
       : pickNumber(raw, "priceMonthly", "price_monthly", "amount");
   const code = pickString(raw, "code", "plan_code", "id") || "plan";
+  const featureRecord =
+    raw.features && typeof raw.features === "object" && !Array.isArray(raw.features)
+      ? (raw.features as Record<string, unknown>)
+      : {};
+  const tagline = typeof featureRecord.tagline === "string" ? featureRecord.tagline : undefined;
+  const highlighted =
+    Boolean(raw.highlighted ?? raw.recommended) || Boolean(featureRecord.highlighted);
   return {
     id: code,
     name: pickString(raw, "name") || "Plan",
-    description: pickString(raw, "description") || undefined,
+    description: pickString(raw, "description") || tagline,
     priceMonthly,
     currency: pickString(raw, "currency") || "USD",
     features: mapPlanFeatures(raw),
-    highlighted: Boolean(raw.highlighted ?? raw.recommended),
-    recommended: Boolean(raw.recommended ?? raw.highlighted),
+    highlighted,
+    recommended: highlighted,
   };
 }
 
@@ -144,7 +133,7 @@ export async function fetchSubscription(
   if (isDemoMode()) {
     return {
       id: "sub-demo",
-      planId: "pro",
+      planId: "business",
       planName: "Business",
       status: "active",
       currentPeriodEnd: new Date(Date.now() + 86400000 * 20).toISOString(),
@@ -175,7 +164,10 @@ export async function fetchPlans(organizationId?: string | null): Promise<Billin
       Record<string, unknown>[] | { results: Record<string, unknown>[] }
     >(withOrg(API_ENDPOINTS.billing.plans, organizationId));
     const list = unwrapList(payload).map(mapPlan);
-    return list.length > 0 ? list : demoPlans;
+    const legacy = new Set<string>(LEGACY_PLAN_CODES);
+    const current = list.filter((plan) => !legacy.has(plan.id));
+    const visible = current.length > 0 ? current : list;
+    return visible.length > 0 ? visible : demoPlans;
   } catch {
     return demoPlans;
   }
@@ -189,7 +181,7 @@ export async function fetchInvoices(organizationId?: string | null): Promise<Inv
       {
         id: "inv-1",
         number: "INV-1001",
-        amount: 149,
+        amount: 49,
         currency: "USD",
         status: "paid",
         issuedAt: new Date(now - 86400000 * 30).toISOString(),
@@ -197,7 +189,7 @@ export async function fetchInvoices(organizationId?: string | null): Promise<Inv
       {
         id: "inv-2",
         number: "INV-1002",
-        amount: 149,
+        amount: 49,
         currency: "USD",
         status: "paid",
         issuedAt: new Date(now - 86400000 * 60).toISOString(),
@@ -291,6 +283,31 @@ export async function createCheckout(
   });
   return {
     url: pickString(payload, "url", "checkoutUrl", "checkout_url") || undefined,
+  };
+}
+
+export async function startTrial(
+  planCode: string,
+  organizationId?: string | null,
+): Promise<{ trialEnd?: string; planCode?: string; cardRequired?: boolean }> {
+  if (isDemoMode()) {
+    return {
+      trialEnd: new Date(Date.now() + 86400000 * DEFAULT_TRIAL.days).toISOString(),
+      planCode,
+      cardRequired: false,
+    };
+  }
+  if (!organizationId) {
+    throw new Error("organization_id is required to start a trial");
+  }
+  const payload = await api.post<Record<string, unknown>>(API_ENDPOINTS.billing.startTrial, {
+    plan_code: planCode,
+    organization_id: organizationId,
+  });
+  return {
+    trialEnd: pickString(payload, "trial_end", "trialEnd") || undefined,
+    planCode: pickString(payload, "plan_code", "planCode") || planCode,
+    cardRequired: Boolean(payload.card_required ?? payload.cardRequired ?? false),
   };
 }
 
@@ -439,12 +456,12 @@ export async function attachCard(
   if (isDemoMode()) {
     return {
       id: "sub-demo",
-      planId: "starter",
+      planId: "solo",
       planName: "Solo",
       status: "trialing",
-      currentPeriodEnd: new Date(Date.now() + 86400000 * 15).toISOString(),
-      trialEnd: new Date(Date.now() + 86400000 * 15).toISOString(),
-      seats: 5,
+      currentPeriodEnd: new Date(Date.now() + 86400000 * DEFAULT_TRIAL.days).toISOString(),
+      trialEnd: new Date(Date.now() + 86400000 * DEFAULT_TRIAL.days).toISOString(),
+      seats: 1,
       paymentMethod: "card",
       cardLast4: input.cardLast4 || "4242",
       cardBrand: input.cardBrand || "visa",

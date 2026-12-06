@@ -4,7 +4,30 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from apps.marketing.infrastructure.models import Campaign, MarketingAsset
+from apps.marketing.infrastructure.models import Campaign, MarketingAsset, SetupRequest
+
+
+class SetupRequestCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=160)
+    email = serializers.EmailField()
+    phone = serializers.CharField(required=False, allow_blank=True, default="", max_length=64)
+    organization_name = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=255
+    )
+    plan_code = serializers.CharField(required=False, allow_blank=True, default="", max_length=64)
+    team_size = serializers.ChoiceField(
+        choices=SetupRequest.TeamSize.choices, required=False, default=SetupRequest.TeamSize.SOLO
+    )
+    message = serializers.CharField(required=False, allow_blank=True, default="", max_length=2000)
+    source = serializers.CharField(
+        required=False, allow_blank=True, default="website", max_length=64
+    )
+
+
+class SetupRequestSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    status = serializers.CharField()
+    created_at = serializers.DateTimeField()
 
 
 class AssetWriteSerializer(serializers.Serializer):
