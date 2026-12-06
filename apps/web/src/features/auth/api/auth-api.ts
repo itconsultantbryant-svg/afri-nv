@@ -149,10 +149,14 @@ function isTwoFactorChallenge(raw: Record<string, unknown>): string | null {
 }
 
 export async function loginRequest(credentials: LoginCredentials): Promise<AuthResponse> {
-  const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.auth.login, {
-    email: credentials.email,
-    password: credentials.password,
-  });
+  const raw = await api.post<Record<string, unknown>>(
+    API_ENDPOINTS.auth.login,
+    {
+      email: credentials.email,
+      password: credentials.password,
+    },
+    { skipAuth: true },
+  );
   const challenge = isTwoFactorChallenge(raw);
   if (challenge) {
     throw new ApiError("Two-factor authentication required.", {
@@ -167,28 +171,36 @@ export async function loginRequest(credentials: LoginCredentials): Promise<AuthR
 export async function registerRequest(credentials: RegisterCredentials): Promise<AuthResponse> {
   const { first_name, last_name } = splitFullName(credentials.fullName);
   try {
-    const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.auth.register, {
-      email: credentials.email,
-      password: credentials.password,
-      first_name,
-      last_name,
-      full_name: credentials.fullName,
-      organization_name: credentials.organizationName || "",
-      plan_code: credentials.planCode || "",
-    });
-    return buildAuthResponse(raw);
-  } catch (error) {
-    // Older deployments may reject the optional organization key. Keep the
-    // server-side plan validation intact on the retry.
-    if (error instanceof ApiError && (error.status === 400 || error.status === 422)) {
-      const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.auth.register, {
+    const raw = await api.post<Record<string, unknown>>(
+      API_ENDPOINTS.auth.register,
+      {
         email: credentials.email,
         password: credentials.password,
         first_name,
         last_name,
         full_name: credentials.fullName,
+        organization_name: credentials.organizationName || "",
         plan_code: credentials.planCode || "",
-      });
+      },
+      { skipAuth: true },
+    );
+    return buildAuthResponse(raw);
+  } catch (error) {
+    // Older deployments may reject the optional organization key. Keep the
+    // server-side plan validation intact on the retry.
+    if (error instanceof ApiError && (error.status === 400 || error.status === 422)) {
+      const raw = await api.post<Record<string, unknown>>(
+        API_ENDPOINTS.auth.register,
+        {
+          email: credentials.email,
+          password: credentials.password,
+          first_name,
+          last_name,
+          full_name: credentials.fullName,
+          plan_code: credentials.planCode || "",
+        },
+        { skipAuth: true },
+      );
       return buildAuthResponse(raw);
     }
     throw error;
@@ -383,16 +395,20 @@ export async function completeGoogleOAuth(
     typeof input === "string" || input === null ? { idToken: input, accessToken } : input;
 
   try {
-    const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.auth.socialGoogle, {
-      code: completion.code ?? "",
-      code_verifier: completion.codeVerifier ?? "",
-      redirect_uri: completion.redirectUri ?? "",
-      nonce: completion.nonce ?? "",
-      id_token: completion.idToken ?? "",
-      access_token: completion.accessToken ?? "",
-      plan_code: completion.planCode ?? "",
-      organization_name: completion.organizationName ?? "",
-    });
+    const raw = await api.post<Record<string, unknown>>(
+      API_ENDPOINTS.auth.socialGoogle,
+      {
+        code: completion.code ?? "",
+        code_verifier: completion.codeVerifier ?? "",
+        redirect_uri: completion.redirectUri ?? "",
+        nonce: completion.nonce ?? "",
+        id_token: completion.idToken ?? "",
+        access_token: completion.accessToken ?? "",
+        plan_code: completion.planCode ?? "",
+        organization_name: completion.organizationName ?? "",
+      },
+      { skipAuth: true },
+    );
     return buildAuthResponse(raw);
   } catch (error) {
     notAvailable("Google sign-in", error);

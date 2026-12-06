@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
+import { SocialButtons } from "@/features/auth/components/social-buttons";
 import { useRegister } from "@/features/auth/hooks/use-auth";
+import { getErrorMessage } from "@/lib/api/errors";
 import { registerSchema, type RegisterInput } from "@/lib/validations/auth";
 import type { PublicPlan } from "@/config/plans";
 import { ROUTES } from "@/lib/constants";
@@ -157,6 +159,17 @@ export function RegisterForm({ plan }: RegisterFormProps) {
           "Create account"
         )}
       </Button>
+
+      {registerMutation.isError ? (
+        <p
+          className="border-destructive/30 bg-destructive/5 text-destructive rounded-lg border px-3 py-2 text-sm"
+          role="alert"
+        >
+          {getErrorMessage(registerMutation.error)}
+        </p>
+      ) : null}
+
+      <SocialButtons />
 
       <p className="text-muted-foreground text-center text-xs leading-relaxed">
         {plan ? (

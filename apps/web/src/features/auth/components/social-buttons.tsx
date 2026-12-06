@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSocialAuth } from "@/features/auth/hooks/use-auth";
@@ -7,8 +8,20 @@ import { isDemoMode } from "@/lib/constants";
 
 export function SocialButtons() {
   const social = useSocialAuth();
-  const googleConfigured =
-    isDemoMode() || Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim());
+  const [activeProvider, setActiveProvider] = useState<"google" | "github" | null>(null);
+  const googleClientId =
+    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ||
+    process.env.NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID?.trim();
+  const googleConfigured = isDemoMode() || Boolean(googleClientId);
+
+  useEffect(() => {
+    if (!social.isPending) setActiveProvider(null);
+  }, [social.isPending]);
+
+  function start(provider: "google" | "github") {
+    setActiveProvider(provider);
+    social.mutate(provider);
+  }
 
   return (
     <div className="space-y-3">
@@ -25,12 +38,12 @@ export function SocialButtons() {
         <Button
           type="button"
           variant="outline"
-          disabled={social.isPending || !googleConfigured}
-          onClick={() => social.mutate("google")}
+          disabled={social.isPending}
+          onClick={() => start("google")}
           aria-label="Continue with Google"
           title={googleConfigured ? undefined : "Google sign-in is not configured yet"}
         >
-          {social.isPending ? (
+          {activeProvider === "google" ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
           ) : (
             <GoogleIcon />
@@ -41,10 +54,10 @@ export function SocialButtons() {
           type="button"
           variant="outline"
           disabled={social.isPending}
-          onClick={() => social.mutate("github")}
+          onClick={() => start("github")}
           aria-label="Continue with GitHub"
         >
-          {social.isPending ? (
+          {activeProvider === "github" ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
           ) : (
             <GitHubIcon />

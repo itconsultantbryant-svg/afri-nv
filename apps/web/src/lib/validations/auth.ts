@@ -2,7 +2,9 @@ import { z } from "zod";
 
 export const loginSchema = z.object({
   email: z.string().min(1, "Email is required").email("Enter a valid email address"),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+  // Login must accept whatever password the account was created with; the
+  // strength rules live on registration/reset, not on sign-in.
+  password: z.string().min(1, "Password is required"),
 });
 
 export const registerSchema = z
@@ -15,12 +17,9 @@ export const registerSchema = z
       .optional()
       .or(z.literal("")),
     planCode: z.string().max(64).optional().or(z.literal("")),
-    password: z
-      .string()
-      .min(8, "Password must be at least 8 characters")
-      .regex(/[A-Z]/, "Include at least one uppercase letter")
-      .regex(/[a-z]/, "Include at least one lowercase letter")
-      .regex(/[0-9]/, "Include at least one number"),
+    // Keep client rules aligned with the API (minimum 8 characters) so valid
+    // sign-ups are not blocked in the browser before the request is sent.
+    password: z.string().min(8, "Password must be at least 8 characters"),
     confirmPassword: z.string().min(1, "Confirm your password"),
   })
   .refine((data) => data.password === data.confirmPassword, {

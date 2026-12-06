@@ -324,12 +324,17 @@ export function useSocialAuth() {
       }
 
       if (provider === "google") {
-        const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+        const clientId =
+          process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ||
+          process.env.NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID?.trim();
         if (!clientId) {
-          throw new ApiError("Google sign-in is not configured.", {
-            status: 503,
-            code: "oauth_not_configured",
-          });
+          throw new ApiError(
+            "Google sign-in is not configured yet. Add NEXT_PUBLIC_GOOGLE_CLIENT_ID to the web app and GOOGLE_OAUTH_CLIENT_ID to the API.",
+            {
+              status: 503,
+              code: "oauth_not_configured",
+            },
+          );
         }
         const redirectUri = `${APP_URL.replace(/\/$/, "")}/auth/callback/google`;
         const state = randomBase64Url(24);
@@ -369,7 +374,9 @@ export function useSocialAuth() {
         return null;
       }
 
-      const clientId = process.env.NEXT_PUBLIC_GITHUB_CLIENT_ID;
+      const clientId =
+        process.env.NEXT_PUBLIC_GITHUB_CLIENT_ID?.trim() ||
+        process.env.NEXT_PUBLIC_GITHUB_OAUTH_CLIENT_ID?.trim();
       if (!clientId) {
         throw new ApiError("GitHub sign-in is not configured.", {
           status: 503,

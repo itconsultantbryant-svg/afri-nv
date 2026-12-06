@@ -118,7 +118,7 @@ function extractErrorCode(payload: unknown): string {
 }
 
 function isCredentialPath(path: string): boolean {
-  return /\/auth\/(login|register|refresh|forgot-password|reset-password|social|2fa\/verify)\//.test(
+  return /\/auth\/(login|register|refresh|forgot-password|reset-password|social|2fa\/verify|email\/verify)\//.test(
     path,
   );
 }
@@ -162,7 +162,12 @@ export async function apiClient<T>(path: string, options: ApiClientOptions = {})
     skipAuth = false,
   } = options;
 
-  let accessToken = skipAuth ? null : token === undefined ? getAccessToken() : token;
+  // Credential endpoints must never carry a stale access token: an expired or
+  // revoked Bearer header can make DRF reject login/register before the view
+  // runs, which looks like "sign-in does nothing" in the browser.
+  const credentialPath = isCredentialPath(path);
+  let accessToken =
+    skipAuth || credentialPath ? null : token === undefined ? getAccessToken() : token;
   // Never send demo tokens to the real API
   if (accessToken?.startsWith("demo-")) {
     accessToken = null;
@@ -178,7 +183,7 @@ export async function apiClient<T>(path: string, options: ApiClientOptions = {})
     headers.set("Authorization", `Bearer ${accessToken}`);
   }
   const activeOrganizationId = useAuthStore.getState().organization?.id;
-  if (!skipAuth && activeOrganizationId && !headers.has("X-Organization-ID")) {
+  if (!skipAuth && !credentialPath && activeOrganizationId && !headers.has("X-Organization-ID")) {
     headers.set("X-Organization-ID", activeOrganizationId);
   }
 
