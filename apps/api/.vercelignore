@@ -1,0 +1,15 @@
+# Keep local secrets and heavy dev artifacts out of Vercel uploads.
+.env
+.env.*
+!.env.example
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.venv/**
+media
+staticfiles
+htmlcov
+.coverage

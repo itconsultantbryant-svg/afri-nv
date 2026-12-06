@@ -46,7 +46,7 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: "https",
-        hostname: "**.onrender.com",
+        hostname: "**.vercel.app",
       },
       {
         protocol: "https",

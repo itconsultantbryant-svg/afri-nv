@@ -12,10 +12,9 @@ novixa/
 │   ├── web/          # Next.js 15 · React 19 · TypeScript · Tailwind · shadcn/ui
 │   └── api/          # Django 5 · DRF · Celery · Clean Architecture
 ├── docker/           # PostgreSQL, Redis, Nginx configs
-├── .github/workflows # CI + Render deploy hooks
+├── .github/workflows # CI + Vercel deploy hooks
 ├── docker-compose.yml
-├── Makefile
-└── render.yaml
+└── Makefile
 ```
 
 ### Design principles
@@ -38,7 +37,7 @@ novixa/
 | Database | PostgreSQL 16 + pgvector |
 | Cache / broker | Redis 7 |
 | Jobs | Celery + django-celery-beat |
-| Deploy | Docker, Render |
+| Deploy | Vercel (API + web), Neon Postgres |
 | Quality | ESLint, Prettier, Husky, Commitlint, Ruff, Mypy, Vitest, Pytest, GitHub Actions |
 
 ## Quick start
@@ -203,11 +202,11 @@ Images are multi-stage (`development` / `production`) for both `apps/api` and `a
 
 | Piece | Host |
 |-------|------|
-| API + Celery + Redis | **Render** (`render.yaml`) |
+| Django API | **Vercel** (`apps/api`) |
 | PostgreSQL + pgvector | **Neon** (`DATABASE_URL`) |
 | Next.js | **Vercel** (`apps/web`) |
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Wire secrets in Render/Vercel/Neon dashboards; deploy hooks are in `.github/workflows/deploy.yml`.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Wire secrets in the Vercel and Neon dashboards; deploy hooks are in `.github/workflows/deploy.yml`.
 
 ## Quality gates
 

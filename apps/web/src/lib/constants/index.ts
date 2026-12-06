@@ -17,9 +17,9 @@ export function normalizeApiBaseUrl(raw: string): string {
 /**
  * Browser-facing API base.
  *
- * On some Liberian ISPs (notably Orange GSM) Render hosts are unreachable while
- * Vercel works. Prefer the same-origin `/api/v1` proxy whenever the configured
- * API points at Render, or when NEXT_PUBLIC_USE_API_PROXY=true.
+ * Prefer the same-origin `/api/v1` proxy for remote API origins so browser
+ * requests stay on the frontend domain (CORS, mixed networks, and previews).
+ * Set NEXT_PUBLIC_USE_API_PROXY=true/false to force or disable proxying.
  */
 export function resolvePublicApiUrl(raw?: string): string {
   const value = (raw ?? process.env.NEXT_PUBLIC_API_URL ?? "").trim();
@@ -35,8 +35,8 @@ export function resolvePublicApiUrl(raw?: string): string {
   if (forceProxy) {
     return "/api/v1";
   }
-  // Auto-proxy Render URLs so Orange/Lonestar users never hit onrender.com
-  if (!disableProxy && /onrender\.com/i.test(value)) {
+  // Auto-proxy remote API origins (e.g. a separate Vercel Django project).
+  if (!disableProxy && /(onrender\.com|vercel\.app)/i.test(value)) {
     return "/api/v1";
   }
   return normalizeApiBaseUrl(value);
@@ -55,15 +55,15 @@ export function isDemoMode(): boolean {
 }
 
 /**
- * Rewrite absolute backend asset URLs (e.g. avatars on Render) to same-origin
- * paths so media loads through the Vercel proxy on restricted ISPs.
+ * Rewrite absolute backend asset URLs (e.g. avatars on the API host) to
+ * same-origin paths so media loads through the proxy on restricted networks.
  */
 export function toSameOriginAssetUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   if (url.startsWith("/")) return url;
   try {
     const parsed = new URL(url);
-    if (parsed.pathname.startsWith("/media/") || /onrender\.com$/i.test(parsed.hostname)) {
+    if (parsed.pathname.startsWith("/media/") || /(onrender\.com|vercel\.app)$/i.test(parsed.hostname)) {
       return `${parsed.pathname}${parsed.search}`;
     }
   } catch {

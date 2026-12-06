@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import timedelta
 from pathlib import Path
 
@@ -33,11 +34,25 @@ elif (BASE_DIR / ".env").exists():
 
 SECRET_KEY = env("SECRET_KEY", default="insecure-dev-secret-key-change-me")
 DEBUG = env.bool("DEBUG", default=False)
+# Vercel sets VERCEL=1 on every deployment. Serverless mode disables Redis-only
+# dependencies (cache, Celery broker) that are not available in a function.
+SERVERLESS = env.bool("SERVERLESS", default=bool(os.environ.get("VERCEL")))
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 # Render injects this for every web service; health checks use the public hostname.
 _render_hostname = env("RENDER_EXTERNAL_HOSTNAME", default="")
 if _render_hostname and _render_hostname not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(_render_hostname)
+if SERVERLESS:
+    # Vercel deployment/preview domains and custom production domains.
+    for _vercel_host in (
+        env("VERCEL_URL", default=""),
+        env("VERCEL_BRANCH_URL", default=""),
+        env("VERCEL_PROJECT_PRODUCTION_URL", default=""),
+    ):
+        if _vercel_host and _vercel_host not in ALLOWED_HOSTS:
+            ALLOWED_HOSTS.append(_vercel_host)
+    if ".vercel.app" not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(".vercel.app")
 
 DJANGO_APPS = [
     "django.contrib.admin",
@@ -129,6 +144,14 @@ DATABASES = {
 DATABASES["default"]["ATOMIC_REQUESTS"] = True
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default=60)
 DATABASES["default"]["OPTIONS"] = {"connect_timeout": 10}
+if SERVERLESS:
+    # Functions are short-lived and may open many connections; rely on Neon's
+    # pooler (use the -pooler host for DATABASE_URL) and never hold connections.
+    DATABASES["default"]["CONN_MAX_AGE"] = 0
+    DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
+    _db_options = dict(DATABASES["default"].get("OPTIONS") or {})
+    _db_options.setdefault("sslmode", "require")
+    DATABASES["default"]["OPTIONS"] = _db_options
 
 # ---------------------------------------------------------------------------
 # Auth
@@ -218,16 +241,26 @@ if FRONTEND_URL and FRONTEND_URL not in CSRF_TRUSTED_ORIGINS:
     CSRF_TRUSTED_ORIGINS.append(FRONTEND_URL)
 
 # ---------------------------------------------------------------------------
-# Redis cache
+# Cache
 # ---------------------------------------------------------------------------
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.redis.RedisCache",
-        "LOCATION": env("CACHE_URL", default="redis://localhost:6379/3"),
-        "KEY_PREFIX": "novixa",
-        "TIMEOUT": 60 * 15,
+if SERVERLESS:
+    # No Redis in a Vercel Function: use per-instance memory.
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "novixa-locmem",
+            "TIMEOUT": 60 * 15,
+        }
     }
-}
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": env("CACHE_URL", default="redis://localhost:6379/3"),
+            "KEY_PREFIX": "novixa",
+            "TIMEOUT": 60 * 15,
+        }
+    }
 
 # ---------------------------------------------------------------------------
 # Celery
@@ -242,6 +275,12 @@ CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 30 * 60
 CELERY_RESULT_EXTENDED = True
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
+if SERVERLESS:
+    # No worker or broker in serverless mode; run tasks inline in the request.
+    CELERY_TASK_ALWAYS_EAGER = True
+    CELERY_TASK_EAGER_PROPAGATES = False
+    CELERY_BROKER_URL = "memory://"
+    CELERY_RESULT_BACKEND = "cache+memory://"
 
 # ---------------------------------------------------------------------------
 # Django REST Framework
