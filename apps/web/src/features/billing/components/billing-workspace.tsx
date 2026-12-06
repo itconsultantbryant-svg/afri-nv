@@ -38,6 +38,7 @@ import {
 } from "@/features/billing/hooks/use-billing";
 import type { BillingPlan, MobileMoneyProvider } from "@/features/billing/types";
 import { DEFAULT_TRIAL } from "@/config/plans";
+import { openInvoiceDocument } from "@/features/billing/api/billing-api";
 import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/format";
 import { toast } from "sonner";
@@ -419,21 +420,72 @@ export function BillingWorkspace() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Number</TableHead>
+                  <TableHead>Receipt</TableHead>
                   <TableHead>Amount</TableHead>
+                  <TableHead>Payment</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Copies</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {invoices.slice(0, 5).map((invoice) => (
                   <TableRow key={invoice.id}>
                     <TableCell className="font-medium">{invoice.number}</TableCell>
+                    <TableCell>{invoice.receiptNumber || "—"}</TableCell>
                     <TableCell>
                       {invoice.currency} {invoice.amount.toFixed(2)}
+                    </TableCell>
+                    <TableCell>
+                      <span className="capitalize">
+                        {(invoice.paymentProvider || "—").replaceAll("_", " ")}
+                      </span>
+                      {invoice.paymentReference ? (
+                        <span className="text-muted-foreground block text-xs">
+                          {invoice.paymentReference}
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell>
                       <Badge variant={invoice.status === "paid" ? "success" : "secondary"}>
                         {invoice.status}
                       </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void openInvoiceDocument(invoice.id, "invoice")}
+                        >
+                          Preview invoice
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void openInvoiceDocument(invoice.id, "receipt")}
+                        >
+                          Preview receipt
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void openInvoiceDocument(invoice.id, "invoice", true)}
+                        >
+                          Download invoice
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void openInvoiceDocument(invoice.id, "receipt", true)}
+                        >
+                          Download receipt
+                        </Button>
+                      </div>
+                      {invoice.emailedTo ? (
+                        <span className="text-muted-foreground mt-1 block text-xs">
+                          Emailed to {invoice.emailedTo}
+                        </span>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 ))}

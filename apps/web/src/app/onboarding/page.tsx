@@ -3,18 +3,25 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Building2, Check, CreditCard, Loader2, Upload } from "lucide-react";
+import { Building2, Check, CreditCard, Loader2, Smartphone, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AuthGuard } from "@/features/auth/components/auth-guard";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
-import { useCheckout, useStartTrial } from "@/features/billing/hooks/use-billing";
+import {
+  useCheckout,
+  useCreateManualPayment,
+  useManualPaymentInstructions,
+  useManualPayments,
+  useStartTrial,
+} from "@/features/billing/hooks/use-billing";
 import {
   resolvePlans,
   resolveTrial,
   usePublicCatalog,
 } from "@/features/marketing/hooks/use-public-catalog";
-import { formatPlanPrice } from "@/config/plans";
+import { formatPlanPrice, type PublicPlan } from "@/config/plans";
 import { trackPublicEvent } from "@/lib/public-analytics";
+import type { MobileMoneyProvider } from "@/features/billing/types";
 import {
   completeOnboardingRequest,
   fetchBootstrapState,
@@ -24,6 +31,14 @@ import { organizationKeys } from "@/features/organizations/hooks/use-organizatio
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { getErrorMessage } from "@/lib/api/errors";
 import { ROUTES } from "@/lib/constants";
 
@@ -42,6 +57,14 @@ function OnboardingFlow() {
   const trialMutation = useStartTrial();
   const requestedPlan = search.get("plan");
   const [startingPlan, setStartingPlan] = useState<string | null>(null);
+  const { data: instructions } = useManualPaymentInstructions();
+  const { data: manualPayments = [] } = useManualPayments(true);
+  const createManualPayment = useCreateManualPayment();
+  const [mobilePlan, setMobilePlan] = useState<PublicPlan | null>(null);
+  const [provider, setProvider] = useState<MobileMoneyProvider>("mtn_momo");
+  const [payerPhone, setPayerPhone] = useState("");
+  const [payerName, setPayerName] = useState("");
+  const [transactionId, setTransactionId] = useState("");
   const [step, setStep] = useState<Step>(search.get("step") === "profile" ? "profile" : "trial");
   const [checking, setChecking] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -88,6 +111,35 @@ function OnboardingFlow() {
     return () => URL.revokeObjectURL(url);
   }, [logo]);
 
+  // Mobile-money providers only appear once a merchant number is configured.
+  const activeProviders = useMemo(
+    () => (instructions?.providers ?? []).filter((item) => item.number.trim().length > 0),
+    [instructions],
+  );
+  const mobileMoneyAvailable = activeProviders.length > 0;
+  const selectedProvider = useMemo(
+    () => instructions?.providers.find((item) => item.id === provider),
+    [instructions, provider],
+  );
+  const pendingPayment = manualPayments.find(
+    (payment) => payment.status === "pending" || payment.status === "submitted",
+  );
+
+  useEffect(() => {
+    if (step !== "trial" || !manualPayments.some((payment) => payment.status === "approved")) {
+      return;
+    }
+    toast.success("Payment approved — continue setting up your business");
+    setStep("profile");
+  }, [manualPayments, step]);
+
+  function openMobilePayment(plan: PublicPlan) {
+    setMobilePlan(plan);
+    if (activeProviders[0]) setProvider(activeProviders[0].id);
+    setPayerPhone("");
+    setPayerName("");
+    setTransactionId("");
+  }
   function updateField(name: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [name]: value }));
   }
@@ -201,7 +253,10 @@ function OnboardingFlow() {
               <p className="text-muted-foreground text-sm">
                 {trial.verified && trial.noCard
                   ? `Start your ${trial.days}-day trial without a card. We confirm the plan price and renewal date before any charge.`
-                  : `Start your ${trial.days}-day trial. Payment details and renewal terms are confirmed before activation.`}
+                  : `Start your ${trial.days}-day trial. Payment details and renewal terms are confirmed before activation.`}{" "}
+                {mobileMoneyAvailable
+                  ? "You can also pay by mobile money; access starts after an admin verifies the transfer."
+                  : null}
               </p>
             </div>
           </div>
@@ -257,11 +312,32 @@ function OnboardingFlow() {
                         `Continue with ${plan.name}`
                       )}
                     </Button>
+                    {mobileMoneyAvailable ? (
+                      <Button
+                        className="mt-2 w-full"
+                        type="button"
+                        variant="outline"
+                        disabled={startingPlan !== null || checkout.isPending}
+                        onClick={() => openMobilePayment(plan)}
+                      >
+                        <Smartphone className="mr-2 h-4 w-4" />
+                        Pay with mobile money
+                      </Button>
+                    ) : null}
                   </div>
                 );
               })}
             </div>
           )}
+          {pendingPayment ? (
+            <div className="border-border bg-muted/40 mt-5 rounded-xl border p-4 text-sm">
+              <p className="font-medium">Payment submitted — awaiting admin approval</p>
+              <p className="text-muted-foreground mt-1">
+                Reference {pendingPayment.reference}. This page checks automatically every 5 seconds
+                and will continue when your payment is approved.
+              </p>
+            </div>
+          ) : null}
         </section>
       ) : (
         <section className="border-border bg-card rounded-2xl border p-6">
@@ -389,6 +465,100 @@ function OnboardingFlow() {
           </Button>
         </section>
       )}
+
+      <Dialog open={Boolean(mobilePlan)} onOpenChange={(open) => !open && setMobilePlan(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Pay for {mobilePlan?.name}</DialogTitle>
+            <DialogDescription>
+              Send the exact amount, then submit the mobile-money transaction ID for approval.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <p className="text-sm">
+              Amount due: <strong>${mobilePlan?.priceMonthly.toFixed(2)} USD</strong>
+            </p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={provider === "mtn_momo" ? "default" : "outline"}
+                onClick={() => setProvider("mtn_momo")}
+              >
+                MTN MoMo
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={provider === "orange_money" ? "default" : "outline"}
+                onClick={() => setProvider("orange_money")}
+              >
+                Orange Money
+              </Button>
+            </div>
+            <div className="border-border bg-muted/40 rounded-lg border p-3 text-sm">
+              <p>Merchant: {selectedProvider?.accountName || "Novixa"}</p>
+              <p>Number: {selectedProvider?.number || "Not configured"}</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="mobile-phone">Payer phone number</Label>
+              <Input
+                id="mobile-phone"
+                value={payerPhone}
+                onChange={(event) => setPayerPhone(event.target.value)}
+                placeholder="Your MTN or Orange number"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="mobile-name">Payer name</Label>
+              <Input
+                id="mobile-name"
+                value={payerName}
+                onChange={(event) => setPayerName(event.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="mobile-transaction">Transaction ID</Label>
+              <Input
+                id="mobile-transaction"
+                value={transactionId}
+                onChange={(event) => setTransactionId(event.target.value)}
+                placeholder="Receipt or transaction ID"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setMobilePlan(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                !mobilePlan ||
+                !selectedProvider?.number ||
+                !payerPhone.trim() ||
+                !transactionId.trim() ||
+                createManualPayment.isPending
+              }
+              onClick={() => {
+                if (!mobilePlan) return;
+                createManualPayment.mutate(
+                  {
+                    planId: mobilePlan.code,
+                    provider,
+                    payerPhone: payerPhone.trim(),
+                    payerName: payerName.trim(),
+                    transactionId: transactionId.trim(),
+                  },
+                  { onSuccess: () => setMobilePlan(null) },
+                );
+              }}
+            >
+              {createManualPayment.isPending ? "Submitting…" : "Submit for approval"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

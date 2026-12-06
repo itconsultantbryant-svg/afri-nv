@@ -30,6 +30,7 @@ import {
 import {
   useAdminAiUsage,
   useAdminAuditLogs,
+  useAdminInvoices,
   useAdminManualPayments,
   useAdminOrganizations,
   useAdminOverview,
@@ -47,6 +48,7 @@ import { useAdminStore } from "@/features/admin/stores/admin-store";
 import type { AdminUser } from "@/features/admin/types";
 import { ApiError } from "@/lib/api/errors";
 import { formatDate } from "@/lib/utils/format";
+import { openInvoiceDocument } from "@/features/billing/api/billing-api";
 
 function matchesSearch(haystack: string, search: string) {
   if (!search.trim()) return true;
@@ -70,6 +72,7 @@ export function AdminWorkspace() {
   const orgs = useAdminOrganizations();
   const subs = useAdminSubscriptions();
   const payments = useAdminPayments();
+  const invoices = useAdminInvoices();
   const manualPayments = useAdminManualPayments();
   const approvePayment = useApproveManualPayment();
   const rejectPayment = useRejectManualPayment();
@@ -399,6 +402,74 @@ export function AdminWorkspace() {
                         </TableCell>
                       </TableRow>
                     ))}
+                </TableBody>
+              </AdminTable>
+            </div>
+            <div>
+              <h3 className="mb-3 font-semibold">Invoices and receipts</h3>
+              <AdminTable loading={invoices.isLoading}>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Invoice</TableHead>
+                    <TableHead>Receipt</TableHead>
+                    <TableHead>Organization</TableHead>
+                    <TableHead>Amount</TableHead>
+                    <TableHead>Provider</TableHead>
+                    <TableHead>Reference</TableHead>
+                    <TableHead>Customer copy</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(invoices.data ?? []).map((invoice) => (
+                    <TableRow key={invoice.id}>
+                      <TableCell className="font-medium">{invoice.number}</TableCell>
+                      <TableCell>{invoice.receiptNumber || "—"}</TableCell>
+                      <TableCell>{invoice.organizationName}</TableCell>
+                      <TableCell>
+                        {new Intl.NumberFormat("en-US", {
+                          style: "currency",
+                          currency: "USD",
+                        }).format(invoice.amountCents / 100)}
+                      </TableCell>
+                      <TableCell className="capitalize">
+                        {(invoice.paymentProvider || "—").replaceAll("_", " ")}
+                      </TableCell>
+                      <TableCell>{invoice.paymentReference || "—"}</TableCell>
+                      <TableCell>
+                        <span className="block">{invoice.emailedTo || "Not emailed"}</span>
+                        <div className="mt-1 flex gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void openInvoiceDocument(invoice.id, "invoice")}
+                          >
+                            Invoice
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void openInvoiceDocument(invoice.id, "receipt")}
+                          >
+                            Receipt
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void openInvoiceDocument(invoice.id, "invoice", true)}
+                          >
+                            Download invoice
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void openInvoiceDocument(invoice.id, "receipt", true)}
+                          >
+                            Download receipt
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
                 </TableBody>
               </AdminTable>
             </div>

@@ -31,6 +31,14 @@ const columns = [
       { href: ROUTES.settings, label: "Settings" },
     ],
   },
+  {
+    title: "Legal",
+    links: [
+      { href: "/privacy", label: "Privacy" },
+      { href: "/terms", label: "Terms" },
+      { href: "/refund-policy", label: "Refunds" },
+    ],
+  },
 ] as const;
 
 export function Footer() {
@@ -48,7 +56,7 @@ export function Footer() {
               available.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-4">
             {columns.map((column) => (
               <div key={column.title}>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">

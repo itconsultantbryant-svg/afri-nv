@@ -1,14 +1,12 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  BellRing,
   BookOpen,
-  Bot,
-  CreditCard,
-  GitBranch,
+  FileText,
   LifeBuoy,
-  Megaphone,
-  Sparkles,
+  MessageCircle,
+  Receipt,
   Users,
-  Zap,
 } from "lucide-react";
 import { ROUTES } from "@/lib/constants";
 
@@ -23,78 +21,60 @@ export type NovixaService = {
 
 export const NOVIXA_SERVICES: NovixaService[] = [
   {
-    id: "assistant",
-    title: "AI Assistant",
-    summary:
-      "Ask questions, draft work, and get guided next steps from an assistant tuned to your workspace.",
-    href: ROUTES.assistant,
-    icon: Sparkles,
-    highlight: "Chat",
+    id: "crm",
+    title: "Lead & Customer CRM",
+    summary: "Keep every prospect, contact, deal, and client conversation in one clear pipeline.",
+    href: ROUTES.crm,
+    icon: Users,
+    highlight: "Sell",
   },
   {
-    id: "workflows",
-    title: "Workflow Studio",
+    id: "proposals",
+    title: "AI Proposals & Emails",
     summary:
-      "Design visual workflows with triggers, conditions, and AI actions your team can publish and run.",
-    href: ROUTES.workflows,
-    icon: GitBranch,
-    highlight: "Automate",
+      "Turn client details into polished quotations, proposals, and follow-up emails faster.",
+    href: ROUTES.marketing,
+    icon: FileText,
+    highlight: "Create",
   },
   {
-    id: "automations",
-    title: "Automations",
-    summary:
-      "Run scheduled and event-driven jobs so routine operations move without manual follow-up.",
+    id: "follow-up",
+    title: "Automated Follow-ups",
+    summary: "Schedule reminders and next actions so qualified leads never go cold.",
     href: ROUTES.automations,
-    icon: Zap,
-    highlight: "Scale",
+    icon: BellRing,
+    highlight: "Follow up",
   },
   {
     id: "knowledge",
-    title: "Knowledge Base",
+    title: "Business Knowledge Assistant",
     summary:
-      "Upload docs, index institutional knowledge, and retrieve grounded answers for your team.",
+      "Get grounded answers from your services, policies, documents, and client information.",
     href: ROUTES.knowledge,
     icon: BookOpen,
   },
   {
-    id: "crm",
-    title: "CRM",
-    summary:
-      "Track leads, contacts, companies, and opportunities in one pipeline connected to your AI tools.",
-    href: ROUTES.crm,
-    icon: Users,
-  },
-  {
     id: "support",
-    title: "Support Inbox",
-    summary: "Triage customer conversations and keep response quality high as volume grows.",
+    title: "Customer Support Inbox",
+    summary: "Manage customer questions and use AI to draft fast, consistent responses.",
     href: ROUTES.support,
     icon: LifeBuoy,
   },
   {
-    id: "marketing",
-    title: "Marketing Studio",
-    summary: "Generate campaigns, drafts, and content assets aligned with your brand voice.",
-    href: ROUTES.marketing,
-    icon: Megaphone,
+    id: "whatsapp",
+    title: "WhatsApp Integration",
+    summary:
+      "Connect conversations and client follow-ups to the channel your customers already use.",
+    href: ROUTES.support,
+    icon: MessageCircle,
   },
   {
-    id: "agents",
-    title: "AI Agents",
-    summary:
-      "Deploy specialized agents for sales, ops, and research tasks that work alongside your team.",
-    href: ROUTES.agents,
-    icon: Bot,
-  },
-  {
-    id: "billing",
-    title: "Subscriptions & Billing",
-    summary:
-      "Choose a plan, pay with MTN MoMo or Orange Money, and unlock the capacity your business needs.",
+    id: "invoices",
+    title: "Invoices & Payment Tracking",
+    summary: "Create a clear path from accepted proposal to invoice and recorded payment.",
     href: ROUTES.billing,
-    icon: CreditCard,
-    highlight: "Subscribe",
+    icon: Receipt,
+    highlight: "Get paid",
   },
 ];
 
@@ -110,11 +90,4 @@ export const FOUNDER = {
     "With Novixa, his focus is an AI business operating system: one place to run assistants, workflows, knowledge, CRM, and customer operations with clear paths to subscribe and scale.",
     "Based in Liberia, Samson is building Novixa for African operators first—local payment rails, clear product value, and software that helps teams move faster every day.",
   ],
-} as const;
-
-/** Documented bootstrap admin for deployments (change after first login in production). */
-export const ADMIN_BOOTSTRAP = {
-  email: "admin@novixa.ai",
-  password: "NovixaAdmin2026!",
-  note: "Staff admin — change this password after first sign-in.",
 } as const;

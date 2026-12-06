@@ -1,7 +1,7 @@
-import { api } from "@/lib/api/client";
+import { api, getAccessToken } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { pickIso, pickNumber, pickString, unwrapList, withOrg } from "@/lib/api/org";
-import { isDemoMode } from "@/lib/constants";
+import { API_URL, isDemoMode } from "@/lib/constants";
 import { DEFAULT_TRIAL, LEGACY_PLAN_CODES, PUBLIC_PLANS } from "@/config/plans";
 import type {
   AttachCardInput,
@@ -105,6 +105,12 @@ function mapInvoice(raw: Record<string, unknown>, index = 0): Invoice {
     status: (pickString(raw, "status") || "open") as Invoice["status"],
     issuedAt: pickIso(raw, "issuedAt", "issued_at", "created_at"),
     pdfUrl: pickString(raw, "pdfUrl", "pdf_url", "hosted_url") || undefined,
+    hostedUrl: pickString(raw, "hostedUrl", "hosted_url") || undefined,
+    receiptNumber: pickString(raw, "receiptNumber", "receipt_number") || undefined,
+    receiptUrl: pickString(raw, "receiptUrl", "receipt_url") || undefined,
+    paymentProvider: pickString(raw, "paymentProvider", "payment_provider") || undefined,
+    paymentReference: pickString(raw, "paymentReference", "payment_reference") || undefined,
+    emailedTo: pickString(raw, "emailedTo", "emailed_to") || undefined,
   };
 }
 
@@ -198,6 +204,33 @@ export async function fetchInvoices(organizationId?: string | null): Promise<Inv
   } catch {
     return [];
   }
+}
+
+export async function openInvoiceDocument(
+  invoiceId: string,
+  kind: "invoice" | "receipt",
+  download = false,
+): Promise<void> {
+  const previewWindow = !download ? window.open("", "_blank", "noopener,noreferrer") : null;
+  const base = API_URL.replace(/\/$/, "");
+  const response = await fetch(
+    `${base}/billing/invoices/${encodeURIComponent(invoiceId)}/${kind}/${download ? "?download=1" : ""}`,
+    { headers: { Authorization: `Bearer ${getAccessToken() ?? ""}` } },
+  );
+  if (!response.ok) {
+    previewWindow?.close();
+    throw new Error(`Unable to open ${kind}.`);
+  }
+  const objectUrl = URL.createObjectURL(await response.blob());
+  if (download) {
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = `${kind}-${invoiceId}.pdf`;
+    anchor.click();
+  } else if (previewWindow) {
+    previewWindow.location.href = objectUrl;
+  }
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
 }
 
 export async function fetchUsage(organizationId?: string | null): Promise<UsageMeter[]> {
