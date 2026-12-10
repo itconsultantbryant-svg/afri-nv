@@ -188,9 +188,13 @@ export function useOnlinePaymentStatus(intentId: string | null) {
     queryFn: () => fetchOnlinePaymentStatus(intentId as string, orgId),
     enabled: Boolean(intentId && orgId),
     refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      if (!status) return 4000;
-      return ["succeeded", "failed", "cancelled"].includes(status) ? false : 4000;
+      const payment = query.state.data;
+      if (!payment) return 4000;
+      if (["succeeded", "failed", "cancelled"].includes(payment.status)) return false;
+      // An unconfirmed provider outcome with a failure code will not resolve
+      // by waiting; stop polling and let the user retry.
+      if (payment.status === "unknown" && payment.failureCode) return false;
+      return 4000;
     },
     refetchIntervalInBackground: false,
   });

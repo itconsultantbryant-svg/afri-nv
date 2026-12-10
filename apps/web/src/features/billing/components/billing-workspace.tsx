@@ -60,6 +60,30 @@ function formatMoney(amountCents: number) {
   }).format(value);
 }
 
+const ONLINE_STATUS_LABELS: Record<string, string> = {
+  queued: "Queued",
+  submitting: "Submitting",
+  pending: "Waiting for approval",
+  requires_action: "Needs action",
+  succeeded: "Paid",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  unknown: "Not confirmed",
+};
+
+function onlineStatusLabel(status?: string): string {
+  if (!status) return "Waiting for confirmation";
+  return ONLINE_STATUS_LABELS[status] ?? status.replaceAll("_", " ");
+}
+
+function humanizeProviderMessage(value?: string): string {
+  if (!value) return "";
+  // Provider reasons are either a sentence or an UPPER_SNAKE code.
+  return value.includes("_") && !value.includes(" ")
+    ? value.replaceAll("_", " ").toLowerCase()
+    : value;
+}
+
 export function BillingWorkspace() {
   const { data: plans = [], isLoading: plansLoading } = usePlans();
   const { data: subscription, isLoading: subLoading } = useSubscription();
@@ -98,7 +122,9 @@ export function BillingWorkspace() {
   const onlineAvailable = Boolean(instructions?.online?.online && onlineProviders.length);
   const onlineStatus = onlinePayment?.status;
   const onlineFinal = Boolean(
-    onlineStatus && ["succeeded", "failed", "cancelled"].includes(onlineStatus),
+    onlineStatus &&
+    (["succeeded", "failed", "cancelled"].includes(onlineStatus) ||
+      (onlineStatus === "unknown" && onlinePayment?.failureCode)),
   );
 
   useEffect(() => {
@@ -107,8 +133,12 @@ export function BillingWorkspace() {
     settledIntent.current = onlinePayment.id;
     if (onlinePayment.status === "succeeded") {
       toast.success("Payment received — your plan is active");
-    } else if (onlinePayment.status === "failed") {
-      toast.error("Payment failed. Check your balance and try again.");
+    } else if (onlinePayment.status === "failed" || onlinePayment.status === "unknown") {
+      toast.error(
+        onlinePayment.failureReason
+          ? `Payment not completed: ${humanizeProviderMessage(onlinePayment.failureReason)}`
+          : "Payment failed. Check your balance and try again.",
+      );
     } else {
       toast.error("Payment was cancelled.");
     }
@@ -736,9 +766,7 @@ export function BillingWorkspace() {
                   ) : (
                     <Loader2 className="text-primary h-5 w-5 animate-spin" aria-hidden />
                   )}
-                  <p className="font-medium capitalize">
-                    {onlineStatus?.replaceAll("_", " ") ?? "Waiting for confirmation"}
-                  </p>
+                  <p className="font-medium">{onlineStatusLabel(onlineStatus)}</p>
                   <Badge variant="secondary" className="ml-auto">
                     {onlinePayment.method.replaceAll("_", " ")}
                   </Badge>
@@ -759,6 +787,12 @@ export function BillingWorkspace() {
                     <dd className="text-foreground">{onlinePhone}</dd>
                   </div>
                 </dl>
+                {onlinePayment.failureReason && onlineStatus !== "succeeded" ? (
+                  <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+                    <p className="font-semibold">The payment was not completed.</p>
+                    <p className="mt-0.5">{humanizeProviderMessage(onlinePayment.failureReason)}</p>
+                  </div>
+                ) : null}
                 {!onlineFinal ? (
                   <p className="text-muted-foreground mt-3 text-xs">
                     Keep this open and approve the prompt on your phone. It can take up to a minute.

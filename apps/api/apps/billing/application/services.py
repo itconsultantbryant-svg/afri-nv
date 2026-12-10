@@ -778,6 +778,9 @@ class BillingService:
 
     @staticmethod
     def _payment_intent_dict(intent: PaymentIntent, *, include_plan: bool = False) -> dict:
+        provider_payload = (
+            intent.provider_payload if isinstance(intent.provider_payload, dict) else {}
+        )
         payload = {
             "id": str(intent.id),
             "reference": intent.reference,
@@ -789,6 +792,8 @@ class BillingService:
             "currency": intent.currency,
             "payer_phone": intent.payer_phone,
             "checkout": intent.checkout_data,
+            "failure_code": str(provider_payload.get("failure_code") or ""),
+            "failure_reason": str(provider_payload.get("failure_reason") or ""),
             "invoice_id": str(intent.invoice_id) if intent.invoice_id else None,
             "paid_at": intent.paid_at.isoformat() if intent.paid_at else None,
             "created_at": intent.created_at.isoformat(),

@@ -396,6 +396,8 @@ function mapOnlinePayment(raw: Record<string, unknown>): OnlinePayment {
     currency: pickString(raw, "currency") || "USD",
     planCode: pickString(raw, "plan_code", "planCode") || undefined,
     planName: pickString(raw, "plan_name", "planName") || undefined,
+    failureCode: pickString(raw, "failure_code", "failureCode") || undefined,
+    failureReason: pickString(raw, "failure_reason", "failureReason") || undefined,
     checkout: {
       client_secret: pickString(checkout, "client_secret") || undefined,
       publishable_key: pickString(checkout, "publishable_key") || undefined,

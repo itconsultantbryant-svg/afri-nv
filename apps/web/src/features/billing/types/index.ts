@@ -89,6 +89,8 @@ export type OnlinePayment = {
   currency: string;
   planCode?: string;
   planName?: string;
+  failureCode?: string;
+  failureReason?: string;
   checkout?: { client_secret?: string; publishable_key?: string };
   invoiceId?: string | null;
   paidAt?: string | null;
