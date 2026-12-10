@@ -256,6 +256,25 @@ a one-time manual step.
 Client: `apps/api/infrastructure/external/winlib.py`. Docs:
 <https://winaggregator.com/#/docs> (OpenAPI: `/api/v1/openapi.json`).
 
+### Phone OTP sign-in (SMS)
+
+`POST /api/v1/auth/phone/request-otp/` sends a 6-digit code through Winlib SMS;
+`POST /api/v1/auth/phone/verify-otp/` verifies it, creates the account on first
+use (`<phone>@phone.novixa.ai` placeholder email, linked by `User.phone`), ensures
+the default organization, and returns the same session payload as password login.
+
+| Variable                       | Default | Purpose                              |
+| ------------------------------ | ------- | ------------------------------------ |
+| `WINLIB_SMS_SENDER_ID`         | empty   | Optional SMS sender ID (≤10 chars)   |
+| `OTP_CODE_TTL_SECONDS`         | `600`   | Code lifetime                        |
+| `OTP_MAX_ATTEMPTS`             | `5`     | Wrong-code attempts before lockout   |
+| `OTP_RESEND_COOLDOWN_SECONDS`  | `60`    | Minimum gap between sends per phone  |
+| `OTP_SEND_LIMIT`               | `3`     | Sends allowed per phone per window   |
+| `OTP_SEND_WINDOW_SECONDS`      | `900`   | Rate-limit window                    |
+
+Codes are stored hashed (Django password hasher), single-use, and never
+returned by the API. SMS is sent with the merchant key from `WINLIB_API_KEY`.
+
 ---
 
 ## 5. Marketing — Facebook / Instagram / WhatsApp (Meta)

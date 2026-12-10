@@ -10,6 +10,8 @@ from apps.accounts.interfaces.api.views import (
     GoogleSocialAuthView,
     LoginView,
     MeView,
+    PhoneOTPRequestView,
+    PhoneOTPVerifyView,
     RefreshView,
     RegisterView,
     SessionListView,
@@ -24,6 +26,8 @@ app_name = "accounts"
 urlpatterns = [
     path("register/", RegisterView.as_view(), name="register"),
     path("login/", LoginView.as_view(), name="login"),
+    path("phone/request-otp/", PhoneOTPRequestView.as_view(), name="phone-request-otp"),
+    path("phone/verify-otp/", PhoneOTPVerifyView.as_view(), name="phone-verify-otp"),
     path("social/google/", GoogleSocialAuthView.as_view(), name="social-google"),
     path("refresh/", RefreshView.as_view(), name="refresh"),
     path("me/", MeView.as_view(), name="me"),

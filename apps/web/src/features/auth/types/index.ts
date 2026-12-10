@@ -15,3 +15,11 @@ export type RegisterCredentials = {
   planCode?: string;
   password: string;
 };
+
+export type PhoneOtpRequestResult = {
+  sent: boolean;
+  /** Masked number, e.g. +231 77***486. */
+  phone: string;
+  expiresIn: number;
+  status: string;
+};

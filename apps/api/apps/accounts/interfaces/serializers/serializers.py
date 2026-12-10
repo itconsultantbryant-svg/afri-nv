@@ -62,6 +62,7 @@ class UserSerializer(serializers.Serializer):
     email = serializers.EmailField(read_only=True)
     first_name = serializers.CharField(read_only=True)
     last_name = serializers.CharField(read_only=True)
+    phone = serializers.CharField(read_only=True, allow_null=True)
     avatar = serializers.CharField(read_only=True, allow_null=True)
     is_active = serializers.BooleanField(read_only=True)
     is_staff = serializers.BooleanField(read_only=True)
@@ -76,6 +77,7 @@ class UserSerializer(serializers.Serializer):
                 "email": instance.email,
                 "first_name": instance.first_name,
                 "last_name": instance.last_name,
+                "phone": instance.phone,
                 "avatar": instance.avatar,
                 "is_active": instance.is_active,
                 "is_staff": instance.is_staff,
@@ -84,3 +86,13 @@ class UserSerializer(serializers.Serializer):
                 "updated_at": instance.updated_at,
             }
         return super().to_representation(instance)
+
+
+class PhoneOTPRequestSerializer(serializers.Serializer):
+    phone = serializers.CharField(max_length=32)
+    full_name = serializers.CharField(required=False, allow_blank=True, default="", max_length=255)
+
+
+class PhoneOTPVerifySerializer(serializers.Serializer):
+    phone = serializers.CharField(max_length=32)
+    code = serializers.CharField(min_length=4, max_length=8)

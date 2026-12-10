@@ -17,9 +17,11 @@ import {
   loginRequest,
   logoutRequest,
   registerRequest,
+  requestPhoneOtp,
   resetPasswordRequest,
   revokeSessionRequest,
   verifyEmailRequest,
+  verifyPhoneOtp,
   verifyTwoFactorRequest,
 } from "@/features/auth/api/auth-api";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
@@ -445,4 +447,24 @@ export function oauthDestination(response: AuthResponse): string {
 
 export function useAuth() {
   return useAuthStore();
+}
+export function useRequestPhoneOtp() {
+  return useMutation({
+    mutationFn: ({ phone, fullName }: { phone: string; fullName?: string }) =>
+      requestPhoneOtp(phone, fullName ?? ""),
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useVerifyPhoneOtp() {
+  const router = useRouter();
+  return useMutation({
+    mutationFn: ({ phone, code }: { phone: string; code: string }) => verifyPhoneOtp(phone, code),
+    onSuccess: (data) => {
+      applySession(data);
+      toast.success("Welcome");
+      router.replace(oauthDestination(data));
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
 }

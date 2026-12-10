@@ -18,6 +18,9 @@ class AbstractUserRepository(ABC):
     def get_by_email(self, email: str) -> UserEntity | None: ...
 
     @abstractmethod
+    def get_by_phone(self, phone: str) -> UserEntity | None: ...
+
+    @abstractmethod
     def create(
         self,
         *,
@@ -25,6 +28,7 @@ class AbstractUserRepository(ABC):
         password: str | None,
         first_name: str = "",
         last_name: str = "",
+        phone: str | None = None,
         is_staff: bool = False,
         is_superuser: bool = False,
         is_active: bool = True,

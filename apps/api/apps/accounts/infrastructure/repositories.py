@@ -27,6 +27,13 @@ class DjangoUserRepository(AbstractUserRepository):
             return None
         return self._to_entity(user)
 
+    def get_by_phone(self, phone: str) -> UserEntity | None:
+        try:
+            user = User.objects.get(phone=phone)
+        except User.DoesNotExist:
+            return None
+        return self._to_entity(user)
+
     def create(
         self,
         *,
@@ -34,6 +41,7 @@ class DjangoUserRepository(AbstractUserRepository):
         password: str | None,
         first_name: str = "",
         last_name: str = "",
+        phone: str | None = None,
         is_staff: bool = False,
         is_superuser: bool = False,
         is_active: bool = True,
@@ -44,6 +52,7 @@ class DjangoUserRepository(AbstractUserRepository):
             password=password,
             first_name=first_name,
             last_name=last_name,
+            phone=phone,
             is_staff=is_staff,
             is_superuser=is_superuser,
             is_active=is_active,
@@ -105,4 +114,5 @@ class DjangoUserRepository(AbstractUserRepository):
             avatar=avatar_url,
             created_at=user.created_at,
             updated_at=user.updated_at,
+            phone=user.phone,
         )

@@ -44,6 +44,7 @@ class User(UUIDModel, TimeStampedModel, AbstractUser):
 
     username = None  # type: ignore[assignment]
     email = models.EmailField(unique=True, db_index=True)
+    phone = models.CharField(max_length=20, unique=True, null=True, blank=True, db_index=True)
     avatar = models.ImageField(upload_to="avatars/", blank=True, null=True)
     is_email_verified = models.BooleanField(default=False, db_index=True)
     email_verified_at = models.DateTimeField(blank=True, null=True)
@@ -136,3 +137,27 @@ class UserSession(UUIDModel, TimeStampedModel):
     class Meta:
         db_table = "accounts_user_session"
         ordering = ("-created_at",)
+
+
+class PhoneOTP(UUIDModel, TimeStampedModel):
+    """One-time SMS code for phone sign-in/sign-up. Codes are stored hashed."""
+
+    phone = models.CharField(max_length=20, db_index=True)
+    code_hash = models.CharField(max_length=255)
+    purpose = models.CharField(max_length=32, default="login")
+    full_name = models.CharField(max_length=255, blank=True, default="")
+    expires_at = models.DateTimeField(db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    max_attempts = models.PositiveSmallIntegerField(default=5)
+    consumed_at = models.DateTimeField(blank=True, null=True)
+    sms_reference = models.CharField(max_length=128, blank=True, default="")
+    sms_status = models.CharField(max_length=32, blank=True, default="")
+    request_ip = models.GenericIPAddressField(blank=True, null=True)
+
+    class Meta:
+        db_table = "accounts_phone_otp"
+        ordering = ("-created_at",)
+        indexes = [models.Index(fields=["phone", "consumed_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.phone}:{self.purpose}:{self.created_at:%Y-%m-%dT%H:%M}"

@@ -21,6 +21,8 @@ export const API_ENDPOINTS = {
     revokeSession: (id: string) => `/auth/sessions/${id}/`,
     socialGoogle: "/auth/social/google/",
     socialGithub: "/auth/social/github/",
+    phoneRequestOtp: "/auth/phone/request-otp/",
+    phoneVerifyOtp: "/auth/phone/verify-otp/",
   },
   organizations: {
     bootstrap: "/organizations/bootstrap/",

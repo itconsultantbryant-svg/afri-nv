@@ -51,3 +51,4 @@ class UserDTO:
     is_superuser: bool
     created_at: datetime
     updated_at: datetime
+    phone: str | None = None

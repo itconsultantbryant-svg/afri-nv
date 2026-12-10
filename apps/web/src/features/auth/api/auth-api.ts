@@ -5,7 +5,11 @@ import { unwrapList } from "@/lib/api/org";
 import { toSameOriginAssetUrl } from "@/lib/constants";
 import { normalizeOrganization } from "@/features/organizations/api/organizations-api";
 import type { AuthResponse, Organization, User } from "@/types/api";
-import type { LoginCredentials, RegisterCredentials } from "@/features/auth/types";
+import type {
+  LoginCredentials,
+  PhoneOtpRequestResult,
+  RegisterCredentials,
+} from "@/features/auth/types";
 
 type RawUser = Record<string, unknown>;
 
@@ -463,4 +467,34 @@ export function createDemoAuthResponse(
       refresh: `demo-refresh-${Date.now()}`,
     },
   };
+}
+
+export async function requestPhoneOtp(
+  phone: string,
+  fullName = "",
+): Promise<PhoneOtpRequestResult> {
+  const raw = await api.post<Record<string, unknown>>(
+    API_ENDPOINTS.auth.phoneRequestOtp,
+    { phone, full_name: fullName },
+    { skipAuth: true },
+  );
+  return {
+    sent: Boolean(raw.sent),
+    phone: pickString(raw, "phone"),
+    expiresIn: Number(raw.expires_in ?? raw.expiresIn ?? 600),
+    status: pickString(raw, "status") || "accepted",
+  };
+}
+
+export async function verifyPhoneOtp(phone: string, code: string): Promise<AuthResponse> {
+  try {
+    const raw = await api.post<Record<string, unknown>>(
+      API_ENDPOINTS.auth.phoneVerifyOtp,
+      { phone, code },
+      { skipAuth: true },
+    );
+    return buildAuthResponse(raw);
+  } catch (error) {
+    notAvailable("Phone sign-in", error);
+  }
 }

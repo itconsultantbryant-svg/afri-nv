@@ -19,6 +19,7 @@ class UserEntity:
     avatar: str | None
     created_at: datetime
     updated_at: datetime
+    phone: str | None = None
 
     @property
     def full_name(self) -> str:

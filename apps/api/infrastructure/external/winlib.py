@@ -168,6 +168,24 @@ class WinlibClient:
         data = self._request("GET", "/balances")
         return data if isinstance(data, list) else []
 
+    def send_sms(
+        self,
+        *,
+        destination: str,
+        message: str,
+        sender_id: str = "",
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Send one SMS (max 160 chars). Returns ``{status, id}`` from Winlib."""
+        payload: dict[str, Any] = {
+            "destination": destination,
+            "message": message[:160],
+        }
+        if sender_id:
+            payload["sender_id"] = sender_id[:10]
+        data = self._request("POST", "/sms", json=payload, idempotency_key=idempotency_key)
+        return data if isinstance(data, dict) else {}
+
     @staticmethod
     def verify_webhook_signature(
         raw_body: bytes,

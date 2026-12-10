@@ -39,3 +39,18 @@ class OAuthNotConfiguredError(ServiceUnavailableError):
 class InvalidOAuthTokenError(AuthenticationError):
     default_message = "Google sign-in could not be verified. Please try again."
     code = "invalid_oauth_token"
+
+
+class InvalidOTPError(AuthenticationError):
+    default_message = "That code is invalid or has expired."
+    code = "invalid_otp"
+
+
+class SMSNotConfiguredError(ServiceUnavailableError):
+    default_message = "SMS sign-in is not configured."
+    code = "sms_not_configured"
+
+
+class SMSDeliveryError(ServiceUnavailableError):
+    default_message = "We could not send the code. Please try again."
+    code = "sms_delivery_failed"

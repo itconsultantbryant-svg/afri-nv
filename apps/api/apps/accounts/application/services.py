@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
-from uuid import UUID
+import logging
+import secrets
+from datetime import timedelta
+from uuid import UUID, uuid4
 
 import httpx
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import check_password, make_password
+from django.core.cache import cache
 from django.core.files.uploadedfile import UploadedFile
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -21,17 +27,25 @@ from apps.accounts.application.dto import (
     UpdateProfileDTO,
     UserDTO,
 )
+from apps.accounts.application.phone import mask_phone, normalize_liberian_phone
 from apps.accounts.domain.entities import UserEntity
 from apps.accounts.domain.exceptions import (
     EmailAlreadyExistsError,
     InvalidCredentialsError,
     InvalidOAuthTokenError,
+    InvalidOTPError,
     InvalidPasswordError,
     OAuthNotConfiguredError,
+    SMSDeliveryError,
+    SMSNotConfiguredError,
     UserNotFoundError,
 )
 from apps.accounts.domain.repositories import AbstractUserRepository
-from apps.accounts.infrastructure.models import SocialAccount
+from apps.accounts.infrastructure.models import PhoneOTP, SocialAccount
+from apps.core.domain.exceptions import ValidationError
+from infrastructure.external.winlib import WinlibClient, WinlibError
+
+logger = logging.getLogger("apps.accounts")
 
 
 class AuthService:
@@ -60,6 +74,144 @@ class AuthService:
         if not user.is_active:
             raise InvalidCredentialsError("User account is inactive.")
         return self._to_dto(user), self._issue_tokens(user.id)
+
+    # ── Phone OTP (SMS) ──────────────────────────────────────────────────────
+
+    def request_phone_otp(
+        self,
+        phone: str,
+        *,
+        full_name: str = "",
+        request_ip: str | None = None,
+    ) -> dict:
+        """Send a 6-digit code by SMS. Creates no account until it is verified."""
+        normalized = normalize_liberian_phone(phone)
+        self._enforce_otp_send_limits(normalized)
+
+        ttl = max(60, int(getattr(settings, "OTP_CODE_TTL_SECONDS", 600) or 600))
+        max_attempts = max(1, int(getattr(settings, "OTP_MAX_ATTEMPTS", 5) or 5))
+        code = f"{secrets.randbelow(10**6):06d}"
+        otp = PhoneOTP.objects.create(
+            phone=normalized,
+            code_hash=make_password(code),
+            full_name=(full_name or "").strip()[:255],
+            expires_at=timezone.now() + timedelta(seconds=ttl),
+            max_attempts=max_attempts,
+            request_ip=request_ip or None,
+        )
+
+        client = WinlibClient()
+        if not client.is_configured:
+            self._consume_otp(otp)
+            raise SMSNotConfiguredError()
+
+        minutes = max(1, ttl // 60)
+        message = f"Your Novixa AI code is {code}. It expires in {minutes} min. Never share it."
+        try:
+            data = client.send_sms(
+                destination=normalized,
+                message=message,
+                sender_id=getattr(settings, "WINLIB_SMS_SENDER_ID", "") or "",
+                idempotency_key=f"otp:{otp.id}",
+            )
+        except WinlibError as exc:
+            self._consume_otp(otp)
+            logger.warning(
+                "OTP SMS delivery failed",
+                extra={"phone": mask_phone(normalized), "error": str(exc)[:200]},
+            )
+            raise SMSDeliveryError() from exc
+
+        otp.sms_reference = str(data.get("id") or "")[:128]
+        otp.sms_status = str(data.get("status") or "")[:32]
+        otp.save(update_fields=["sms_reference", "sms_status", "updated_at"])
+        return {
+            "sent": True,
+            "phone": mask_phone(normalized),
+            "expires_in": ttl,
+            "status": otp.sms_status or "accepted",
+        }
+
+    def verify_phone_otp(self, phone: str, code: str) -> tuple[UserDTO, TokenPairDTO, bool]:
+        """Check the code, create the account on first use, and issue tokens."""
+        normalized = normalize_liberian_phone(phone)
+        submitted = (code or "").strip()
+        if not submitted:
+            raise InvalidOTPError("Enter the code we sent to your phone.")
+        now = timezone.now()
+        otp = (
+            PhoneOTP.objects.filter(phone=normalized, consumed_at__isnull=True)
+            .order_by("-created_at")
+            .first()
+        )
+        if otp is None:
+            raise InvalidOTPError("Request a new code.")
+        if otp.expires_at <= now:
+            self._consume_otp(otp)
+            raise InvalidOTPError("That code has expired. Request a new one.")
+        if otp.attempts >= otp.max_attempts:
+            self._consume_otp(otp)
+            raise InvalidOTPError("Too many attempts. Request a new code.")
+
+        otp.attempts += 1
+        if not check_password(submitted, otp.code_hash):
+            otp.save(update_fields=["attempts", "updated_at"])
+            raise InvalidOTPError()
+        otp.consumed_at = now
+        otp.save(update_fields=["attempts", "consumed_at", "updated_at"])
+        PhoneOTP.objects.filter(phone=normalized, consumed_at__isnull=True).update(consumed_at=now)
+
+        created = False
+        user = self._users.get_by_phone(normalized)
+        if user is None:
+            first_name, _, last_name = (otp.full_name or "").partition(" ")
+            email = f"{normalized}@phone.novixa.ai"
+            if self._users.get_by_email(email) is not None:
+                email = f"{normalized}.{uuid4().hex[:6]}@phone.novixa.ai"
+            try:
+                user = self._users.create(
+                    email=email,
+                    password=None,
+                    first_name=first_name[:150],
+                    last_name=last_name[:150],
+                    phone=normalized,
+                    is_email_verified=False,
+                )
+                created = True
+            except IntegrityError:
+                user = self._users.get_by_phone(normalized)
+                if user is None:
+                    raise InvalidOTPError("Could not create your account. Try again.") from None
+        if not user.is_active:
+            raise InvalidCredentialsError("User account is inactive.")
+        return self._to_dto(user), self._issue_tokens(user.id), created
+
+    @staticmethod
+    def _consume_otp(otp: PhoneOTP) -> None:
+        otp.consumed_at = timezone.now()
+        otp.save(update_fields=["consumed_at", "updated_at"])
+
+    @staticmethod
+    def _enforce_otp_send_limits(phone: str) -> None:
+        cooldown = max(0, int(getattr(settings, "OTP_RESEND_COOLDOWN_SECONDS", 60) or 0))
+        limit = max(1, int(getattr(settings, "OTP_SEND_LIMIT", 3) or 3))
+        window = max(60, int(getattr(settings, "OTP_SEND_WINDOW_SECONDS", 900) or 900))
+        cooldown_key = f"otp:cooldown:{phone}"
+        count_key = f"otp:sends:{phone}"
+        try:
+            if cooldown and cache.get(cooldown_key):
+                raise ValidationError("Wait a minute before requesting another code.")
+            sent = int(cache.get(count_key, 0) or 0)
+            if sent >= limit:
+                raise ValidationError("Too many codes requested. Try again later.")
+            if cooldown:
+                cache.set(cooldown_key, 1, cooldown)
+            cache.set(count_key, sent + 1, window)
+        except ValidationError:
+            raise
+        except Exception:
+            # Cache outage must not block sign-in; per-code attempts still apply.
+            logger.warning("OTP rate-limit cache unavailable", exc_info=True)
 
     def login_with_google(
         self,
@@ -181,9 +333,7 @@ class AuthService:
         request_adapter = google_requests.Request()
         for audience in audiences:
             try:
-                return dict(
-                    google_id_token.verify_oauth2_token(token, request_adapter, audience)
-                )
+                return dict(google_id_token.verify_oauth2_token(token, request_adapter, audience))
             except Exception:
                 continue
         raise InvalidOAuthTokenError()
@@ -213,7 +363,9 @@ class AuthService:
             response.raise_for_status()
             payload = response.json()
         except Exception as exc:
-            raise InvalidOAuthTokenError("Google authorization code is invalid or expired.") from exc
+            raise InvalidOAuthTokenError(
+                "Google authorization code is invalid or expired."
+            ) from exc
         if not isinstance(payload, dict):
             raise InvalidOAuthTokenError()
         return payload
@@ -322,4 +474,5 @@ class AuthService:
             is_superuser=user.is_superuser,
             created_at=user.created_at,
             updated_at=user.updated_at,
+            phone=user.phone,
         )

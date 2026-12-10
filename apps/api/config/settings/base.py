@@ -506,6 +506,15 @@ WINLIB_API_KEY = env("WINLIB_API_KEY", default="")
 WINLIB_BASE_URL = env("WINLIB_BASE_URL", default="https://winaggregator.com/api/v1")
 WINLIB_WEBHOOK_SECRET = env("WINLIB_WEBHOOK_SECRET", default="")
 WINLIB_TIMEOUT = env.int("WINLIB_TIMEOUT", default=20)
+# Sender ID shown on SMS (1-10 ASCII letters/digits; empty uses the configured one).
+WINLIB_SMS_SENDER_ID = env("WINLIB_SMS_SENDER_ID", default="")
+
+# Phone OTP sign-in. Codes are hashed, expire quickly, and are rate limited.
+OTP_CODE_TTL_SECONDS = env.int("OTP_CODE_TTL_SECONDS", default=600)
+OTP_MAX_ATTEMPTS = env.int("OTP_MAX_ATTEMPTS", default=5)
+OTP_RESEND_COOLDOWN_SECONDS = env.int("OTP_RESEND_COOLDOWN_SECONDS", default=60)
+OTP_SEND_LIMIT = env.int("OTP_SEND_LIMIT", default=3)
+OTP_SEND_WINDOW_SECONDS = env.int("OTP_SEND_WINDOW_SECONDS", default=900)
 
 # Free trial policy. New workspaces get 30 days of full access; after the trial
 # ends, access continues on a paid plan. Card capture is opt-in so the public

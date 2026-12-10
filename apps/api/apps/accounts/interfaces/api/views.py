@@ -21,6 +21,8 @@ from apps.accounts.interfaces.serializers.serializers import (
     ChangePasswordSerializer,
     GoogleAuthSerializer,
     LoginSerializer,
+    PhoneOTPRequestSerializer,
+    PhoneOTPVerifySerializer,
     RegisterSerializer,
     TokenPairSerializer,
     UpdateProfileSerializer,
@@ -124,6 +126,51 @@ class LoginView(APIView):
                 "organization": _ensure_organization(user),
                 "tokens": TokenPairSerializer(tokens).data,
             }
+        )
+
+
+class PhoneOTPRequestView(APIView):
+    """Send a one-time SMS code; verifying it signs in or creates the account."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list[type] = []
+
+    @extend_schema(request=PhoneOTPRequestSerializer, tags=["auth"])
+    def post(self, request: Request) -> Response:
+        serializer = PhoneOTPRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        result = get_auth_service().request_phone_otp(
+            data["phone"],
+            full_name=data.get("full_name", ""),
+            request_ip=request.META.get("REMOTE_ADDR"),
+        )
+        return Response(result, status=status.HTTP_202_ACCEPTED)
+
+
+class PhoneOTPVerifyView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes: list[type] = []
+
+    @extend_schema(
+        request=PhoneOTPVerifySerializer,
+        responses={200: UserSerializer, 201: UserSerializer},
+        tags=["auth"],
+    )
+    def post(self, request: Request) -> Response:
+        serializer = PhoneOTPVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        user, tokens, created = get_auth_service().verify_phone_otp(data["phone"], data["code"])
+        payload = {
+            "user": _absolute_avatar(request, UserSerializer(user).data),
+            "organization": _ensure_organization(user),
+            "tokens": TokenPairSerializer(tokens).data,
+            "is_new_user": created,
+        }
+        return Response(
+            payload,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
 
 
