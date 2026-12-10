@@ -187,13 +187,19 @@ class BillingService:
         # Verify with one cheap read instead of trusting a cache flag alone:
         # a warm per-instance cache must never mask an empty/rolled-back DB.
         expected = {item["code"]: item["amount_cents"] for item in DEFAULT_PLANS}
+        trial_days = max(int(getattr(settings, "TRIAL_DAYS", 30) or 0), 1)
         if len(expected) == len(DEFAULT_PLANS):
             existing = dict(
                 Plan.objects.filter(code__in=expected).values_list("code", "amount_cents")
             )
+            existing_trials = dict(
+                Plan.objects.filter(code__in=expected).values_list("code", "trial_days")
+            )
             legacy_exists = Plan.objects.filter(code="business", amount_cents=29900).exists()
-            if not legacy_exists and all(
-                existing.get(code) == amount for code, amount in expected.items()
+            if (
+                not legacy_exists
+                and all(existing.get(code) == amount for code, amount in expected.items())
+                and all(existing_trials.get(code) == trial_days for code in expected)
             ):
                 _cache_set(_PLANS_SEEDED_CACHE_KEY, 1, _PUBLIC_CATALOG_TTL)
                 return
