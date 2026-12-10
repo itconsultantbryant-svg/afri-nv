@@ -1,105 +1,27 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useGoogleCredentialAuth, useSocialAuth } from "@/features/auth/hooks/use-auth";
-import { googleIdentity, loadGoogleIdentity } from "@/features/auth/lib/google-identity";
+import { useSocialAuth } from "@/features/auth/hooks/use-auth";
 import { isDemoMode } from "@/lib/constants";
-
-type GoogleButtonState = "loading" | "ready" | "unavailable";
-
-function createNonce(): string {
-  if (typeof window === "undefined") return "";
-  const bytes = new Uint8Array(24);
-  window.crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
 
 export function SocialButtons() {
   const social = useSocialAuth();
-  const credentialAuth = useGoogleCredentialAuth();
   const [activeProvider, setActiveProvider] = useState<"google" | null>(null);
-  const [googleButton, setGoogleButton] = useState<GoogleButtonState>("loading");
-  const googleButtonRef = useRef<HTMLDivElement>(null);
-  const nonceRef = useRef("");
   const googleClientId =
     process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ||
     process.env.NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID?.trim();
+  const googleConfigured = isDemoMode() || Boolean(googleClientId);
 
   useEffect(() => {
     if (!social.isPending) setActiveProvider(null);
   }, [social.isPending]);
 
-  // Prefer Google Identity Services (ID token): it needs only the authorized
-  // JavaScript origin, so it keeps working when redirect URIs are stale.
-  useEffect(() => {
-    if (!googleClientId || isDemoMode()) {
-      setGoogleButton("unavailable");
-      return;
-    }
-    let cancelled = false;
-    nonceRef.current = createNonce();
-    loadGoogleIdentity()
-      .then(() => {
-        if (cancelled) return;
-        const identity = googleIdentity();
-        if (!identity) {
-          setGoogleButton("unavailable");
-          return;
-        }
-        try {
-          identity.initialize({
-            client_id: googleClientId,
-            nonce: nonceRef.current,
-            ux_mode: "popup",
-            callback: (response) => {
-              if (!response.credential) return;
-              credentialAuth.mutate({
-                credential: response.credential,
-                nonce: nonceRef.current,
-              });
-            },
-          });
-          setGoogleButton("ready");
-        } catch {
-          setGoogleButton("unavailable");
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setGoogleButton("unavailable");
-      });
-    return () => {
-      cancelled = true;
-    };
-    // `mutate` is stable across renders in React Query.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [googleClientId]);
-
-  // Render Google's official button once the container exists.
-  useEffect(() => {
-    if (googleButton !== "ready") return;
-    const identity = googleIdentity();
-    const parent = googleButtonRef.current;
-    if (!identity || !parent || parent.childElementCount > 0) return;
-    identity.renderButton(parent, {
-      type: "standard",
-      theme: "outline",
-      size: "large",
-      text: "continue_with",
-      shape: "pill",
-      logo_alignment: "left",
-      width: Math.min(parent.clientWidth || 320, 380),
-    });
-  }, [googleButton]);
-
   function startGoogle() {
     setActiveProvider("google");
     social.mutate("google");
   }
-
-  const busy = social.isPending || credentialAuth.isPending;
-  const showFallback = googleButton !== "ready";
 
   return (
     <div className="space-y-3">
@@ -112,36 +34,22 @@ export function SocialButtons() {
         </div>
       </div>
 
-      {googleClientId && !isDemoMode() && googleButton !== "unavailable" ? (
-        <div ref={googleButtonRef} className="flex min-h-10 justify-center" />
-      ) : null}
-
-      {showFallback ? (
-        <Button
-          type="button"
-          variant="outline"
-          className="w-full"
-          disabled={busy}
-          onClick={startGoogle}
-          aria-label="Continue with Google"
-          title={googleClientId ? undefined : "Google sign-in is not configured yet"}
-        >
-          {activeProvider === "google" ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-          ) : (
-            <GoogleIcon />
-          )}
-          Continue with Google
-        </Button>
-      ) : (
-        <button
-          type="button"
-          onClick={startGoogle}
-          className="text-muted-foreground hover:text-foreground mx-auto block text-xs underline underline-offset-4"
-        >
-          Having trouble? Use the redirect sign-in
-        </button>
-      )}
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full"
+        disabled={social.isPending}
+        onClick={startGoogle}
+        aria-label="Continue with Google"
+        title={googleConfigured ? undefined : "Google sign-in is not configured yet"}
+      >
+        {activeProvider === "google" ? (
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+        ) : (
+          <GoogleIcon />
+        )}
+        Continue with Google
+      </Button>
     </div>
   );
 }

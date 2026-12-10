@@ -443,34 +443,6 @@ export function oauthDestination(response: AuthResponse): string {
     : base;
 }
 
-/**
- * Complete Google sign-in with an ID token from Google Identity Services.
- *
- * This path avoids redirect URIs entirely: GIS returns a signed credential
- * which the API verifies (audience, issuer, nonce, verified email).
- */
-export function useGoogleCredentialAuth() {
-  const router = useRouter();
-  return useMutation({
-    mutationFn: async ({ credential, nonce }: { credential: string; nonce: string }) => {
-      const planCode = currentPlanCode();
-      return completeGoogleOAuth({
-        idToken: credential,
-        nonce,
-        planCode: planCode || undefined,
-      });
-    },
-    onSuccess: (data) => {
-      applySession(data);
-      toast.success("Welcome");
-      router.replace(oauthDestination(data));
-    },
-    onError: (error) => {
-      toast.error(getErrorMessage(error));
-    },
-  });
-}
-
 export function useAuth() {
   return useAuthStore();
 }

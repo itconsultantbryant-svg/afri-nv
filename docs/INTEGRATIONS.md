@@ -171,11 +171,10 @@ Scan otpauth URI with Google Authenticator / 1Password / Authy.
    - `https://www.novixaai.site/auth/callback/google`
 4. Configure OAuth consent screen.
 
-The login page prefers Google Identity Services (ID token): GIS only needs the
-authorized JavaScript origin, and the API verifies the credential (audience,
-issuer, nonce, verified email) at `POST /api/v1/auth/social/google/`. If GIS
-cannot load, it falls back to the PKCE redirect flow (`response_type=code`),
-where the redirect URI must be registered exactly. Without credentials the
+The login page starts Google OAuth with PKCE (`response_type=code`); the API
+exchanges the code and verifies Google's ID token server-side at
+`POST /api/v1/auth/social/google/`. The redirect URI must match the console
+entry exactly (scheme, host, path, no trailing slash). Without credentials the
 button is disabled and the API returns `503 oauth_not_configured`.
 
 ### GitHub Sign-In
