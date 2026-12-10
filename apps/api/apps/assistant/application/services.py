@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -30,6 +31,13 @@ logger = logging.getLogger("apps.assistant")
 
 def _format_openai_error(exc: BaseException) -> str:
     text = str(exc)
+    if "billing_not_configured" in text or "Billing Issue" in text:
+        match = re.search(r"https://[^\s\"'\\\\]+", text)
+        link = match.group(0).rstrip("\"'\\") if match else "https://dev.meta.ai/billing/"
+        return (
+            "billing_not_configured — the AI provider key is valid, but the "
+            f"provider account has a billing issue. Resolve it here: {link}"
+        )
     if "requires more credits" in text or "Error code: 402" in text or '"code": 402' in text:
         max_tokens = getattr(settings, "AI_MAX_TOKENS", 1024)
         return (
@@ -191,18 +199,28 @@ class AssistantService:
             },
         ]
         if openai_error:
+            base_url = (getattr(settings, "OPENAI_BASE_URL", "") or "").lower()
             is_openrouter = "openrouter" in openai_error.lower() or "ai_credits" in openai_error
-            billing_hint = (
-                "Add OpenRouter credits at https://openrouter.ai/settings/credits "
-                "(or lower `AI_MAX_TOKENS` / use `gpt-4o-mini`)"
-                if is_openrouter
-                else "Fix billing/quota at https://platform.openai.com/settings/organization/billing"
-            )
+            is_meta = "meta.ai" in base_url or "billing_not_configured" in openai_error
+            if is_meta:
+                billing_hint = (
+                    "Resolve the provider billing issue using the link above, then retry."
+                )
+            elif is_openrouter:
+                billing_hint = (
+                    "Add OpenRouter credits at https://openrouter.ai/settings/credits "
+                    "(or lower `AI_MAX_TOKENS` / use a smaller model)."
+                )
+            else:
+                billing_hint = (
+                    "Fix billing/quota at "
+                    "https://platform.openai.com/settings/organization/billing."
+                )
             reply = (
                 f"**AI is not available right now.**\n\n"
                 f"`{openai_error}`\n\n"
                 f"> You asked: {user_content.strip()[:280]}\n\n"
-                f"{billing_hint} and ensure `OPENAI_API_KEY` is set, then retry."
+                f"{billing_hint}"
             )
         else:
             reply = (

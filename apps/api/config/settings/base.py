@@ -362,7 +362,7 @@ SPECTACULAR_SETTINGS = {
 # ---------------------------------------------------------------------------
 # AI / Embeddings
 # ---------------------------------------------------------------------------
-OPENAI_API_KEY = env("OPENAI_API_KEY", default="")
+OPENAI_API_KEY = env("OPENAI_API_KEY", default="") or env("LLM_API_KEY", default="")
 # Optional OpenAI-compatible gateway (auto-set for OpenRouter sk-or-* keys)
 OPENAI_BASE_URL = env("OPENAI_BASE_URL", default="")
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", default="")

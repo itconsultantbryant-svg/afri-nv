@@ -25,6 +25,12 @@ class Organization(BaseModel):
     )
     # Business profile used by AI agents, workflows, and automations.
     logo = models.ImageField(upload_to="org_logos/", blank=True, null=True)
+    # Durable serverless logo storage: Vercel function filesystems are
+    # ephemeral/read-only, so uploaded logo bytes live in Neon and are served
+    # by OrganizationLogoView. The file field above remains for non-serverless
+    # deployments/back-compat.
+    logo_data = models.BinaryField(null=True, blank=True)
+    logo_content_type = models.CharField(max_length=64, blank=True, default="")
     description = models.TextField(blank=True, default="")
     industry = models.CharField(max_length=128, blank=True, default="")
     website = models.URLField(blank=True, default="")

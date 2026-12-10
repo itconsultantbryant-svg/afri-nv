@@ -210,7 +210,9 @@ async function proxyRequest(req: NextRequest, pathSegments: string[]): Promise<N
   const clientHeaders = buildClientHeaders(upstream.headers);
   const contentType = (upstream.headers.get("content-type") ?? "").toLowerCase();
 
-  if (method === "HEAD") {
+  if (method === "HEAD" || upstream.status === 204) {
+    // 204 responses must not carry a body; passing an empty ArrayBuffer here
+    // makes the runtime throw and surfaces a 500 for successful DELETEs.
     return new NextResponse(null, {
       status: upstream.status,
       statusText: upstream.statusText,

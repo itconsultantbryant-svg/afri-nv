@@ -82,13 +82,23 @@ class DjangoOrganizationRepository(AbstractOrganizationRepository):
             transaction.on_commit(delete_old_logo)
         return self._to_entity(orm)
 
+    def set_logo_data(self, org_id: UUID, data: bytes, content_type: str) -> OrganizationEntity:
+        orm = Organization.objects.get(pk=org_id)
+        orm.logo_data = data
+        orm.logo_content_type = content_type
+        orm.logo = None
+        orm.save(update_fields=["logo_data", "logo_content_type", "logo", "updated_at"])
+        return self._to_entity(orm)
+
     def delete(self, org_id: UUID) -> None:
         Organization.objects.filter(pk=org_id).delete()
 
     @staticmethod
     def _to_entity(org: Organization) -> OrganizationEntity:
         logo_url = None
-        if org.logo:
+        if org.logo_data:
+            logo_url = f"/api/v1/organizations/{org.id}/logo/"
+        elif org.logo:
             try:
                 logo_url = org.logo.url
             except Exception:

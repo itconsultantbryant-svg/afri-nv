@@ -85,6 +85,10 @@ def test_bootstrap_requires_trial_profile_and_logo() -> None:
     assert upload.status_code == status.HTTP_200_OK
     assert upload.data["logo_url"]
 
+    logo_resp = client.get(reverse("organizations:logo", kwargs={"org_id": org_id}))
+    assert logo_resp.status_code == status.HTTP_200_OK
+    assert logo_resp["Content-Type"].startswith("image/png")
+
     complete = client.post(
         reverse("organizations:complete-onboarding", kwargs={"org_id": org_id}),
         {},

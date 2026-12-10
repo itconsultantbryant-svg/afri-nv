@@ -148,7 +148,14 @@ class OrganizationService:
         except Exception as exc:
             raise ValidationError("Logo is not a valid image.") from exc
         try:
-            return self._org_dto(self._orgs.set_logo(org_id, uploaded))
+            uploaded.seek(0)
+            data = uploaded.read()
+            content_type = {
+                "PNG": "image/png",
+                "JPEG": "image/jpeg",
+                "WEBP": "image/webp",
+            }.get(str(image.format or "").upper(), "application/octet-stream")
+            return self._org_dto(self._orgs.set_logo_data(org_id, data, content_type))
         except Exception as exc:
             raise ValidationError("Logo could not be stored. Try again.") from exc
 

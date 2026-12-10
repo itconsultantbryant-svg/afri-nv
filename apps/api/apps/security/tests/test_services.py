@@ -15,10 +15,8 @@ from infrastructure.security.crypto import decrypt_value, encrypt_value
 @pytest.mark.django_db
 @pytest.mark.unit
 def test_security_audit_and_crypto() -> None:
-    user = (
-        get_auth_service()
-        .register(RegisterUserDTO(email="security@novixa.ai", password="securepass123"))
-        .user
+    user, _tokens = get_auth_service().register(
+        RegisterUserDTO(email="security@novixa.ai", password="securepass123")
     )
     org = get_organization_service().create(
         user.id, CreateOrganizationDTO(name="Sec Org", slug="sec-org")

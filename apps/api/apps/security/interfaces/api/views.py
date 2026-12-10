@@ -34,6 +34,10 @@ class BackupTriggerView(APIView):
     permission_classes = [IsAuthenticated]
 
     @extend_schema(tags=["security"])
+    def get(self, request: Request) -> Response:
+        return Response(get_security_service().list_backups(request.user.id))
+
+    @extend_schema(tags=["security"])
     def post(self, request: Request) -> Response:
         return Response(
             get_security_service().trigger_backup(request.user.id),

@@ -30,6 +30,9 @@ class AbstractOrganizationRepository(ABC):
     def set_logo(self, org_id: UUID, file: UploadedFile) -> OrganizationEntity: ...
 
     @abstractmethod
+    def set_logo_data(self, org_id: UUID, data: bytes, content_type: str) -> OrganizationEntity: ...
+
+    @abstractmethod
     def delete(self, org_id: UUID) -> None: ...
 
 

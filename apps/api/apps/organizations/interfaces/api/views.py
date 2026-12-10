@@ -5,11 +5,12 @@ from __future__ import annotations
 from uuid import UUID
 
 from django.conf import settings
+from django.http import HttpResponse, HttpResponseNotFound
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -61,8 +62,7 @@ def _bootstrap_payload(user_id: UUID, org_id: UUID | None = None) -> dict:
         and subscription.trial_end > now
     )
     entitlement_active = bool(
-        subscription
-        and (subscription.status == Subscription.Status.ACTIVE or trial_active)
+        subscription and (subscription.status == Subscription.Status.ACTIVE or trial_active)
     )
     cardless_trial_ready = bool(
         trial_active and not getattr(settings, "TRIAL_REQUIRES_CARD", False)
@@ -236,6 +236,38 @@ class OrganizationDetailView(APIView):
         service = get_organization_service()
         service.delete(request.user.id, org_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class OrganizationLogoView(APIView):
+    """Serve the durable DB-backed organization logo (public brand asset)."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list[type] = []
+
+    @extend_schema(tags=["organizations"])
+    def get(self, request: Request, org_id: UUID) -> HttpResponse:
+        from apps.organizations.infrastructure.models import Organization
+
+        org = Organization.objects.filter(pk=org_id).first()
+        if org is None:
+            return HttpResponseNotFound("Organization not found.")
+        if org.logo_data:
+            response = HttpResponse(
+                bytes(org.logo_data),
+                content_type=org.logo_content_type or "application/octet-stream",
+            )
+            response["Cache-Control"] = "public, max-age=86400"
+            return response
+        if org.logo:
+            try:
+                with org.logo.open("rb") as handle:
+                    data = handle.read()
+            except Exception:
+                return HttpResponseNotFound("Logo not found.")
+            response = HttpResponse(data, content_type="application/octet-stream")
+            response["Cache-Control"] = "public, max-age=86400"
+            return response
+        return HttpResponseNotFound("Logo not found.")
 
 
 class MembershipListCreateView(APIView):

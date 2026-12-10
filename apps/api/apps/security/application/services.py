@@ -60,6 +60,25 @@ class SecurityService:
             for a in AuditLog.objects.filter(organization_id=organization_id)[:200]
         ]
 
+    def list_backups(self, actor_id: UUID) -> list[dict]:
+        from apps.accounts.infrastructure.models import User
+
+        actor = User.objects.filter(pk=actor_id).first()
+        queryset = BackupRecord.objects.all()
+        if actor is None or not (actor.is_staff or actor.is_superuser):
+            queryset = queryset.filter(triggered_by_id=actor_id)
+        return [
+            {
+                "id": str(record.id),
+                "status": record.status,
+                "location": record.location,
+                "triggered_by_id": str(record.triggered_by_id) if record.triggered_by_id else None,
+                "created_at": record.created_at,
+                "completed_at": record.completed_at,
+            }
+            for record in queryset.order_by("-created_at")[:50]
+        ]
+
     def trigger_backup(self, actor_id: UUID) -> dict:
         record = BackupRecord.objects.create(
             status="queued",

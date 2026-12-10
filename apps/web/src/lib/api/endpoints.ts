@@ -75,10 +75,6 @@ export const API_ENDPOINTS = {
     messagesStream: (id: string) => `/assistant/conversations/${id}/messages/stream/`,
     uploads: "/assistant/uploads/",
   },
-  settings: {
-    profile: "/settings/profile/",
-    preferences: "/settings/preferences/",
-  },
   knowledge: {
     documents: "/knowledge/documents/",
     document: (id: string) => `/knowledge/documents/${id}/`,
