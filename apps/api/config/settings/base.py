@@ -142,6 +142,15 @@ DATABASES = {
     )
 }
 DATABASES["default"]["ATOMIC_REQUESTS"] = True
+# The knowledge/AI migrations cast embedding columns to pgvector's native
+# `vector` type whenever the extension is available (Neon has it). The model
+# must therefore also use VectorField, otherwise inserts send jsonb and fail
+# with "column embedding is of type vector but expression is of type jsonb".
+# Set PGVECTOR_EXTENSION_ENABLED=False on PostgreSQL without pgvector.
+PGVECTOR_EXTENSION_ENABLED = env.bool(
+    "PGVECTOR_EXTENSION_ENABLED",
+    default="postgresql" in (DATABASES["default"].get("ENGINE", "") or ""),
+)
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default=60)
 DATABASES["default"]["OPTIONS"] = {"connect_timeout": 10}
 if SERVERLESS:
