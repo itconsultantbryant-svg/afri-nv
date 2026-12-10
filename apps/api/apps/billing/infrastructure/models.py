@@ -219,3 +219,66 @@ class PaymentRequest(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.reference}:{self.status}"
+
+
+class PaymentIntent(BaseModel):
+    """An online checkout attempt created through a payment provider (Winlib)."""
+
+    class Method(models.TextChoices):
+        MTN_MOMO = "mtn_momo", "MTN Mobile Money"
+        ORANGE_MONEY = "orange_money", "Orange Money"
+        CARD = "card", "Card"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        SUBMITTING = "submitting", "Submitting"
+        PENDING = "pending", "Pending"
+        REQUIRES_ACTION = "requires_action", "Requires action"
+        SUCCEEDED = "succeeded", "Succeeded"
+        FAILED = "failed", "Failed"
+        CANCELLED = "cancelled", "Cancelled"
+        UNKNOWN = "unknown", "Unknown"
+
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        related_name="payment_intents",
+    )
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="payment_intents")
+    subscription = models.ForeignKey(
+        Subscription,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payment_intents",
+    )
+    invoice = models.ForeignKey(
+        Invoice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payment_intents",
+    )
+    provider = models.CharField(max_length=32, default="winlib")
+    method = models.CharField(max_length=32, choices=Method.choices)
+    status = models.CharField(
+        max_length=32, choices=Status.choices, default=Status.QUEUED, db_index=True
+    )
+    amount_cents = models.PositiveIntegerField()
+    currency = models.CharField(max_length=8, default="USD")
+    # Our idempotent external_id sent to the provider.
+    reference = models.CharField(max_length=64, unique=True)
+    provider_payment_id = models.CharField(max_length=128, blank=True, default="", db_index=True)
+    payer_phone = models.CharField(max_length=32, blank=True, default="")
+    # Card flows only: client secret / publishable key for the checkout form.
+    checkout_data = models.JSONField(default=dict, blank=True)
+    provider_payload = models.JSONField(default=dict, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "billing_payment_intent"
+        ordering = ("-created_at",)
+        indexes = [models.Index(fields=["organization", "status"])]
+
+    def __str__(self) -> str:
+        return f"{self.reference}:{self.status}"

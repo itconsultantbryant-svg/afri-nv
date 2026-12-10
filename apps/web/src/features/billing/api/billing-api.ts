@@ -9,9 +9,12 @@ import type {
   CheckoutInput,
   CouponInput,
   CreateManualPaymentInput,
+  InitiateOnlinePaymentInput,
   Invoice,
   ManualPaymentInstructions,
   ManualPaymentRequest,
+  OnlinePayment,
+  OnlinePaymentOptions,
   Subscription,
   UsageMeter,
 } from "@/features/billing/types";
@@ -356,6 +359,53 @@ function mapManualPayment(raw: Record<string, unknown>): ManualPaymentRequest {
   };
 }
 
+function mapOnlineOptions(raw: unknown): OnlinePaymentOptions | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const row = raw as Record<string, unknown>;
+  const providersRaw = Array.isArray(row.providers) ? row.providers : [];
+  const card = (row.card ?? {}) as Record<string, unknown>;
+  return {
+    online: Boolean(row.online),
+    providers: providersRaw.map((item) => {
+      const provider = item as Record<string, unknown>;
+      return {
+        id: (pickString(provider, "id") || "mtn_momo") as "mtn_momo" | "orange_money",
+        label: pickString(provider, "label") || "Mobile Money",
+        online: Boolean(provider.online),
+      };
+    }),
+    card: {
+      online: Boolean(card.online),
+      label: pickString(card, "label") || "Card",
+      note: pickString(card, "note") || undefined,
+    },
+    currency: pickString(row, "currency") || "USD",
+  };
+}
+
+function mapOnlinePayment(raw: Record<string, unknown>): OnlinePayment {
+  const checkout = (raw.checkout ?? {}) as Record<string, unknown>;
+  return {
+    id: pickString(raw, "id"),
+    reference: pickString(raw, "reference"),
+    provider: pickString(raw, "provider") || "winlib",
+    providerPaymentId: pickString(raw, "provider_payment_id", "providerPaymentId"),
+    method: (pickString(raw, "method") || "mtn_momo") as OnlinePayment["method"],
+    status: (pickString(raw, "status") || "queued") as OnlinePayment["status"],
+    amountCents: pickNumber(raw, "amount_cents", "amountCents") ?? 0,
+    currency: pickString(raw, "currency") || "USD",
+    planCode: pickString(raw, "plan_code", "planCode") || undefined,
+    planName: pickString(raw, "plan_name", "planName") || undefined,
+    checkout: {
+      client_secret: pickString(checkout, "client_secret") || undefined,
+      publishable_key: pickString(checkout, "publishable_key") || undefined,
+    },
+    invoiceId: pickString(raw, "invoice_id", "invoiceId") || null,
+    paidAt: pickIso(raw, "paid_at", "paidAt") || null,
+    createdAt: pickIso(raw, "created_at", "createdAt"),
+  };
+}
+
 export async function fetchManualPaymentInstructions(): Promise<ManualPaymentInstructions> {
   if (isDemoMode()) {
     return {
@@ -387,6 +437,7 @@ export async function fetchManualPaymentInstructions(): Promise<ManualPaymentIns
   const providersRaw = Array.isArray(raw.providers) ? raw.providers : [];
   return {
     currency: pickString(raw, "currency") || "USD",
+    online: mapOnlineOptions(raw.online),
     providers: providersRaw.map((item) => {
       const row = item as Record<string, unknown>;
       return {
@@ -476,4 +527,44 @@ export async function attachCard(
     plan_code: input.planCode ?? "",
   });
   return mapSubscription(raw);
+}
+
+export async function initiateOnlinePayment(
+  input: InitiateOnlinePaymentInput,
+  organizationId?: string | null,
+): Promise<OnlinePayment> {
+  if (!organizationId) {
+    throw new Error("organization_id is required for an online payment");
+  }
+  if (isDemoMode()) {
+    return {
+      id: `demo-intent-${Date.now()}`,
+      reference: "NOVIXA-DEMO",
+      provider: "winlib",
+      providerPaymentId: "pay_demo",
+      method: input.method,
+      status: "pending",
+      amountCents: 0,
+      currency: "USD",
+      planCode: input.planId,
+      createdAt: new Date().toISOString(),
+    };
+  }
+  const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.billing.onlinePayments, {
+    organization_id: organizationId,
+    plan_code: input.planId,
+    method: input.method,
+    phone: input.phone ?? "",
+  });
+  return mapOnlinePayment(raw);
+}
+
+export async function fetchOnlinePaymentStatus(
+  intentId: string,
+  organizationId?: string | null,
+): Promise<OnlinePayment> {
+  const raw = await api.get<Record<string, unknown>>(
+    withOrg(API_ENDPOINTS.billing.onlinePaymentStatus(intentId), organizationId),
+  );
+  return mapOnlinePayment(raw);
 }

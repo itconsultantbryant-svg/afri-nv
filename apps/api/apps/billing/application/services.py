@@ -24,6 +24,7 @@ from apps.billing.infrastructure.models import (
     Coupon,
     Invoice,
     PaymentEvent,
+    PaymentIntent,
     PaymentRequest,
     Plan,
     Subscription,
@@ -36,6 +37,7 @@ from apps.organizations.domain.exceptions import InsufficientRoleError, NotOrgan
 from apps.organizations.domain.repositories import AbstractMembershipRepository
 from apps.organizations.infrastructure.models import Membership, Organization
 from infrastructure.external.dodo import DodoPaymentsClient
+from infrastructure.external.winlib import WinlibClient, WinlibError
 
 logger = logging.getLogger(__name__)
 
@@ -177,9 +179,11 @@ class BillingService:
         self,
         membership_repository: AbstractMembershipRepository,
         dodo_client: DodoPaymentsClient | None = None,
+        winlib_client: WinlibClient | None = None,
     ) -> None:
         self._memberships = membership_repository
         self._dodo = dodo_client or DodoPaymentsClient()
+        self._winlib = winlib_client or WinlibClient()
 
     def seed_plans(self) -> None:
         # Fast path: plans already seeded and matches the canonical catalog.
@@ -265,11 +269,13 @@ class BillingService:
                     "label": "Card",
                 },
                 "mtn_momo": {
-                    "enabled": bool(getattr(settings, "MTN_MOMO_NUMBER", "")),
+                    "enabled": bool(getattr(settings, "MTN_MOMO_NUMBER", ""))
+                    or self._winlib.is_configured,
                     "label": "MTN Mobile Money",
                 },
                 "orange_money": {
-                    "enabled": bool(getattr(settings, "ORANGE_MONEY_NUMBER", "")),
+                    "enabled": bool(getattr(settings, "ORANGE_MONEY_NUMBER", ""))
+                    or self._winlib.is_configured,
                     "label": "Orange Money",
                 },
             },
@@ -476,6 +482,322 @@ class BillingService:
             "stub": self._dodo.is_stub,
         }
 
+    # ── Online payments (Winlib: MTN MoMo, Orange Money, cards) ─────────────
+
+    _WINLIB_PROVIDERS = {
+        PaymentIntent.Method.MTN_MOMO: "mtn",
+        PaymentIntent.Method.ORANGE_MONEY: "orange",
+        PaymentIntent.Method.CARD: "stripe",
+    }
+
+    def payment_options(self) -> dict:
+        """Which online payment methods are available right now."""
+        online = self._winlib.is_configured
+        return {
+            "online": online,
+            "providers": [
+                {
+                    "id": PaymentIntent.Method.MTN_MOMO.value,
+                    "label": "MTN MoMo",
+                    "online": online,
+                },
+                {
+                    "id": PaymentIntent.Method.ORANGE_MONEY.value,
+                    "label": "Orange Money",
+                    "online": online,
+                },
+            ],
+            "card": {
+                "online": False,
+                "label": "Card",
+                "note": ("Card checkout is available through the card processor when configured."),
+            },
+            "currency": "USD",
+        }
+
+    def initiate_online_payment(
+        self,
+        actor_id: UUID,
+        organization_id: UUID,
+        plan_code: str,
+        *,
+        method: str,
+        phone: str = "",
+    ) -> dict:
+        """Create a Winlib collection and return the pending payment intent."""
+        self._require_owner_or_admin(actor_id, organization_id)
+        if not self._winlib.is_configured:
+            raise PaymentProviderUnavailableError()
+        try:
+            payment_method = PaymentIntent.Method(method)
+        except ValueError as exc:
+            raise ValidationError("Choose MTN MoMo, Orange Money, or card.") from exc
+        if (
+            payment_method
+            in {
+                PaymentIntent.Method.MTN_MOMO,
+                PaymentIntent.Method.ORANGE_MONEY,
+            }
+            and not phone.strip()
+        ):
+            raise ValidationError("Enter the mobile money phone number.")
+        plan = self.get_public_plan(plan_code)
+        if plan is None:
+            raise PlanNotFoundError()
+
+        intent = PaymentIntent.objects.create(
+            organization_id=organization_id,
+            plan_id=plan.id,
+            method=payment_method,
+            amount_cents=plan.amount_cents,
+            currency="USD",
+            reference=f"NOVIXA-{uuid4().hex[:20].upper()}",
+            payer_phone=phone.strip(),
+        )
+        try:
+            payment = self._winlib.create_payment(
+                provider=self._WINLIB_PROVIDERS[payment_method],
+                amount_cents=intent.amount_cents,
+                currency=intent.currency,
+                external_id=intent.reference,
+                phone=intent.payer_phone,
+                idempotency_key=intent.reference,
+            )
+        except WinlibError as exc:
+            intent.status = PaymentIntent.Status.FAILED
+            intent.provider_payload = {"error": str(exc)[:500]}
+            intent.save(update_fields=["status", "provider_payload", "updated_at"])
+            logger.warning(
+                "Winlib payment creation failed",
+                extra={"organization_id": str(organization_id), "error": str(exc)[:200]},
+            )
+            raise PaymentProviderUnavailableError() from exc
+
+        intent.provider_payment_id = payment.id
+        intent.status = self._intent_status(payment.status)
+        intent.provider_payload = payment.raw
+        if payment.client_secret or payment.publishable_key:
+            intent.checkout_data = {
+                "client_secret": payment.client_secret,
+                "publishable_key": payment.publishable_key,
+            }
+        intent.save(
+            update_fields=[
+                "provider_payment_id",
+                "status",
+                "provider_payload",
+                "checkout_data",
+                "updated_at",
+            ]
+        )
+        return self._payment_intent_dict(intent, include_plan=True)
+
+    def online_payment_status(self, actor_id: UUID, organization_id: UUID, intent_id: UUID) -> dict:
+        """Return an intent, refreshing it from Winlib while it is not final."""
+        self._require_member(actor_id, organization_id)
+        intent = (
+            PaymentIntent.objects.filter(id=intent_id, organization_id=organization_id)
+            .select_related("plan")
+            .first()
+        )
+        if intent is None:
+            raise PaymentRequestNotFoundError()
+
+        final = {PaymentIntent.Status.SUCCEEDED, PaymentIntent.Status.FAILED}
+        if intent.status not in final and intent.provider_payment_id:
+            try:
+                payment = self._winlib.get_payment(intent.provider_payment_id)
+            except WinlibError:
+                payment = None
+            if payment is not None:
+                intent.status = self._intent_status(payment.status)
+                intent.provider_payload = payment.raw
+                if payment.client_secret or payment.publishable_key:
+                    intent.checkout_data = {
+                        "client_secret": payment.client_secret,
+                        "publishable_key": payment.publishable_key,
+                    }
+                intent.save(
+                    update_fields=[
+                        "status",
+                        "provider_payload",
+                        "checkout_data",
+                        "updated_at",
+                    ]
+                )
+        if intent.status == PaymentIntent.Status.SUCCEEDED:
+            intent = self._activate_payment_intent(intent.id)
+        return self._payment_intent_dict(intent, include_plan=True)
+
+    def handle_winlib_webhook(
+        self,
+        payload: dict,
+        *,
+        raw_payload: bytes,
+        timestamp: str | None,
+        signature: str | None,
+        delivery_id: str | None = None,
+    ) -> dict:
+        if not WinlibClient.verify_webhook_signature(raw_payload, timestamp, signature):
+            from apps.core.domain.exceptions import PermissionDeniedError
+
+            raise PermissionDeniedError("Invalid webhook signature.")
+        event_name = str(payload.get("event") or "unknown")
+        event = PaymentEvent.objects.create(
+            provider="winlib",
+            event_type=event_name,
+            payload={**payload, "_delivery_id": delivery_id or ""},
+        )
+        payment_id = str(payload.get("id") or "")
+        external_id = str(payload.get("external_id") or "")
+        intent = None
+        if payment_id:
+            intent = PaymentIntent.objects.filter(provider_payment_id=payment_id).first()
+        if intent is None and external_id:
+            intent = PaymentIntent.objects.filter(reference=external_id).first()
+        if intent is not None:
+            status = str(payload.get("status") or "")
+            if event_name.endswith(".succeeded") or status == "succeeded":
+                intent.status = PaymentIntent.Status.SUCCEEDED
+                intent.provider_payment_id = payment_id or intent.provider_payment_id
+                intent.provider_payload = payload
+                intent.save(
+                    update_fields=[
+                        "status",
+                        "provider_payment_id",
+                        "provider_payload",
+                        "updated_at",
+                    ]
+                )
+                self._activate_payment_intent(intent.id)
+            elif event_name.endswith(".failed") or status == "failed":
+                intent.status = PaymentIntent.Status.FAILED
+                intent.provider_payload = payload
+                intent.save(update_fields=["status", "provider_payload", "updated_at"])
+            elif status:
+                intent.status = self._intent_status(status)
+                intent.provider_payload = payload
+                intent.save(update_fields=["status", "provider_payload", "updated_at"])
+        event.processed_at = timezone.now()
+        event.save(update_fields=["processed_at", "updated_at"])
+        return {"received": True, "event_id": str(event.id)}
+
+    def _intent_status(self, value: str) -> str:
+        try:
+            return PaymentIntent.Status(str(value or "").strip().lower()).value
+        except ValueError:
+            return PaymentIntent.Status.UNKNOWN.value
+
+    def _activate_payment_intent(self, intent_id: UUID) -> PaymentIntent:
+        """Mark the subscription paid and issue the invoice exactly once."""
+        with transaction.atomic():
+            intent = (
+                PaymentIntent.objects.select_for_update()
+                .select_related("plan", "organization")
+                .get(pk=intent_id)
+            )
+            if intent.invoice_id:
+                return intent
+            now = timezone.now()
+            plan = intent.plan
+            open_subs = (
+                Subscription.objects.filter(organization_id=intent.organization_id)
+                .exclude(status=Subscription.Status.CANCELLED)
+                .order_by("-created_at")
+            )
+            sub = open_subs.first()
+            previous_status = sub.status if sub else None
+            if sub is None:
+                sub = Subscription.objects.create(
+                    organization_id=intent.organization_id,
+                    plan=plan,
+                    status=Subscription.Status.ACTIVE,
+                    current_period_start=now,
+                    current_period_end=now + timedelta(days=30),
+                    payment_method=intent.method,
+                    payment_method_ref=intent.provider_payment_id or intent.reference,
+                    auto_charge=False,
+                )
+            else:
+                open_subs.exclude(pk=sub.pk).update(status=Subscription.Status.CANCELLED)
+                sub.plan = plan
+                sub.status = Subscription.Status.ACTIVE
+                sub.current_period_start = now
+                sub.current_period_end = now + timedelta(days=30)
+                sub.cancel_at_period_end = False
+                sub.trial_end = None
+                sub.payment_method = intent.method
+                sub.payment_method_ref = intent.provider_payment_id or intent.reference
+                sub.auto_charge = False
+                sub.last_charged_at = now
+                sub.save(
+                    update_fields=[
+                        "plan",
+                        "status",
+                        "current_period_start",
+                        "current_period_end",
+                        "cancel_at_period_end",
+                        "trial_end",
+                        "payment_method",
+                        "payment_method_ref",
+                        "auto_charge",
+                        "last_charged_at",
+                        "updated_at",
+                    ]
+                )
+            Organization.objects.filter(pk=intent.organization_id).update(
+                plan=self._organization_plan(plan.code)
+            )
+            invoice = self._issue_paid_documents(
+                sub,
+                payment_provider="winlib",
+                payment_reference=intent.provider_payment_id or intent.reference,
+            )
+            intent.subscription = sub
+            intent.invoice = invoice
+            intent.status = PaymentIntent.Status.SUCCEEDED
+            intent.paid_at = now
+            intent.save(
+                update_fields=[
+                    "subscription",
+                    "invoice",
+                    "status",
+                    "paid_at",
+                    "updated_at",
+                ]
+            )
+            if previous_status != Subscription.Status.ACTIVE:
+                from apps.analytics.models import PublicEvent
+
+                PublicEvent.objects.create(
+                    name=PublicEvent.Name.PAID_UPGRADE,
+                    plan_code=plan.code,
+                    metadata={"source": "winlib"},
+                )
+            return intent
+
+    @staticmethod
+    def _payment_intent_dict(intent: PaymentIntent, *, include_plan: bool = False) -> dict:
+        payload = {
+            "id": str(intent.id),
+            "reference": intent.reference,
+            "provider": intent.provider,
+            "provider_payment_id": intent.provider_payment_id,
+            "method": intent.method,
+            "status": intent.status,
+            "amount_cents": intent.amount_cents,
+            "currency": intent.currency,
+            "payer_phone": intent.payer_phone,
+            "checkout": intent.checkout_data,
+            "invoice_id": str(intent.invoice_id) if intent.invoice_id else None,
+            "paid_at": intent.paid_at.isoformat() if intent.paid_at else None,
+            "created_at": intent.created_at.isoformat(),
+        }
+        if include_plan:
+            payload["plan_code"] = intent.plan.code
+            payload["plan_name"] = intent.plan.name
+        return payload
+
     def portal(self, actor_id: UUID, organization_id: UUID) -> dict:
         self._require_owner_or_admin(actor_id, organization_id)
         session = self._dodo.create_portal(organization_id=str(organization_id))
@@ -667,6 +989,7 @@ class BillingService:
 
         return {
             "currency": "usd",
+            "online": self.payment_options(),
             "providers": [
                 {
                     "id": PaymentRequest.Provider.MTN_MOMO,

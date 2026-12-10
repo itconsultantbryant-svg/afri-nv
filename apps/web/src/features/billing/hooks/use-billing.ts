@@ -7,6 +7,7 @@ import type {
   CheckoutInput,
   CouponInput,
   CreateManualPaymentInput,
+  InitiateOnlinePaymentInput,
 } from "@/features/billing/types";
 import {
   applyCoupon,
@@ -16,9 +17,11 @@ import {
   fetchInvoices,
   fetchManualPaymentInstructions,
   fetchManualPayments,
+  fetchOnlinePaymentStatus,
   fetchPlans,
   fetchSubscription,
   fetchUsage,
+  initiateOnlinePayment,
   startTrial,
 } from "@/features/billing/api/billing-api";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
@@ -33,6 +36,8 @@ export const billingKeys = {
   usage: (orgId: string | null) => [...billingKeys.all, "usage", orgId] as const,
   manualInstructions: () => [...billingKeys.all, "manual-instructions"] as const,
   manualPayments: (orgId: string | null) => [...billingKeys.all, "manual-payments", orgId] as const,
+  onlinePayment: (intentId: string | null) =>
+    [...billingKeys.all, "online-payment", intentId] as const,
 };
 
 function useOrgId() {
@@ -165,5 +170,28 @@ export function useAttachCard() {
       void queryClient.invalidateQueries({ queryKey: billingKeys.subscription(orgId) });
     },
     onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useInitiateOnlinePayment() {
+  const orgId = useOrgId();
+  return useMutation({
+    mutationFn: (input: InitiateOnlinePaymentInput) => initiateOnlinePayment(input, orgId),
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useOnlinePaymentStatus(intentId: string | null) {
+  const orgId = useOrgId();
+  return useQuery({
+    queryKey: billingKeys.onlinePayment(intentId),
+    queryFn: () => fetchOnlinePaymentStatus(intentId as string, orgId),
+    enabled: Boolean(intentId && orgId),
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (!status) return 4000;
+      return ["succeeded", "failed", "cancelled"].includes(status) ? false : 4000;
+    },
+    refetchIntervalInBackground: false,
   });
 }

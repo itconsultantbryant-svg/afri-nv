@@ -20,6 +20,7 @@ from apps.billing.interfaces.serializers.serializers import (
     InvoiceSerializer,
     ManualPaymentCreateSerializer,
     ManualPaymentSubmitSerializer,
+    OnlinePaymentCreateSerializer,
     PlanSerializer,
     PortalSerializer,
     RefundSerializer,
@@ -236,6 +237,55 @@ class DodoWebhookView(APIView):
             webhook_timestamp=request.headers.get("Webhook-Timestamp"),
         )
         return Response(result)
+
+
+class WinlibWebhookView(APIView):
+    """Winlib merchant webhook: HMAC-signed collection/payout/refund events."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    @extend_schema(tags=["billing"])
+    def post(self, request: Request) -> Response:
+        payload = request.data if isinstance(request.data, dict) else {}
+        result = get_billing_service().handle_winlib_webhook(
+            payload,
+            raw_payload=request.body,
+            timestamp=request.headers.get("X-Winlib-Timestamp"),
+            signature=request.headers.get("X-Winlib-Signature"),
+            delivery_id=request.headers.get("X-Winlib-Delivery"),
+        )
+        return Response(result)
+
+
+class OnlinePaymentCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=OnlinePaymentCreateSerializer, tags=["billing"])
+    def post(self, request: Request) -> Response:
+        serializer = OnlinePaymentCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        result = get_billing_service().initiate_online_payment(
+            request.user.id,
+            data["organization_id"],
+            data["plan_code"],
+            method=data["method"],
+            phone=data.get("phone", ""),
+        )
+        return Response(result, status=status.HTTP_201_CREATED)
+
+
+class OnlinePaymentStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["billing"])
+    def get(self, request: Request, intent_id: UUID) -> Response:
+        return Response(
+            get_billing_service().online_payment_status(
+                request.user.id, _require_org(request), intent_id
+            )
+        )
 
 
 class ManualPaymentInstructionsView(APIView):

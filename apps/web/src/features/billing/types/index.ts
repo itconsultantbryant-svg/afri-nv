@@ -61,8 +61,49 @@ export type CouponInput = {
 
 export type MobileMoneyProvider = "mtn_momo" | "orange_money";
 
+export type OnlinePaymentMethod = MobileMoneyProvider | "card";
+
+export type OnlinePaymentOptions = {
+  online: boolean;
+  providers: Array<{ id: MobileMoneyProvider; label: string; online: boolean }>;
+  card: { online: boolean; label: string; note?: string };
+  currency: string;
+};
+
+export type OnlinePayment = {
+  id: string;
+  reference: string;
+  provider: string;
+  providerPaymentId: string;
+  method: OnlinePaymentMethod;
+  status:
+    | "queued"
+    | "submitting"
+    | "pending"
+    | "requires_action"
+    | "succeeded"
+    | "failed"
+    | "cancelled"
+    | "unknown";
+  amountCents: number;
+  currency: string;
+  planCode?: string;
+  planName?: string;
+  checkout?: { client_secret?: string; publishable_key?: string };
+  invoiceId?: string | null;
+  paidAt?: string | null;
+  createdAt: string;
+};
+
+export type InitiateOnlinePaymentInput = {
+  planId: string;
+  method: OnlinePaymentMethod;
+  phone?: string;
+};
+
 export type ManualPaymentInstructions = {
   currency: string;
+  online?: OnlinePaymentOptions;
   providers: Array<{
     id: MobileMoneyProvider;
     name: string;

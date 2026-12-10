@@ -243,6 +243,8 @@ export const API_ENDPOINTS = {
     manualPaymentInstructions: "/billing/manual-payments/instructions/",
     manualPayments: "/billing/manual-payments/",
     manualPaymentSubmit: (id: string) => `/billing/manual-payments/${id}/submit/`,
+    onlinePayments: "/billing/payments/",
+    onlinePaymentStatus: (id: string) => `/billing/payments/${id}/`,
   },
   analytics: {
     overview: "/analytics/overview/",

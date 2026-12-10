@@ -226,6 +226,36 @@ Shown as “Pay with MoMo instead” instructions (admin approval flow).
 | `ORANGE_MONEY_ACCOUNT_NAME` | `Novixa`             |
 | `MANUAL_PAYMENT_CURRENCY`   | `usd` (forced)       |
 
+### Online mobile money & cards (WinAggregator / Winlib)
+
+Winlib collects MTN MoMo, Orange Money, and card payments in Liberia.
+
+| Variable               | Purpose                                            |
+| ---------------------- | -------------------------------------------------- |
+| `WINLIB_API_KEY`       | Server-side merchant key (`wk_test_…` / `wk_live_…`) |
+| `WINLIB_BASE_URL`      | Defaults to `https://winaggregator.com/api/v1`      |
+| `WINLIB_WEBHOOK_SECRET` | Signing secret from the Winlib dashboard webhook    |
+
+**Flow**
+
+1. An owner/admin picks a plan in Billing → “Pay with mobile money”.
+2. API `POST /api/v1/billing/payments/` creates a `PaymentIntent` and calls Winlib
+   `POST /payments` with an `Idempotency-Key` (the intent reference).
+3. The customer approves the prompt on their phone. The web polls
+   `GET /api/v1/billing/payments/{id}/`, which refreshes the provider status.
+4. On `collection.succeeded` (poll or webhook) the subscription becomes active and
+   the invoice + receipt are issued. Failed payments never activate the plan.
+
+**Webhook**: register `https://<api-host>/api/v1/billing/webhooks/winlib/` in the
+Winlib dashboard and copy its signing secret to `WINLIB_WEBHOOK_SECRET`. Deliveries
+carry `X-Winlib-Timestamp`, `X-Winlib-Signature` (hex HMAC-SHA256 of
+`timestamp + "." + raw body`), and `X-Winlib-Delivery`; stale (>5 min) or unsigned
+deliveries are rejected. Registering webhooks needs a dashboard session, so this is
+a one-time manual step.
+
+Client: `apps/api/infrastructure/external/winlib.py`. Docs:
+<https://winaggregator.com/#/docs> (OpenAPI: `/api/v1/openapi.json`).
+
 ---
 
 ## 5. Marketing — Facebook / Instagram / WhatsApp (Meta)

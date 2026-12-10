@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { CreditCard, Smartphone } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, CreditCard, Loader2, Smartphone, XCircle } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -29,14 +29,22 @@ import {
   useAttachCard,
   useCheckout,
   useCreateManualPayment,
+  useInitiateOnlinePayment,
   useInvoices,
   useManualPaymentInstructions,
   useManualPayments,
+  useOnlinePaymentStatus,
   usePlans,
   useSubscription,
   useUsageMeters,
 } from "@/features/billing/hooks/use-billing";
-import type { BillingPlan, MobileMoneyProvider } from "@/features/billing/types";
+import { useQueryClient } from "@tanstack/react-query";
+import { billingKeys } from "@/features/billing/hooks/use-billing";
+import type {
+  BillingPlan,
+  MobileMoneyProvider,
+  OnlinePaymentMethod,
+} from "@/features/billing/types";
 import { DEFAULT_TRIAL } from "@/config/plans";
 import { openInvoiceDocument } from "@/features/billing/api/billing-api";
 import { cn } from "@/lib/utils/cn";
@@ -62,6 +70,8 @@ export function BillingWorkspace() {
   const createPayment = useCreateManualPayment();
   const attachCard = useAttachCard();
   const checkout = useCheckout();
+  const initiateOnline = useInitiateOnlinePayment();
+  const queryClient = useQueryClient();
 
   const [selectedPlan, setSelectedPlan] = useState<BillingPlan | null>(null);
   const [provider, setProvider] = useState<MobileMoneyProvider>("mtn_momo");
@@ -72,6 +82,38 @@ export function BillingWorkspace() {
   const [cardRef, setCardRef] = useState("");
   const [cardLast4, setCardLast4] = useState("");
   const [cardBrand, setCardBrand] = useState("visa");
+
+  // Instant online checkout (Winlib: MTN MoMo / Orange Money).
+  const [onlinePlan, setOnlinePlan] = useState<BillingPlan | null>(null);
+  const [onlineMethod, setOnlineMethod] = useState<OnlinePaymentMethod>("mtn_momo");
+  const [onlinePhone, setOnlinePhone] = useState("");
+  const [intentId, setIntentId] = useState<string | null>(null);
+  const { data: onlinePayment } = useOnlinePaymentStatus(intentId);
+  const settledIntent = useRef<string | null>(null);
+
+  const onlineProviders = useMemo(
+    () => (instructions?.online?.providers ?? []).filter((p) => p.online),
+    [instructions],
+  );
+  const onlineAvailable = Boolean(instructions?.online?.online && onlineProviders.length);
+  const onlineStatus = onlinePayment?.status;
+  const onlineFinal = Boolean(
+    onlineStatus && ["succeeded", "failed", "cancelled"].includes(onlineStatus),
+  );
+
+  useEffect(() => {
+    if (!onlinePayment || !onlineFinal) return;
+    if (settledIntent.current === onlinePayment.id) return;
+    settledIntent.current = onlinePayment.id;
+    if (onlinePayment.status === "succeeded") {
+      toast.success("Payment received — your plan is active");
+    } else if (onlinePayment.status === "failed") {
+      toast.error("Payment failed. Check your balance and try again.");
+    } else {
+      toast.error("Payment was cancelled.");
+    }
+    void queryClient.invalidateQueries({ queryKey: billingKeys.all });
+  }, [onlinePayment, onlineFinal, queryClient]);
 
   const selectedProvider = useMemo(
     () => instructions?.providers.find((p) => p.id === provider),
@@ -89,6 +131,11 @@ export function BillingWorkspace() {
     if (!selectedPlan) return "";
     return formatMoney(Math.round(selectedPlan.priceMonthly * 100));
   }, [selectedPlan]);
+
+  const onlineAmountLabel = useMemo(() => {
+    if (!onlinePlan) return "";
+    return formatMoney(Math.round(onlinePlan.priceMonthly * 100));
+  }, [onlinePlan]);
 
   const openRequests = manualPayments.filter(
     (p) => p.status === "pending" || p.status === "submitted",
@@ -175,20 +222,31 @@ export function BillingWorkspace() {
           <div className="flex items-start gap-3">
             <Smartphone className="text-muted-foreground mt-0.5 h-5 w-5" />
             <div>
-              <h2 className="font-display text-lg font-semibold">Mobile money (interim)</h2>
-              <p className="text-muted-foreground mt-1 text-sm">
-                Prefer mobile money while card processors finish approval — send the exact USD plan
-                amount and submit your transaction ID for admin activation. Requests stay pending
-                until a person verifies the payment; approved payments activate the plan, rejected
-                or failed payments do not.
-              </p>
-              {instructions?.steps?.length ? (
-                <ol className="text-muted-foreground mt-3 list-decimal space-y-1 pl-5 text-sm">
-                  {instructions.steps.map((step) => (
-                    <li key={step}>{step}</li>
-                  ))}
-                </ol>
-              ) : null}
+              <h2 className="font-display text-lg font-semibold">
+                {onlineAvailable ? "Mobile money" : "Mobile money (interim)"}
+              </h2>
+              {onlineAvailable ? (
+                <p className="text-muted-foreground mt-1 text-sm">
+                  Pay instantly with MTN MoMo or Orange Money from any package below. Approve the
+                  prompt on your phone and your plan activates automatically.
+                </p>
+              ) : (
+                <>
+                  <p className="text-muted-foreground mt-1 text-sm">
+                    Prefer mobile money while card processors finish approval — send the exact USD
+                    plan amount and submit your transaction ID for admin activation. Requests stay
+                    pending until a person verifies the payment; approved payments activate the
+                    plan, rejected or failed payments do not.
+                  </p>
+                  {instructions?.steps?.length ? (
+                    <ol className="text-muted-foreground mt-3 list-decimal space-y-1 pl-5 text-sm">
+                      {instructions.steps.map((step) => (
+                        <li key={step}>{step}</li>
+                      ))}
+                    </ol>
+                  ) : null}
+                </>
+              )}
             </div>
           </div>
         </section>
@@ -294,7 +352,21 @@ export function BillingWorkspace() {
                             ? "Starting…"
                             : "Start trial"}
                     </Button>
-                    {mobileMoneyAvailable ? (
+                    {onlineAvailable ? (
+                      <Button
+                        variant="outline"
+                        disabled={current || plan.id === "enterprise"}
+                        onClick={() => {
+                          setOnlinePlan(plan);
+                          setOnlineMethod(onlineProviders[0]?.id ?? "mtn_momo");
+                          setOnlinePhone("");
+                          setIntentId(null);
+                          settledIntent.current = null;
+                        }}
+                      >
+                        Pay with mobile money
+                      </Button>
+                    ) : mobileMoneyAvailable ? (
                       <Button
                         variant="outline"
                         disabled={current || plan.id === "enterprise"}
@@ -597,6 +669,166 @@ export function BillingWorkspace() {
             >
               Submit for approval
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(onlinePlan)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setOnlinePlan(null);
+            setIntentId(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Pay for {onlinePlan?.name}</DialogTitle>
+            <DialogDescription>
+              {onlineStatus === "succeeded"
+                ? "Payment received. Your plan is active."
+                : "Approve the payment prompt on your phone. This page checks the status automatically."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <p className="text-muted-foreground text-sm">
+              Amount due: <strong>{onlineAmountLabel}</strong> USD
+            </p>
+
+            {!onlinePayment ? (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {onlineProviders.map((option) => (
+                    <Button
+                      key={option.id}
+                      type="button"
+                      size="sm"
+                      variant={onlineMethod === option.id ? "default" : "outline"}
+                      onClick={() => setOnlineMethod(option.id)}
+                    >
+                      {option.label}
+                    </Button>
+                  ))}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="online-phone">Mobile money phone</Label>
+                  <Input
+                    id="online-phone"
+                    value={onlinePhone}
+                    onChange={(e) => setOnlinePhone(e.target.value)}
+                    placeholder="0777123456 or 2317712345"
+                    inputMode="tel"
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    Use the number that will receive the payment prompt. The exact amount is charged
+                    in USD.
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="border-border rounded-lg border p-4" aria-live="polite">
+                <div className="flex items-center gap-2">
+                  {onlineStatus === "succeeded" ? (
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600" aria-hidden />
+                  ) : onlineFinal ? (
+                    <XCircle className="text-destructive h-5 w-5" aria-hidden />
+                  ) : (
+                    <Loader2 className="text-primary h-5 w-5 animate-spin" aria-hidden />
+                  )}
+                  <p className="font-medium capitalize">
+                    {onlineStatus?.replaceAll("_", " ") ?? "Waiting for confirmation"}
+                  </p>
+                  <Badge variant="secondary" className="ml-auto">
+                    {onlinePayment.method.replaceAll("_", " ")}
+                  </Badge>
+                </div>
+                <dl className="text-muted-foreground mt-3 grid gap-1.5 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt>Reference</dt>
+                    <dd className="text-foreground font-mono text-xs">{onlinePayment.reference}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt>Amount</dt>
+                    <dd className="text-foreground">
+                      {formatMoney(onlinePayment.amountCents)} {onlinePayment.currency}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt>Phone</dt>
+                    <dd className="text-foreground">{onlinePhone}</dd>
+                  </div>
+                </dl>
+                {!onlineFinal ? (
+                  <p className="text-muted-foreground mt-3 text-xs">
+                    Keep this open and approve the prompt on your phone. It can take up to a minute.
+                  </p>
+                ) : null}
+                {onlineStatus === "succeeded" && onlinePayment.invoiceId ? (
+                  <p className="text-muted-foreground mt-3 text-xs">
+                    Your invoice and receipt are now available in the Invoices table.
+                  </p>
+                ) : null}
+                {onlineFinal && onlineStatus !== "succeeded" ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="mt-3 w-full"
+                    onClick={() => {
+                      settledIntent.current = null;
+                      setIntentId(null);
+                    }}
+                  >
+                    Try again
+                  </Button>
+                ) : null}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            {onlineStatus === "succeeded" ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  setOnlinePlan(null);
+                  setIntentId(null);
+                }}
+              >
+                Done
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setOnlinePlan(null);
+                    setIntentId(null);
+                  }}
+                >
+                  Cancel
+                </Button>
+                {!onlinePayment ? (
+                  <Button
+                    type="button"
+                    disabled={!onlinePlan || !onlinePhone.trim() || initiateOnline.isPending}
+                    onClick={() => {
+                      if (!onlinePlan) return;
+                      initiateOnline.mutate(
+                        {
+                          planId: onlinePlan.id,
+                          method: onlineMethod,
+                          phone: onlinePhone.trim(),
+                        },
+                        { onSuccess: (intent) => setIntentId(intent.id) },
+                      );
+                    }}
+                  >
+                    {initiateOnline.isPending ? "Starting…" : "Send payment prompt"}
+                  </Button>
+                ) : null}
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

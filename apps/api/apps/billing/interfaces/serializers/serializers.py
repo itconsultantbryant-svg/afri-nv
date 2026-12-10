@@ -112,3 +112,10 @@ class ManualPaymentSubmitSerializer(serializers.Serializer):
 
 class ManualPaymentRejectSerializer(serializers.Serializer):
     reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class OnlinePaymentCreateSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    plan_code = serializers.CharField()
+    method = serializers.ChoiceField(choices=["mtn_momo", "orange_money", "card"])
+    phone = serializers.CharField(required=False, allow_blank=True, default="", max_length=32)

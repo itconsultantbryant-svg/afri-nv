@@ -12,6 +12,8 @@ from apps.billing.interfaces.api.views import (
     ManualPaymentInstructionsView,
     ManualPaymentListCreateView,
     ManualPaymentSubmitView,
+    OnlinePaymentCreateView,
+    OnlinePaymentStatusView,
     PlanListView,
     PortalView,
     PublicCatalogView,
@@ -19,6 +21,7 @@ from apps.billing.interfaces.api.views import (
     StartTrialView,
     SubscriptionView,
     UsageView,
+    WinlibWebhookView,
 )
 
 app_name = "billing"
@@ -41,6 +44,13 @@ urlpatterns = [
     path("refunds/", RefundView.as_view(), name="refunds"),
     path("usage/", UsageView.as_view(), name="usage"),
     path("webhooks/dodo/", DodoWebhookView.as_view(), name="dodo-webhook"),
+    path("webhooks/winlib/", WinlibWebhookView.as_view(), name="winlib-webhook"),
+    path("payments/", OnlinePaymentCreateView.as_view(), name="online-payments"),
+    path(
+        "payments/<uuid:intent_id>/",
+        OnlinePaymentStatusView.as_view(),
+        name="online-payment-status",
+    ),
     path(
         "manual-payments/instructions/",
         ManualPaymentInstructionsView.as_view(),

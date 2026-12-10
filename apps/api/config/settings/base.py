@@ -501,6 +501,12 @@ DODO_PRODUCT_STARTER = env("DODO_PRODUCT_STARTER", default="")
 DODO_PRODUCT_PRO = env("DODO_PRODUCT_PRO", default=env("DODO_PRODUCT_GROWTH", default=""))
 DODO_PRODUCT_BUSINESS = env("DODO_PRODUCT_BUSINESS", default=env("DODO_PRODUCT_SCALE", default=""))
 
+# WinAggregator (Winlib) payments: MTN MoMo, Orange Money, and cards in Liberia.
+WINLIB_API_KEY = env("WINLIB_API_KEY", default="")
+WINLIB_BASE_URL = env("WINLIB_BASE_URL", default="https://winaggregator.com/api/v1")
+WINLIB_WEBHOOK_SECRET = env("WINLIB_WEBHOOK_SECRET", default="")
+WINLIB_TIMEOUT = env.int("WINLIB_TIMEOUT", default=20)
+
 # Free trial policy. New workspaces get 30 days of full access; after the trial
 # ends, access continues on a paid plan. Card capture is opt-in so the public
 # site only says "No card required" when the billing flow can start cardless.
