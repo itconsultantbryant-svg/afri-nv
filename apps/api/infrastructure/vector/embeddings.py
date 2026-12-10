@@ -87,13 +87,18 @@ class EmbeddingService:
     """Facade used by the AI engine application layer."""
 
     def __init__(self, provider: EmbeddingProvider | None = None) -> None:
+        self._dimensions = int(settings.EMBEDDING_DIMENSIONS)
         self._provider = provider or self._default_provider()
+        self._fallback = StubEmbeddingProvider(self._dimensions)
 
     @staticmethod
     def _default_provider() -> EmbeddingProvider:
         dimensions = int(settings.EMBEDDING_DIMENSIONS)
         api_key = getattr(settings, "OPENAI_API_KEY", "") or ""
-        if api_key:
+        base_url = (getattr(settings, "OPENAI_BASE_URL", "") or "").lower()
+        # Meta Model API serves chat/completions only; use deterministic local
+        # embeddings so knowledge ingestion still works with a Meta-only key.
+        if api_key and "meta.ai" not in base_url:
             logger.info("embedding_provider", provider="openai")
             return OpenAIEmbeddingProvider(
                 api_key=api_key,
@@ -104,10 +109,26 @@ class EmbeddingService:
         return StubEmbeddingProvider(dimensions=dimensions)
 
     def embed(self, text: str) -> list[float]:
-        return self._provider.embed(text)
+        try:
+            return self._provider.embed(text)
+        except Exception as exc:
+            logger.warning(
+                "embedding_provider_failed",
+                provider=type(self._provider).__name__,
+                error=str(exc)[:200],
+            )
+            return self._fallback.embed(text)
 
     def embed_many(self, texts: list[str]) -> list[list[float]]:
-        return self._provider.embed_many(texts)
+        try:
+            return self._provider.embed_many(texts)
+        except Exception as exc:
+            logger.warning(
+                "embedding_provider_failed",
+                provider=type(self._provider).__name__,
+                error=str(exc)[:200],
+            )
+            return self._fallback.embed_many(texts)
 
 
 def get_embedding_service() -> EmbeddingService:
