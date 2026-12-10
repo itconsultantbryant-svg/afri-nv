@@ -162,13 +162,21 @@ Scan otpauth URI with Google Authenticator / 1Password / Authy.
 **Setup**
 
 1. Google Cloud Console → Credentials → OAuth client (Web).
-2. Authorized JavaScript origins: local `http://localhost:3000` + Vercel URL.
-3. Redirect URIs:
+2. Authorized JavaScript origins:
+   - `http://localhost:3000`
+   - `https://www.novixaai.site` (canonical production origin)
+   - `https://novixaai.site` (apex alias, if used)
+3. Authorized redirect URIs:
    - `http://localhost:3000/auth/callback/google`
-   - `https://<vercel>/auth/callback/google`
+   - `https://www.novixaai.site/auth/callback/google`
 4. Configure OAuth consent screen.
 
-The web app starts Google OAuth with PKCE (`response_type=code`); the API exchanges the code and verifies Google's ID token server-side at `POST /api/v1/auth/social/google/`. Without credentials the button is disabled and the API returns `503 oauth_not_configured`.
+The login page prefers Google Identity Services (ID token): GIS only needs the
+authorized JavaScript origin, and the API verifies the credential (audience,
+issuer, nonce, verified email) at `POST /api/v1/auth/social/google/`. If GIS
+cannot load, it falls back to the PKCE redirect flow (`response_type=code`),
+where the redirect URI must be registered exactly. Without credentials the
+button is disabled and the API returns `503 oauth_not_configured`.
 
 ### GitHub Sign-In
 

@@ -5,7 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { completeGoogleOAuth } from "@/features/auth/api/auth-api";
-import { GOOGLE_OAUTH_STORAGE_KEYS, oauthRedirectUri } from "@/features/auth/hooks/use-auth";
+import {
+  GOOGLE_OAUTH_STORAGE_KEYS,
+  oauthDestination,
+  oauthRedirectUri,
+} from "@/features/auth/hooks/use-auth";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
 import { useOrganizationsStore } from "@/features/organizations/stores/organizations-store";
 import { ROUTES } from "@/lib/constants";
@@ -37,6 +41,25 @@ function clearGoogleOAuthStorage(): void {
   }
 }
 
+function googleErrorMessage(code: string, description: string, redirectUri: string): string {
+  switch (code) {
+    case "access_denied":
+      return "Google sign-in was cancelled.";
+    case "redirect_uri_mismatch":
+      return `Google rejected the callback URL. Add ${redirectUri} to the OAuth client's Authorized redirect URIs in Google Cloud Console.`;
+    case "origin_mismatch":
+      return `Google rejected this site. Add ${window.location.origin} to the OAuth client's Authorized JavaScript origins in Google Cloud Console.`;
+    case "invalid_client":
+      return "The Google OAuth client is invalid or was deleted. Check the client ID in Google Cloud Console.";
+    case "invalid_request":
+      return description || "Google rejected the sign-in request. Please try again.";
+    default:
+      return description
+        ? `Google sign-in failed: ${description}`
+        : `Google sign-in failed (${code}). Please try again.`;
+  }
+}
+
 export default function GoogleCallbackPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -48,9 +71,13 @@ export default function GoogleCallbackPage() {
       try {
         const hash = readHashParams();
         const query = new URLSearchParams(window.location.search);
+        const redirectUri =
+          storedValue(GOOGLE_OAUTH_STORAGE_KEYS.redirectUri) ||
+          oauthRedirectUri("/auth/callback/google");
         const oauthError = query.get("error") || hash.get("error");
         if (oauthError) {
-          throw new Error("Google sign-in was cancelled or denied.");
+          const description = query.get("error_description") || hash.get("error_description") || "";
+          throw new Error(googleErrorMessage(oauthError, description, redirectUri));
         }
 
         const code = query.get("code");
@@ -58,9 +85,6 @@ export default function GoogleCallbackPage() {
         const expectedState = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.state);
         const verifier = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.verifier);
         const nonce = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.nonce);
-        const redirectUri =
-          storedValue(GOOGLE_OAUTH_STORAGE_KEYS.redirectUri) ||
-          oauthRedirectUri("/auth/callback/google");
         const planCode = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.planCode);
         const idToken = hash.get("id_token") || query.get("id_token");
         const accessToken = hash.get("access_token") || query.get("access_token");
@@ -97,17 +121,8 @@ export default function GoogleCallbackPage() {
           useOrganizationsStore.getState().setActiveOrganizationId(response.organization.id);
         }
 
-        const destination =
-          response.user.isStaff || response.user.isSuperuser
-            ? ROUTES.admin
-            : response.isNewUser || !response.organization
-              ? ROUTES.onboarding
-              : ROUTES.dashboard;
-        router.replace(
-          response.selectedPlanCode && destination === ROUTES.onboarding
-            ? `${ROUTES.onboarding}?plan=${encodeURIComponent(response.selectedPlanCode)}`
-            : destination,
-        );
+        const destination = oauthDestination(response);
+        router.replace(destination);
       } catch (err) {
         clearGoogleOAuthStorage();
         if (!cancelled) setError(getErrorMessage(err));
