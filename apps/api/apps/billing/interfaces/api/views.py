@@ -220,18 +220,28 @@ class UsageView(APIView):
         return Response(UsageSerializer(items, many=True).data)
 
 
+def _raw_json_body(request: Request) -> tuple[bytes, dict]:
+    """Read the raw body before DRF parses it (signatures cover exact bytes)."""
+    import json
+
+    raw = request.body
+    try:
+        payload = json.loads(raw) if raw else {}
+    except (ValueError, UnicodeDecodeError):
+        payload = {}
+    return raw, payload if isinstance(payload, dict) else {}
+
+
 class DodoWebhookView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
     @extend_schema(tags=["billing"])
     def post(self, request: Request) -> Response:
-        raw_payload = request.body
-        signature = request.headers.get("Webhook-Signature")
-        payload = request.data if isinstance(request.data, dict) else {}
+        raw_payload, payload = _raw_json_body(request)
         result = get_billing_service().handle_dodo_webhook(
             payload,
-            signature,
+            request.headers.get("Webhook-Signature"),
             raw_payload=raw_payload,
             webhook_id=request.headers.get("Webhook-Id"),
             webhook_timestamp=request.headers.get("Webhook-Timestamp"),
@@ -247,10 +257,10 @@ class WinlibWebhookView(APIView):
 
     @extend_schema(tags=["billing"])
     def post(self, request: Request) -> Response:
-        payload = request.data if isinstance(request.data, dict) else {}
+        raw_payload, payload = _raw_json_body(request)
         result = get_billing_service().handle_winlib_webhook(
             payload,
-            raw_payload=request.body,
+            raw_payload=raw_payload,
             timestamp=request.headers.get("X-Winlib-Timestamp"),
             signature=request.headers.get("X-Winlib-Signature"),
             delivery_id=request.headers.get("X-Winlib-Delivery"),

@@ -188,3 +188,25 @@ def test_mobile_money_requires_phone() -> None:
 
     with pytest.raises(ValidationError):
         service.initiate_online_payment(user.id, org.id, "solo", method="mtn_momo", phone="")
+
+
+@pytest.mark.django_db
+@pytest.mark.unit
+@override_settings(WINLIB_WEBHOOK_SECRET=SECRET)
+def test_webhook_endpoint_accepts_signed_body() -> None:
+    from rest_framework.test import APIClient
+
+    payload = {"id": "pay_endpoint", "event": "collection.failed", "status": "failed"}
+    raw, stamp, signature = _signed(payload)
+
+    response = APIClient().post(
+        "/api/v1/billing/webhooks/winlib/",
+        data=raw,
+        content_type="application/json",
+        HTTP_X_WINLIB_TIMESTAMP=stamp,
+        HTTP_X_WINLIB_SIGNATURE=signature,
+        HTTP_X_WINLIB_DELIVERY="dlv_test",
+    )
+
+    assert response.status_code == 200
+    assert response.json()["received"] is True
