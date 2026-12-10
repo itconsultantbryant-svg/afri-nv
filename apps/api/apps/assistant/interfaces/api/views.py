@@ -7,7 +7,7 @@ from uuid import UUID
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -28,6 +28,30 @@ from apps.assistant.interfaces.serializers.serializers import (
     UploadResultSerializer,
 )
 from apps.core.domain.exceptions import ValidationError
+
+
+class ModelInfoView(APIView):
+    """Expose the active chat model and the Muse Spark catalog.
+
+    Public and read-only: it never returns API keys, only whether a provider is
+    configured and which model Novixa will run.
+    """
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(tags=["assistant"])
+    def get(self, request: Request) -> Response:
+        from infrastructure.ai.catalog import model_info
+        from infrastructure.ai.client import resolve_chat_config
+
+        config = resolve_chat_config()
+        return Response(
+            model_info(
+                configured=config.configured,
+                provider=config.provider,
+                model_id=config.model,
+            )
+        )
 
 
 class ConversationListCreateView(APIView):

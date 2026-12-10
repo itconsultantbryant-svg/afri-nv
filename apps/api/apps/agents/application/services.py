@@ -1,23 +1,98 @@
-"""Agents application services."""
+"""Agents / AI employees application services."""
 
 from __future__ import annotations
 
 from uuid import UUID
 
+from django.db.models import Count, Q
+from django.utils import timezone
+
 from apps.agents.application.dto import AgentDTO, AgentRunDTO
-from apps.agents.domain.entities import AGENT_CATALOG, DEFAULT_PROMPTS
+from apps.agents.domain.entities import (
+    AGENT_CATALOG,
+    AI_EMPLOYEE_ROLES,
+    DEFAULT_PROMPTS,
+)
 from apps.agents.domain.exceptions import AgentNotFoundError
-from apps.agents.infrastructure.models import Agent, AgentRun
+from apps.agents.infrastructure.models import Agent, AgentRun, AgentTask, Goal
+from apps.finance.application.services import FinanceService
 from apps.organizations.domain.exceptions import NotOrganizationMemberError
 from apps.organizations.domain.repositories import AbstractMembershipRepository
+
+DEPARTMENT_TYPE_MAP = {
+    "Finance": "finance",
+    "Human Resources": "hr",
+    "Operations": "operations",
+    "Sales": "sales",
+    "Marketing": "marketing",
+    "Customer Support": "support",
+    "Projects": "projects",
+    "Administration": "administration",
+    "Executive": "executive",
+}
+
+ROUTING_KEYWORDS = [
+    (
+        "Finance",
+        (
+            "finance",
+            "financial",
+            "profit",
+            "loss",
+            "cash",
+            "expense",
+            "income",
+            "invoice",
+            "budget",
+            "ledger",
+            "receivable",
+            "payable",
+            "tax",
+            "audit",
+        ),
+    ),
+    (
+        "Human Resources",
+        (
+            "hire",
+            "hiring",
+            "recruit",
+            "staff",
+            "employee",
+            "salary",
+            "payroll",
+            "leave",
+            "hr",
+            "training",
+        ),
+    ),
+    ("Marketing", ("marketing", "campaign", "brand", "social", "content", "audience")),
+    ("Sales", ("sales", "pipeline", "deal", "lead", "prospect", "revenue growth", "client")),
+    ("Customer Support", ("support", "customer service", "ticket", "complaint", "feedback")),
+    ("Operations", ("operation", "inventory", "procurement", "supplier", "logistics", "process")),
+    ("Projects", ("project", "milestone", "delivery", "timeline", "task plan")),
+    ("Executive", ("strategy", "board", "executive", "company review", "overall")),
+]
+
+
+def _completion_rate(completed: int, total: int) -> float:
+    return round((completed / total) * 100, 1) if total else 0.0
 
 
 class AgentService:
     def __init__(self, membership_repository: AbstractMembershipRepository) -> None:
         self._memberships = membership_repository
 
+    # ── Catalog / defaults ─────────────────────────────────────
+
     def catalog(self) -> list[dict]:
         return list(AGENT_CATALOG)
+
+    def employee_catalog(self) -> list[dict]:
+        return {
+            "departments": list(DEPARTMENT_TYPE_MAP.keys()),
+            "roles": AI_EMPLOYEE_ROLES,
+        }
 
     def list_agents(
         self, actor_id: UUID, organization_id: UUID, agent_type: str | None = None
@@ -29,34 +104,573 @@ class AgentService:
             qs = qs.filter(type=agent_type)
         return [self._agent_dto(a) for a in qs]
 
-    def create_agent(self, actor_id: UUID, organization_id: UUID, data: dict) -> AgentDTO:
+    def seed_employees(self, actor_id: UUID, organization_id: UUID) -> list[AgentDTO]:
         self._require_member(actor_id, organization_id)
-        agent_type = data["type"]
+        existing_titles = set(
+            Agent.objects.filter(organization_id=organization_id).values_list(
+                "job_title", flat=True
+            )
+        )
+        for role in AI_EMPLOYEE_ROLES:
+            if role["title"] in existing_titles:
+                continue
+            Agent.objects.create(
+                organization_id=organization_id,
+                type=role["type"],
+                name=role["title"],
+                job_title=role["title"],
+                department=role["department"],
+                description=role["description"],
+                system_prompt=DEFAULT_PROMPTS.get(
+                    role["type"], DEFAULT_PROMPTS.get("executive", "")
+                ),
+                responsibilities=[
+                    "Follow the department objectives and the organization's policies.",
+                    "Use only authorized records and clearly state assumptions.",
+                    "Escalate sensitive actions for human approval.",
+                ],
+                objectives=[],
+                kpis=[],
+                permissions=["read", "prepare"],
+                work_schedule="Weekdays",
+                reporting_frequency="Weekly",
+                status=Agent.Status.ACTIVE,
+                onboarding_completed=False,
+                hired_at=timezone.now(),
+                config={"seeded": True},
+            )
+        return self.list_employees(actor_id, organization_id)
+
+    def list_employees(
+        self,
+        actor_id: UUID,
+        organization_id: UUID,
+        department: str | None = None,
+        status: str | None = None,
+    ) -> list[AgentDTO]:
+        self._require_member(actor_id, organization_id)
+        qs = Agent.objects.filter(organization_id=organization_id)
+        if department:
+            qs = qs.filter(department__iexact=department)
+        if status:
+            qs = qs.filter(status=status)
+        return [self._agent_dto(a) for a in qs.order_by("department", "name")]
+
+    # ── Employees CRUD ─────────────────────────────────────────
+
+    def create_employee(self, actor_id: UUID, organization_id: UUID, data: dict) -> AgentDTO:
+        self._require_member(actor_id, organization_id)
         agent = Agent.objects.create(
             organization_id=organization_id,
-            type=agent_type,
-            name=data.get("name") or f"{agent_type.title()} Agent",
+            type=data.get("type")
+            or DEPARTMENT_TYPE_MAP.get(data.get("department", ""), "executive"),
+            name=data.get("name") or data.get("job_title") or "AI Employee",
+            job_title=data.get("job_title") or data.get("name") or "AI Employee",
+            department=data.get("department", ""),
             description=data.get("description", ""),
-            system_prompt=data.get("system_prompt") or DEFAULT_PROMPTS.get(agent_type, ""),
+            system_prompt=data.get("system_prompt")
+            or DEFAULT_PROMPTS.get(data.get("type", "executive"), ""),
             tools=data.get("tools") or [],
-            is_active=data.get("is_active", True),
-            config=data.get("config") or {},
+            responsibilities=data.get("responsibilities") or [],
+            objectives=data.get("objectives") or [],
+            kpis=data.get("kpis") or [],
+            permissions=data.get("permissions") or ["read", "prepare"],
+            approval_authority=data.get("approval_authority", ""),
+            work_schedule=data.get("work_schedule", ""),
+            reporting_frequency=data.get("reporting_frequency", ""),
+            performance_target=data.get("performance_target") or {},
+            supervisor_id=data.get("supervisor_id"),
+            onboarding_completed=bool(data.get("onboarding_completed", False)),
+            status=Agent.Status.ACTIVE if data.get("is_active", True) else Agent.Status.PAUSED,
+            hired_at=timezone.now(),
+            is_active=bool(data.get("is_active", True)),
         )
         return self._agent_dto(agent)
+
+    def create_agent(self, actor_id: UUID, organization_id: UUID, data: dict) -> AgentDTO:
+        return self.create_employee(actor_id, organization_id, data)
+
+    def update_employee(
+        self, actor_id: UUID, organization_id: UUID, employee_id: UUID, data: dict
+    ) -> AgentDTO:
+        agent = self._get_agent(employee_id)
+        self._require_member(actor_id, organization_id)
+        if agent.organization_id != organization_id:
+            raise AgentNotFoundError()
+        for key in (
+            "type",
+            "name",
+            "description",
+            "system_prompt",
+            "tools",
+            "is_active",
+            "config",
+            "department",
+            "job_title",
+            "responsibilities",
+            "objectives",
+            "kpis",
+            "permissions",
+            "approval_authority",
+            "work_schedule",
+            "reporting_frequency",
+            "performance_target",
+            "status",
+            "onboarding_completed",
+            "avatar_color",
+        ):
+            if key in data:
+                setattr(agent, key, data[key])
+        if data.get("supervisor_id") is not None:
+            agent.supervisor_id = data["supervisor_id"]
+        if data.get("status") == Agent.Status.ARCHIVED:
+            agent.is_active = False
+        if data.get("status") == Agent.Status.ACTIVE:
+            agent.is_active = True
+        agent.save()
+        return self._agent_dto(agent)
+
+    def update_agent(self, actor_id: UUID, agent_id: UUID, data: dict) -> AgentDTO:
+        agent = self._get_agent(agent_id)
+        self._require_member(actor_id, agent.organization_id)
+        return self.update_employee(actor_id, agent.organization_id, agent_id, data)
 
     def get_agent(self, actor_id: UUID, agent_id: UUID) -> AgentDTO:
         agent = self._get_agent(agent_id)
         self._require_member(actor_id, agent.organization_id)
         return self._agent_dto(agent)
 
-    def update_agent(self, actor_id: UUID, agent_id: UUID, data: dict) -> AgentDTO:
-        agent = self._get_agent(agent_id)
-        self._require_member(actor_id, agent.organization_id)
-        for key in ("name", "description", "system_prompt", "tools", "is_active", "config", "type"):
+    # ── Tasks ──────────────────────────────────────────────────
+
+    def create_task(self, actor_id: UUID, organization_id: UUID, data: dict) -> AgentTask:
+        self._require_member(actor_id, organization_id)
+        agent = None
+        if data.get("agent_id"):
+            agent = self._get_agent(UUID(str(data["agent_id"])))
+            if agent.organization_id != organization_id:
+                raise AgentNotFoundError()
+        title = data.get("title") or "Untitled task"
+        task = AgentTask.objects.create(
+            organization_id=organization_id,
+            agent=agent,
+            title=title,
+            description=data.get("description", title),
+            department=data.get("department") or (agent.department if agent else ""),
+            priority=data.get("priority") or AgentTask.Priority.NORMAL,
+            deadline=data.get("deadline"),
+            requested_by_id=actor_id,
+            status=AgentTask.Status.ASSIGNED,
+            requires_approval=bool(data.get("requires_approval", False)),
+            metadata=data.get("metadata") or {},
+        )
+        if data.get("execute"):
+            return self.execute_task(actor_id, organization_id, task.id)
+        return task
+
+    def list_tasks(
+        self, actor_id: UUID, organization_id: UUID, filters: dict | None = None
+    ) -> list[AgentTask]:
+        self._require_member(actor_id, organization_id)
+        qs = AgentTask.objects.filter(organization_id=organization_id).select_related("agent")
+        filters = filters or {}
+        if filters.get("status"):
+            qs = qs.filter(status=filters["status"])
+        if filters.get("department"):
+            qs = qs.filter(department__iexact=filters["department"])
+        if filters.get("agent_id"):
+            qs = qs.filter(agent_id=filters["agent_id"])
+        return list(qs[:200])
+
+    def get_task(self, actor_id: UUID, organization_id: UUID, task_id: UUID) -> AgentTask:
+        self._require_member(actor_id, organization_id)
+        task = (
+            AgentTask.objects.filter(pk=task_id, organization_id=organization_id)
+            .select_related("agent")
+            .first()
+        )
+        if task is None:
+            raise AgentNotFoundError("Task not found.")
+        return task
+
+    def update_task(
+        self, actor_id: UUID, organization_id: UUID, task_id: UUID, data: dict
+    ) -> AgentTask:
+        task = self.get_task(actor_id, organization_id, task_id)
+        for key in (
+            "title",
+            "description",
+            "priority",
+            "status",
+            "progress",
+            "deadline",
+            "department",
+        ):
             if key in data:
-                setattr(agent, key, data[key])
-        agent.save()
-        return self._agent_dto(agent)
+                setattr(task, key, data[key])
+        if data.get("agent_id"):
+            agent = self._get_agent(UUID(str(data["agent_id"])))
+            if agent.organization_id != organization_id:
+                raise AgentNotFoundError()
+            task.agent = agent
+        task.save()
+        return task
+
+    def execute_task(self, actor_id: UUID, organization_id: UUID, task_id: UUID) -> AgentTask:
+        task = self.get_task(actor_id, organization_id, task_id)
+        if task.status in {AgentTask.Status.COMPLETED, AgentTask.Status.CANCELLED}:
+            return task
+        task.status = AgentTask.Status.IN_PROGRESS
+        task.started_at = task.started_at or timezone.now()
+        task.save(update_fields=["status", "started_at", "updated_at"])
+        log = list(task.execution_log or [])
+        try:
+            routed = self._route(
+                message=task.title,
+                department=task.department,
+                agent=task.agent,
+                organization_id=organization_id,
+            )
+            agent = task.agent or routed
+            if agent and task.agent is None:
+                task.agent = agent
+            prompt = task.description or task.title
+            finance = self._finance_tool(actor_id, organization_id, prompt)
+            if finance and finance.get("intent") != "unrecognized":
+                result = finance
+                task.result = result.get("answer", "")
+                task.metadata = {**(task.metadata or {}), "tool": result.get("intent")}
+                if result.get("requires_approval"):
+                    task.status = AgentTask.Status.AWAITING_APPROVAL
+                    task.requires_approval = True
+                    task.approval_status = "pending"
+                else:
+                    task.status = AgentTask.Status.COMPLETED
+                    task.progress = 100
+                    task.completed_at = timezone.now()
+            else:
+                if agent is None:
+                    agent = self._orchestrator(organization_id)
+                    task.agent = agent
+                output, tokens, citations = self._specialize_response(
+                    agent, prompt, {"task_id": str(task.id), "department": task.department}
+                )
+                task.result = output
+                task.progress = 100
+                task.status = AgentTask.Status.COMPLETED
+                task.completed_at = timezone.now()
+                log.append(
+                    {
+                        "at": timezone.now().isoformat(),
+                        "action": "agent.run",
+                        "agent_id": str(agent.id),
+                        "tokens": tokens,
+                        "citations": citations,
+                    }
+                )
+        except Exception as exc:
+            task.status = AgentTask.Status.FAILED
+            task.error = str(exc)[:500]
+            log.append(
+                {"at": timezone.now().isoformat(), "action": "error", "error": str(exc)[:300]}
+            )
+        task.execution_log = log
+        task.save()
+        return task
+
+    def approve_task(
+        self, actor_id: UUID, organization_id: UUID, task_id: UUID, approve: bool
+    ) -> AgentTask:
+        task = self.get_task(actor_id, organization_id, task_id)
+        if task.status != AgentTask.Status.AWAITING_APPROVAL:
+            raise ValueError("This task is not awaiting approval.")
+        task.approval_status = "approved" if approve else "rejected"
+        task.status = AgentTask.Status.COMPLETED if approve else AgentTask.Status.CANCELLED
+        task.progress = 100
+        task.completed_at = timezone.now()
+        log = list(task.execution_log or [])
+        log.append(
+            {
+                "at": timezone.now().isoformat(),
+                "action": "task.approved" if approve else "task.rejected",
+                "actor_id": str(actor_id),
+            }
+        )
+        task.execution_log = log
+        task.save()
+        return task
+
+    # ── Command center ─────────────────────────────────────────
+
+    def command(
+        self,
+        actor_id: UUID,
+        organization_id: UUID,
+        message: str,
+        *,
+        agent_id: UUID | None = None,
+        department: str | None = None,
+    ) -> dict:
+        self._require_member(actor_id, organization_id)
+        agent = None
+        if agent_id:
+            agent = self._get_agent(agent_id)
+            if agent.organization_id != organization_id:
+                raise AgentNotFoundError()
+        routed = agent or self._route(
+            message=message, department=department, organization_id=organization_id
+        )
+        task = AgentTask.objects.create(
+            organization_id=organization_id,
+            agent=routed,
+            title=message.strip()[:200] or "Command center request",
+            description=message.strip(),
+            department=(agent.department if agent else self._department_for(message, department)),
+            requested_by_id=actor_id,
+            status=AgentTask.Status.ASSIGNED,
+        )
+        task = self.execute_task(actor_id, organization_id, task.id)
+        return {
+            "task_id": str(task.id),
+            "status": task.status,
+            "answer": task.result,
+            "error": task.error,
+            "department": task.department,
+            "agent": (
+                {
+                    "id": str(task.agent.id),
+                    "name": task.agent.name,
+                    "job_title": task.agent.job_title,
+                    "department": task.agent.department,
+                }
+                if task.agent
+                else None
+            ),
+            "requires_approval": task.requires_approval,
+            "metadata": task.metadata,
+            "execution_log": task.execution_log,
+            "created_at": task.created_at,
+        }
+
+    def _department_for(self, message: str, explicit: str | None) -> str:
+        if explicit:
+            return explicit
+        lowered = message.lower()
+        for department, keywords in ROUTING_KEYWORDS:
+            if any(keyword in lowered for keyword in keywords):
+                return department
+        return "Executive"
+
+    def _route(
+        self,
+        *,
+        message: str,
+        department: str | None = None,
+        agent: Agent | None = None,
+        organization_id: UUID | None = None,
+    ) -> Agent | None:
+        target_department = self._department_for(message, department)
+        org_id = organization_id or (agent.organization_id if agent else None)
+        if org_id is None:
+            return None
+        qs = Agent.objects.filter(organization_id=org_id, status=Agent.Status.ACTIVE)
+        candidate = qs.filter(department__iexact=target_department).order_by("created_at").first()
+        if candidate:
+            return candidate
+        agent_type = DEPARTMENT_TYPE_MAP.get(target_department)
+        if agent_type:
+            candidate = qs.filter(type=agent_type).order_by("created_at").first()
+            if candidate:
+                return candidate
+        return qs.filter(type="executive").order_by("created_at").first() or qs.first()
+
+    def _orchestrator(self, organization_id: UUID) -> Agent:
+        self._seed_defaults(organization_id)
+        agent = (
+            Agent.objects.filter(organization_id=organization_id, type="executive")
+            .order_by("created_at")
+            .first()
+        )
+        if agent is None:
+            agent = Agent.objects.create(
+                organization_id=organization_id,
+                type="executive",
+                name="Novixa Orchestrator",
+                job_title="AI Chief of Staff",
+                department="Executive",
+                description="Routes work across departments and summarizes results.",
+                system_prompt=DEFAULT_PROMPTS["executive"],
+            )
+        return agent
+
+    def _finance_tool(self, actor_id: UUID, organization_id: UUID, message: str) -> dict | None:
+        lowered = message.lower()
+        finance_terms = (
+            "finance",
+            "financial",
+            "cash",
+            "profit",
+            "loss",
+            "expense",
+            "income",
+            "invoice",
+            "budget",
+            "receivable",
+            "payable",
+            "overdue",
+            "unpaid",
+            "vendor",
+            "ledger",
+            "trial balance",
+            "balance sheet",
+        )
+        if not any(term in lowered for term in finance_terms):
+            return None
+        from apps.finance.application.ai_tools import execute_finance_intent
+        from apps.organizations.infrastructure.repositories import DjangoMembershipRepository
+
+        service = FinanceService(DjangoMembershipRepository())
+        return execute_finance_intent(service, actor_id, organization_id, message)
+
+    # ── Goals ──────────────────────────────────────────────────
+
+    def list_goals(
+        self, actor_id: UUID, organization_id: UUID, filters: dict | None = None
+    ) -> list[Goal]:
+        self._require_member(actor_id, organization_id)
+        qs = Goal.objects.filter(organization_id=organization_id).select_related("owner_agent")
+        filters = filters or {}
+        if filters.get("category"):
+            qs = qs.filter(category=filters["category"])
+        if filters.get("status"):
+            qs = qs.filter(status=filters["status"])
+        return list(qs)
+
+    def create_goal(self, actor_id: UUID, organization_id: UUID, data: dict) -> Goal:
+        self._require_member(actor_id, organization_id)
+        target = data.get("target_value") or 0
+        current = data.get("current_value") or 0
+        try:
+            target_d = float(target)
+            current_d = float(current)
+        except (TypeError, ValueError):
+            target_d = current_d = 0.0
+        progress = int(min(100, max(0, (current_d / target_d) * 100))) if target_d else 0
+        return Goal.objects.create(
+            organization_id=organization_id,
+            title=data["title"],
+            description=data.get("description", ""),
+            category=data.get("category", Goal.Category.STRATEGIC),
+            department=data.get("department", ""),
+            owner_agent_id=data.get("owner_agent_id"),
+            owner_user_id=data.get("owner_user_id") or actor_id,
+            kpi=data.get("kpi", ""),
+            baseline_value=data.get("baseline_value") or 0,
+            target_value=target,
+            current_value=current,
+            unit=data.get("unit", ""),
+            deadline=data.get("deadline"),
+            status=data.get("status")
+            or (Goal.Status.ON_TRACK if progress > 0 else Goal.Status.NOT_STARTED),
+            progress=progress,
+            notes=data.get("notes", ""),
+        )
+
+    def update_goal(self, actor_id: UUID, organization_id: UUID, goal_id: UUID, data: dict) -> Goal:
+        self._require_member(actor_id, organization_id)
+        goal = Goal.objects.filter(pk=goal_id, organization_id=organization_id).first()
+        if goal is None:
+            raise AgentNotFoundError("Goal not found.")
+        for key in (
+            "title",
+            "description",
+            "category",
+            "department",
+            "kpi",
+            "unit",
+            "deadline",
+            "status",
+            "notes",
+        ):
+            if key in data:
+                setattr(goal, key, data[key])
+        for key in ("baseline_value", "target_value", "current_value"):
+            if key in data:
+                setattr(goal, key, data[key])
+        if data.get("owner_agent_id") is not None:
+            goal.owner_agent_id = data["owner_agent_id"]
+        try:
+            target = float(goal.target_value or 0)
+            current = float(goal.current_value or 0)
+            goal.progress = int(min(100, max(0, (current / target) * 100))) if target else 0
+        except (TypeError, ValueError):
+            goal.progress = 0
+        if goal.progress >= 100:
+            goal.status = Goal.Status.ACHIEVED
+        goal.save()
+        return goal
+
+    # ── Performance ────────────────────────────────────────────
+
+    def performance(self, actor_id: UUID, organization_id: UUID) -> dict:
+        self._require_member(actor_id, organization_id)
+        self._seed_defaults(organization_id)
+        agents = Agent.objects.filter(organization_id=organization_id)
+        tasks = AgentTask.objects.filter(organization_id=organization_id)
+        total = tasks.count()
+        completed = tasks.filter(status=AgentTask.Status.COMPLETED).count()
+        pending = tasks.filter(
+            status__in=[
+                AgentTask.Status.ASSIGNED,
+                AgentTask.Status.PENDING,
+                AgentTask.Status.IN_PROGRESS,
+            ]
+        ).count()
+        overdue = tasks.filter(
+            status__in=[
+                AgentTask.Status.ASSIGNED,
+                AgentTask.Status.PENDING,
+                AgentTask.Status.IN_PROGRESS,
+            ],
+            deadline__lt=timezone.now(),
+        ).count()
+        awaiting = tasks.filter(status=AgentTask.Status.AWAITING_APPROVAL).count()
+        rows = []
+        for agent in agents:
+            agent_tasks = tasks.filter(agent=agent)
+            agent_completed = agent_tasks.filter(status=AgentTask.Status.COMPLETED).count()
+            agent_total = agent_tasks.count()
+            goals = agent.goals.all()
+            rows.append(
+                {
+                    "id": str(agent.id),
+                    "name": agent.name,
+                    "job_title": agent.job_title,
+                    "department": agent.department,
+                    "status": agent.status,
+                    "tasks_assigned": agent_total,
+                    "tasks_completed": agent_completed,
+                    "completion_rate": _completion_rate(agent_completed, agent_total),
+                    "goals": goals.count(),
+                    "goal_progress": round(sum(goal.progress for goal in goals) / goals.count(), 1)
+                    if goals
+                    else 0.0,
+                }
+            )
+        return {
+            "totals": {
+                "employees": agents.count(),
+                "active_employees": agents.filter(status=Agent.Status.ACTIVE).count(),
+                "tasks": total,
+                "completed": completed,
+                "pending": pending,
+                "overdue": overdue,
+                "awaiting_approval": awaiting,
+                "completion_rate": _completion_rate(completed, total),
+            },
+            "employees": sorted(rows, key=lambda row: row["tasks_completed"], reverse=True),
+        }
+
+    # ── Existing run API ───────────────────────────────────────
 
     def run_agent(
         self, actor_id: UUID, agent_id: UUID, message: str, context: dict | None = None
@@ -69,7 +683,13 @@ class AgentService:
             input=message,
             status=AgentRun.Status.RUNNING,
         )
-        output, tokens, citations = self._specialize_response(agent, message, context or {})
+        finance = self._finance_tool(actor_id, agent.organization_id, message)
+        if finance and finance.get("intent") != "unrecognized":
+            output = finance.get("answer", "")
+            tokens = max(12, len(output.split()))
+            citations = [{"title": "Novixa financial records", "url": ""}]
+        else:
+            output, tokens, citations = self._specialize_response(agent, message, context or {})
         run.output = output
         run.tokens_used = tokens
         run.citations = citations
@@ -82,19 +702,34 @@ class AgentService:
         self._require_member(actor_id, agent.organization_id)
         return [self._run_dto(r) for r in AgentRun.objects.filter(agent=agent)]
 
+    # ── Internals ──────────────────────────────────────────────
+
     def _seed_defaults(self, organization_id: UUID) -> None:
         if Agent.objects.filter(organization_id=organization_id).exists():
             return
         for item in AGENT_CATALOG:
+            dept = {
+                "sales": "Sales",
+                "marketing": "Marketing",
+                "hr": "Human Resources",
+                "finance": "Finance",
+                "legal": "Administration",
+                "research": "Projects",
+                "support": "Customer Support",
+                "executive": "Executive",
+            }.get(item["type"], "Executive")
             Agent.objects.create(
                 organization_id=organization_id,
                 type=item["type"],
                 name=item["name"],
+                job_title=item["name"],
+                department=dept,
                 description=item["description"],
                 system_prompt=DEFAULT_PROMPTS[item["type"]],
                 tools=[],
                 is_active=True,
                 config={},
+                hired_at=timezone.now(),
             )
 
     def _specialize_response(
@@ -110,13 +745,29 @@ class AgentService:
         if not decision.allowed:
             from infrastructure.ai.quota import blocked_upgrade_reply
 
-            return blocked_upgrade_reply(message), 0, []
+            return blocked_upgrade_reply(message, trial_expired=decision.trial_expired), 0, []
 
+        goals = Goal.objects.filter(organization_id=agent.organization_id)[:12]
+        goal_bits = "\n".join(f"- {goal.title}: {goal.progress}% ({goal.status})" for goal in goals)
+        open_tasks = AgentTask.objects.filter(
+            organization_id=agent.organization_id,
+            status__in=[
+                AgentTask.Status.ASSIGNED,
+                AgentTask.Status.IN_PROGRESS,
+                AgentTask.Status.AWAITING_APPROVAL,
+            ],
+        )[:12]
+        task_bits = "\n".join(f"- {task.title}: {task.status}" for task in open_tasks)
         system = (
-            f"You are {agent.name}, a Novixa {agent.type} agent working in real time for this "
-            f"organization. Be detailed, practical, and actionable.\n"
+            f"You are {agent.name}, the {agent.job_title or agent.type} AI employee for this "
+            f"organization in the {agent.department or 'Executive'} department. Be detailed, "
+            f"practical, and evidence-based. Never claim an action was completed unless a tool "
+            f"confirmed it; when information is missing, ask for it.\n"
+            f"Job description: {agent.description}\n"
             f"Agent playbook:\n{agent.system_prompt}\n"
-            f"Organization profile:\n{organization_context}"
+            f"Organization profile:\n{organization_context}\n"
+            f"Current goals:\n{goal_bits or 'None recorded.'}\n"
+            f"Open tasks:\n{task_bits or 'None.'}"
         )
         prompt = message.strip()
         if ctx_bits:
@@ -129,11 +780,14 @@ class AgentService:
                 max_tokens=decision.max_tokens,
                 organization_id=str(agent.organization_id),
             )
+            provider_ok = True
         except Exception:
             body = (
-                f"[{agent.name}] I could not reach the AI provider just now. "
-                f"Here is a structured draft based on your request:\n\n{message.strip()}"
+                f"[{agent.name}] I could not reach the AI provider just now, so no new analysis "
+                f"was performed. Your request is recorded as a task and can be retried.\n\n"
+                f"Request: {message.strip()}"
             )
+            provider_ok = False
         record_ai_usage(
             agent.organization_id,
             tokens=max(12, len(body.split())),
@@ -141,7 +795,7 @@ class AgentService:
         )
         citations = [
             {
-                "title": f"{agent.type} playbook",
+                "title": f"{agent.department or agent.type} playbook",
                 "url": f"https://novixa.ai/agents/{agent.type}",
             }
         ]
@@ -150,6 +804,8 @@ class AgentService:
         org = Organization.objects.filter(pk=agent.organization_id).first()
         if org:
             citations.append({"title": org.name, "url": org.website or ""})
+        if not provider_ok:
+            citations.append({"title": "Provider unavailable", "url": ""})
         return body, max(12, len(body.split())), citations
 
     def _require_member(self, user_id: UUID, organization_id: UUID) -> None:
@@ -164,6 +820,20 @@ class AgentService:
 
     @staticmethod
     def _agent_dto(a: Agent) -> AgentDTO:
+        counts = AgentTask.objects.filter(agent=a).aggregate(
+            open_tasks=Count(
+                "id",
+                filter=Q(
+                    status__in=[
+                        AgentTask.Status.ASSIGNED,
+                        AgentTask.Status.PENDING,
+                        AgentTask.Status.IN_PROGRESS,
+                        AgentTask.Status.AWAITING_APPROVAL,
+                    ]
+                ),
+            ),
+            completed_tasks=Count("id", filter=Q(status=AgentTask.Status.COMPLETED)),
+        )
         return AgentDTO(
             id=a.id,
             organization_id=a.organization_id,
@@ -176,6 +846,23 @@ class AgentService:
             config=a.config or {},
             created_at=a.created_at,
             updated_at=a.updated_at,
+            department=a.department,
+            job_title=a.job_title,
+            responsibilities=a.responsibilities or [],
+            objectives=a.objectives or [],
+            kpis=a.kpis or [],
+            permissions=a.permissions or [],
+            approval_authority=a.approval_authority,
+            work_schedule=a.work_schedule,
+            reporting_frequency=a.reporting_frequency,
+            status=a.status,
+            onboarding_completed=a.onboarding_completed,
+            performance_target=a.performance_target or {},
+            avatar_color=a.avatar_color,
+            supervisor_id=a.supervisor_id,
+            hired_at=a.hired_at,
+            open_tasks=int(counts.get("open_tasks") or 0),
+            completed_tasks=int(counts.get("completed_tasks") or 0),
         )
 
     @staticmethod

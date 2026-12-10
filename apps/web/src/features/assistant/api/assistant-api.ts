@@ -6,6 +6,7 @@ import { isDemoMode } from "@/lib/constants";
 import type {
   AssistantConversation,
   AssistantMessage,
+  AssistantModelInfo,
   SendMessagePayload,
   UploadResult,
 } from "@/features/assistant/types";
@@ -336,4 +337,65 @@ export async function deleteConversation(
     return;
   }
   await api.delete(withOrg(API_ENDPOINTS.assistant.conversation(id), organizationId));
+}
+
+export async function fetchAssistantModel(): Promise<AssistantModelInfo | null> {
+  if (isDemoMode()) {
+    return {
+      name: "Muse Spark Open",
+      model: "muse-spark-open",
+      provider: "demo",
+      configured: false,
+      servingMode: "hosted",
+      contextWindow: 1_048_576,
+      parameters: { total: "816B", active: "42B" },
+      inputModalities: ["text", "image", "audio", "video"],
+      outputModalities: ["text"],
+      languages: 100,
+      license: "Muse Model License",
+      summary:
+        "Meta's open-weight agentic and coding model with multimodal input and a 1M-token context.",
+    };
+  }
+
+  try {
+    const payload = await api.get<{
+      name?: string;
+      model?: string;
+      provider?: string;
+      configured?: boolean;
+      serving_mode?: string;
+      servingMode?: string;
+      context_window?: number;
+      contextWindow?: number;
+      parameters?: { total?: string; active?: string };
+      input_modalities?: string[];
+      inputModalities?: string[];
+      output_modalities?: string[];
+      outputModalities?: string[];
+      languages?: number;
+      license?: string;
+      summary?: string;
+    }>(API_ENDPOINTS.assistant.model);
+
+    return {
+      name: payload.name || "Muse Spark Open",
+      model: payload.model || "muse-spark-open",
+      provider: payload.provider || "unknown",
+      configured: Boolean(payload.configured),
+      servingMode: payload.servingMode ?? payload.serving_mode ?? "hosted",
+      contextWindow: payload.contextWindow ?? payload.context_window ?? 1_048_576,
+      parameters: {
+        total: payload.parameters?.total ?? "816B",
+        active: payload.parameters?.active ?? "42B",
+      },
+      inputModalities: payload.inputModalities ?? payload.input_modalities ?? ["text"],
+      outputModalities: payload.outputModalities ?? payload.output_modalities ?? ["text"],
+      languages: payload.languages ?? 100,
+      license: payload.license ?? "Muse Model License",
+      summary: payload.summary ?? "",
+    };
+  } catch {
+    return null;
+  }
 }

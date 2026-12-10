@@ -37,7 +37,8 @@ class StubLLMProvider:
         return (
             f"[stub] {context}\n\n"
             f"Based on your request:\n> {preview}\n\n"
-            f"This is a stub response. Configure OPENAI_API_KEY for live generation."
+            f"This is a stub response. Configure MUSE_SPARK_API_KEY or OPENAI_API_KEY "
+            f"for live generation."
         )
 
 
@@ -65,9 +66,9 @@ def _openai_failure_message(exc: BaseException) -> str:
 
 class OpenAILLMProvider:
     def __init__(self, api_key: str, model: str) -> None:
-        from infrastructure.ai.client import get_openai_client, resolve_chat_model
+        from infrastructure.ai.client import get_chat_client, resolve_chat_model
 
-        self.client = get_openai_client(api_key)
+        self.client = get_chat_client(api_key)
         self.model = resolve_chat_model(model)
 
     def complete(
@@ -102,12 +103,11 @@ class LLMService:
 
     @staticmethod
     def _default_provider() -> LLMProvider:
-        api_key = getattr(settings, "OPENAI_API_KEY", "") or ""
-        if api_key:
-            return OpenAILLMProvider(
-                api_key=api_key,
-                model=getattr(settings, "AI_DEFAULT_MODEL", "gpt-4o-mini"),
-            )
+        from infrastructure.ai.client import resolve_chat_config
+
+        config = resolve_chat_config()
+        if config.api_key and config.model:
+            return OpenAILLMProvider(api_key=config.api_key, model=config.model)
         return StubLLMProvider()
 
     def complete(
@@ -127,7 +127,7 @@ class LLMService:
 
         tier = evaluate_free_tier(organization_id) if organization_id else None
         if tier and tier.is_free and not tier.allowed:
-            return blocked_upgrade_reply(prompt[:120])
+            return blocked_upgrade_reply(prompt[:120], trial_expired=tier.trial_expired)
 
         tokens = max_tokens
         if tokens is None and tier is not None:

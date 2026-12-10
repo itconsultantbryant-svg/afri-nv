@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, Plus, Shield, Users } from "lucide-react";
+import { Plus, Shield } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +46,7 @@ import {
 } from "@/features/admin/hooks/use-admin";
 import { useAdminStore } from "@/features/admin/stores/admin-store";
 import type { AdminUser } from "@/features/admin/types";
+import { AdminDashboardHero } from "@/features/admin/components/admin-dashboard-hero";
 import { ApiError } from "@/lib/api/errors";
 import { formatDate } from "@/lib/utils/format";
 import { openInvoiceDocument } from "@/features/billing/api/billing-api";
@@ -53,16 +54,6 @@ import { openInvoiceDocument } from "@/features/billing/api/billing-api";
 function matchesSearch(haystack: string, search: string) {
   if (!search.trim()) return true;
   return haystack.toLowerCase().includes(search.trim().toLowerCase());
-}
-
-function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="border-border bg-card rounded-xl border p-5">
-      <p className="text-muted-foreground text-xs uppercase tracking-wide">{label}</p>
-      <p className="mt-2 text-2xl font-semibold tracking-tight">{value}</p>
-      {hint ? <p className="text-muted-foreground mt-1 text-xs">{hint}</p> : null}
-    </div>
-  );
 }
 
 export function AdminWorkspace() {
@@ -149,47 +140,10 @@ export function AdminWorkspace() {
 
         <TabsContent value="overview" className="mt-4 space-y-4">
           {overview.isLoading ? (
-            <Skeleton className="h-40 w-full" />
+            <Skeleton className="h-64 w-full" />
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <StatCard
-                label="Users"
-                value={String(overview.data?.users ?? 0)}
-                hint={`${overview.data?.staffUsers ?? 0} staff`}
-              />
-              <StatCard label="Organizations" value={String(overview.data?.organizations ?? 0)} />
-              <StatCard
-                label="Active subscriptions"
-                value={String(overview.data?.activeSubscriptions ?? 0)}
-                hint={`MRR $${((overview.data?.mrrCents ?? 0) / 100 || 0).toFixed(0)}`}
-              />
-              <StatCard
-                label="AI tokens"
-                value={(overview.data?.aiTokens ?? 0).toLocaleString()}
-                hint={`Revenue $${((overview.data?.revenueCents ?? 0) / 100 || 0).toFixed(0)}`}
-              />
-            </div>
+            <AdminDashboardHero overview={overview.data} onNavigate={(next) => setTab(next)} />
           )}
-          <div className="border-border bg-card grid gap-3 rounded-xl border p-5 sm:grid-cols-2">
-            <div className="flex items-start gap-3">
-              <Users className="text-muted-foreground mt-0.5 h-5 w-5" />
-              <div>
-                <p className="font-medium">User operations</p>
-                <p className="text-muted-foreground text-sm">
-                  Create accounts, grant staff access, reset passwords, and deactivate users.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <Building2 className="text-muted-foreground mt-0.5 h-5 w-5" />
-              <div>
-                <p className="font-medium">Tenant monitoring</p>
-                <p className="text-muted-foreground text-sm">
-                  Review organizations, billing state, AI usage, and audit activity.
-                </p>
-              </div>
-            </div>
-          </div>
         </TabsContent>
 
         <TabsContent value="users">

@@ -80,6 +80,29 @@ function postAuthRoute(data: AuthResponse): string {
   return ROUTES.onboarding;
 }
 
+/**
+ * Build the OAuth callback URL from the origin the user is actually on.
+ *
+ * Production is served from the canonical domain, while `NEXT_PUBLIC_APP_URL`
+ * can lag behind it (or point at an alias that redirects). Google requires the
+ * exact registered redirect URI, so trusting the runtime origin prevents
+ * `redirect_uri_mismatch` errors after a domain change.
+ */
+const CANONICAL_OAUTH_ORIGIN = "https://www.novixaai.site";
+
+/** Hosts that mirror the canonical site; Google only has the canonical URI registered. */
+const OAUTH_ORIGIN_ALIASES = new Set(["https://novixaai.site", "https://novixa-web.vercel.app"]);
+
+export function oauthRedirectUri(path: string): string {
+  if (typeof window !== "undefined" && window.location.origin) {
+    const origin = OAUTH_ORIGIN_ALIASES.has(window.location.origin)
+      ? CANONICAL_OAUTH_ORIGIN
+      : window.location.origin;
+    return `${origin.replace(/\/$/, "")}${path}`;
+  }
+  return `${APP_URL.replace(/\/$/, "")}${path}`;
+}
+
 export const GOOGLE_OAUTH_STORAGE_KEYS = {
   state: "novixa-google-oauth-state",
   nonce: "novixa-google-oauth-nonce",
@@ -336,7 +359,7 @@ export function useSocialAuth() {
             },
           );
         }
-        const redirectUri = `${APP_URL.replace(/\/$/, "")}/auth/callback/google`;
+        const redirectUri = oauthRedirectUri("/auth/callback/google");
         const state = randomBase64Url(24);
         const nonce = randomBase64Url(24);
         const verifier = randomBase64Url(64);
@@ -383,7 +406,7 @@ export function useSocialAuth() {
           code: "oauth_not_configured",
         });
       }
-      const redirectUri = `${APP_URL.replace(/\/$/, "")}/auth/callback/github`;
+      const redirectUri = oauthRedirectUri("/auth/callback/github");
       const params = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,

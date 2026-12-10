@@ -30,14 +30,13 @@ export function PricingSection({
       <div className="mx-auto max-w-6xl px-5 sm:px-8">
         {showHeading ? (
           <div className="mx-auto max-w-2xl text-center">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-              Pricing
-            </p>
-            <h2 className="mt-3 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+            <p className="text-primary text-xs font-semibold uppercase tracking-[0.2em]">Pricing</p>
+            <h2 className="text-foreground mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
               Simple plans. Serious capacity.
             </h2>
-            <p className="mt-4 text-balance text-base leading-relaxed text-muted-foreground">
-              Every plan starts with a {trial.days}-day trial. Prices are in USD and billed monthly.
+            <p className="text-muted-foreground mt-4 text-balance text-base leading-relaxed">
+              Every plan starts with a {trial.days}-day trial, then continues on the plan you
+              choose. Prices are in USD and billed monthly.
               {trial.verified && trial.noCard
                 ? " No card required to start."
                 : " Payment details and renewal terms are confirmed before any charge."}
@@ -51,23 +50,23 @@ export function PricingSection({
           ))}
         </div>
 
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-xs text-muted-foreground">
+        <div className="text-muted-foreground mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-xs">
           <span className="inline-flex items-center gap-1.5">
-            <BadgeCheck className="h-3.5 w-3.5 text-primary" aria-hidden />
+            <BadgeCheck className="text-primary h-3.5 w-3.5" aria-hidden />
             Cancel before renewal
           </span>
           {paymentLabels.length > 0 ? (
             <span className="inline-flex items-center gap-1.5">
               {paymentLabels.some((label) => /card/i.test(label)) ? (
-                <CreditCard className="h-3.5 w-3.5 text-primary" aria-hidden />
+                <CreditCard className="text-primary h-3.5 w-3.5" aria-hidden />
               ) : (
-                <Smartphone className="h-3.5 w-3.5 text-primary" aria-hidden />
+                <Smartphone className="text-primary h-3.5 w-3.5" aria-hidden />
               )}
               Pay with {paymentLabels.join(" · ")}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5">
-              <CreditCard className="h-3.5 w-3.5 text-primary" aria-hidden />
+              <CreditCard className="text-primary h-3.5 w-3.5" aria-hidden />
               Payment options are confirmed at checkout
             </span>
           )}

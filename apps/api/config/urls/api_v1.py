@@ -19,6 +19,7 @@ urlpatterns = [
     path("assistant/", include("apps.assistant.interfaces.api.urls")),
     path("knowledge/", include("apps.knowledge.interfaces.api.urls")),
     path("crm/", include("apps.crm.interfaces.api.urls")),
+    path("finance/", include("apps.finance.interfaces.api.urls")),
     path("support/", include("apps.support.interfaces.api.urls")),
     path("marketing/", include("apps.marketing.interfaces.api.urls")),
     path("documents/", include("apps.documents.interfaces.api.urls")),

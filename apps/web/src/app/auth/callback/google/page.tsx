@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { completeGoogleOAuth } from "@/features/auth/api/auth-api";
-import { GOOGLE_OAUTH_STORAGE_KEYS } from "@/features/auth/hooks/use-auth";
+import { GOOGLE_OAUTH_STORAGE_KEYS, oauthRedirectUri } from "@/features/auth/hooks/use-auth";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
 import { useOrganizationsStore } from "@/features/organizations/stores/organizations-store";
 import { ROUTES } from "@/lib/constants";
@@ -58,7 +58,9 @@ export default function GoogleCallbackPage() {
         const expectedState = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.state);
         const verifier = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.verifier);
         const nonce = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.nonce);
-        const redirectUri = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.redirectUri);
+        const redirectUri =
+          storedValue(GOOGLE_OAUTH_STORAGE_KEYS.redirectUri) ||
+          oauthRedirectUri("/auth/callback/google");
         const planCode = storedValue(GOOGLE_OAUTH_STORAGE_KEYS.planCode);
         const idToken = hash.get("id_token") || query.get("id_token");
         const accessToken = hash.get("access_token") || query.get("access_token");

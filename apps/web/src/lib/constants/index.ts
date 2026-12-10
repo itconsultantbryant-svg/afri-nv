@@ -63,7 +63,10 @@ export function toSameOriginAssetUrl(url: string | null | undefined): string | n
   if (url.startsWith("/")) return url;
   try {
     const parsed = new URL(url);
-    if (parsed.pathname.startsWith("/media/") || /(onrender\.com|vercel\.app)$/i.test(parsed.hostname)) {
+    if (
+      parsed.pathname.startsWith("/media/") ||
+      /(onrender\.com|vercel\.app)$/i.test(parsed.hostname)
+    ) {
       return `${parsed.pathname}${parsed.search}`;
     }
   } catch {
@@ -89,6 +92,18 @@ export const ROUTES = {
   onboarding: "/onboarding",
   invite: "/invite",
   dashboard: "/dashboard",
+  commandCenter: "/command-center",
+  aiEmployees: "/ai-employees",
+  goals: "/goals",
+  finance: "/finance",
+  financeAccounting: "/finance/accounting",
+  budgets: "/budgets",
+  invoices: "/invoices",
+  vendors: "/vendors",
+  pettyCash: "/petty-cash",
+  reconciliation: "/reconciliation",
+  approvals: "/approvals",
+  department: (department: string) => `/departments/${department}`,
   workflows: "/workflows",
   workflowBuilder: (id: string) => `/workflows/${id}/builder`,
   automations: "/automations",
@@ -109,23 +124,121 @@ export const ROUTES = {
   settings: "/settings",
 } as const;
 
-export const NAV_ITEMS = [
-  { title: "Admin", href: ROUTES.admin, icon: "ShieldCheck", staffOnly: true },
-  { title: "Dashboard", href: ROUTES.dashboard, icon: "LayoutDashboard" },
-  { title: "Assistant", href: ROUTES.assistant, icon: "Sparkles" },
-  { title: "Workflows", href: ROUTES.workflows, icon: "GitBranch" },
-  { title: "Automations", href: ROUTES.automations, icon: "Zap" },
-  { title: "Knowledge", href: ROUTES.knowledge, icon: "BookOpen" },
-  { title: "CRM", href: ROUTES.crm, icon: "Users" },
-  { title: "Support", href: ROUTES.support, icon: "LifeBuoy" },
-  { title: "Marketing", href: ROUTES.marketing, icon: "Megaphone" },
-  { title: "Documents", href: ROUTES.documents, icon: "FileText" },
-  { title: "Reports", href: ROUTES.reports, icon: "BarChart3" },
-  { title: "Meetings", href: ROUTES.meetings, icon: "Video" },
-  { title: "Agents", href: ROUTES.agents, icon: "Bot" },
-  { title: "Billing", href: ROUTES.billing, icon: "CreditCard" },
-  { title: "Analytics", href: ROUTES.analytics, icon: "LineChart" },
-  { title: "Security", href: ROUTES.security, icon: "Shield" },
-  { title: "Developer", href: ROUTES.developer, icon: "Code2" },
-  { title: "Settings", href: ROUTES.settings, icon: "Settings" },
-] as const;
+export type NavItem = {
+  title: string;
+  href: string;
+  icon: string;
+  staffOnly?: boolean;
+};
+
+export type NavGroup = {
+  id: string;
+  title: string;
+  icon: string;
+  items: NavItem[];
+};
+
+/**
+ * Grouped navigation. Items appear under expandable categories so the growing
+ * AI-BOS surface stays navigable without a 30-item flat list.
+ */
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    id: "command",
+    title: "Command",
+    icon: "LayoutDashboard",
+    items: [
+      { title: "Dashboard", href: ROUTES.dashboard, icon: "LayoutDashboard" },
+      { title: "Command Center", href: ROUTES.commandCenter, icon: "Radar" },
+      { title: "AI Employees", href: ROUTES.aiEmployees, icon: "Bot" },
+      { title: "Goals", href: ROUTES.goals, icon: "Target" },
+    ],
+  },
+  {
+    id: "finance",
+    title: "Finance",
+    icon: "Wallet",
+    items: [
+      { title: "Finance Overview", href: ROUTES.finance, icon: "Wallet" },
+      { title: "Accounting", href: ROUTES.financeAccounting, icon: "BookOpenCheck" },
+      { title: "Budgets", href: ROUTES.budgets, icon: "PieChart" },
+      { title: "Invoices", href: ROUTES.invoices, icon: "Receipt" },
+      { title: "Vendors & Bills", href: ROUTES.vendors, icon: "Truck" },
+      { title: "Petty Cash", href: ROUTES.pettyCash, icon: "Coins" },
+      { title: "Reconciliation", href: ROUTES.reconciliation, icon: "Landmark" },
+      { title: "Approvals", href: ROUTES.approvals, icon: "BadgeCheck" },
+    ],
+  },
+  {
+    id: "customers",
+    title: "Customers",
+    icon: "Users",
+    items: [
+      { title: "CRM", href: ROUTES.crm, icon: "Users" },
+      { title: "Support", href: ROUTES.support, icon: "LifeBuoy" },
+      { title: "Marketing", href: ROUTES.marketing, icon: "Megaphone" },
+    ],
+  },
+  {
+    id: "workspaces",
+    title: "Workspaces",
+    icon: "Building2",
+    items: [
+      { title: "Human Resources", href: ROUTES.department("hr"), icon: "UserCog" },
+      { title: "Operations", href: ROUTES.department("operations"), icon: "Settings2" },
+      { title: "Projects", href: ROUTES.department("projects"), icon: "FolderKanban" },
+      { title: "Sales", href: ROUTES.department("sales"), icon: "TrendingUp" },
+    ],
+  },
+  {
+    id: "automation",
+    title: "Automation",
+    icon: "Zap",
+    items: [
+      { title: "Assistant", href: ROUTES.assistant, icon: "Sparkles" },
+      { title: "Workflows", href: ROUTES.workflows, icon: "GitBranch" },
+      { title: "Automations", href: ROUTES.automations, icon: "Zap" },
+      { title: "Agent Library", href: ROUTES.agents, icon: "Bot" },
+    ],
+  },
+  {
+    id: "knowledge",
+    title: "Knowledge",
+    icon: "BookOpen",
+    items: [
+      { title: "Knowledge", href: ROUTES.knowledge, icon: "BookOpen" },
+      { title: "Documents", href: ROUTES.documents, icon: "FileText" },
+      { title: "Meetings", href: ROUTES.meetings, icon: "Video" },
+    ],
+  },
+  {
+    id: "insights",
+    title: "Insights",
+    icon: "BarChart3",
+    items: [
+      { title: "Reports", href: ROUTES.reports, icon: "BarChart3" },
+      { title: "Analytics", href: ROUTES.analytics, icon: "LineChart" },
+    ],
+  },
+  {
+    id: "workspace",
+    title: "Workspace",
+    icon: "Settings",
+    items: [
+      { title: "Billing", href: ROUTES.billing, icon: "CreditCard" },
+      { title: "Security", href: ROUTES.security, icon: "Shield" },
+      { title: "Developer", href: ROUTES.developer, icon: "Code2" },
+      { title: "Settings", href: ROUTES.settings, icon: "Settings" },
+    ],
+  },
+];
+
+export const ADMIN_NAV_ITEM: NavItem = {
+  title: "Admin Console",
+  href: ROUTES.admin,
+  icon: "ShieldCheck",
+  staffOnly: true,
+};
+
+/** Flat list kept for backwards compatibility with any consumer. */
+export const NAV_ITEMS: NavItem[] = [ADMIN_NAV_ITEM, ...NAV_GROUPS.flatMap((group) => group.items)];

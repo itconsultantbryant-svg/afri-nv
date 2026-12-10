@@ -85,6 +85,7 @@ LOCAL_APPS = [
     "apps.assistant",
     "apps.knowledge",
     "apps.crm",
+    "apps.finance",
     "apps.support",
     "apps.marketing",
     "apps.documents",
@@ -375,9 +376,29 @@ OPENAI_API_KEY = env("OPENAI_API_KEY", default="") or env("LLM_API_KEY", default
 # Optional OpenAI-compatible gateway (auto-set for OpenRouter sk-or-* keys)
 OPENAI_BASE_URL = env("OPENAI_BASE_URL", default="")
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", default="")
+# Chat provider selection. "auto" prefers Muse Spark when it is configured,
+# otherwise falls back to the OpenAI-compatible endpoint above. Set explicitly
+# to "muse_spark" or "openai" to pin a provider.
+AI_PROVIDER = env("AI_PROVIDER", default="auto")
 AI_DEFAULT_PROVIDER = env("AI_DEFAULT_PROVIDER", default="openai")
 # Prefer mini for cost; OpenRouter prefixes openai/ automatically for bare ids.
 AI_DEFAULT_MODEL = env("AI_DEFAULT_MODEL", default="gpt-4o-mini")
+
+# ---------------------------------------------------------------------------
+# Muse Spark Open (Meta) — agentic + coding model, hosted gateway or self-host.
+# ---------------------------------------------------------------------------
+# Hosted: point MUSE_SPARK_BASE_URL at an OpenAI-compatible gateway that serves
+# Muse Spark (Meta Model API, OpenRouter, Together, Fireworks, ...). Self-host:
+# run SGLang/vLLM (e.g. `python -m sglang.launch_server --model-path
+# meta-models/Muse-Spark-Open-816B-A42B`), set MUSE_SPARK_SELF_HOSTED=True and
+# MUSE_SPARK_BASE_URL to the local OpenAI-compatible endpoint.
+MUSE_SPARK_SELF_HOSTED = env.bool("MUSE_SPARK_SELF_HOSTED", default=False)
+MUSE_SPARK_API_KEY = env("MUSE_SPARK_API_KEY", default="")
+# Leave empty to use Meta's hosted API (or the local endpoint when self-hosted).
+MUSE_SPARK_BASE_URL = env("MUSE_SPARK_BASE_URL", default="")
+MUSE_SPARK_MODEL = env("MUSE_SPARK_MODEL", default="muse-spark-1.3")
+MUSE_SPARK_CONTEXT_WINDOW = env.int("MUSE_SPARK_CONTEXT_WINDOW", default=1048576)
+MUSE_SPARK_CHECKPOINT = env("MUSE_SPARK_CHECKPOINT", default="Muse-Spark-Open-816B-A42B")
 # Cap completion size so low-credit OpenRouter accounts are not blocked by model max (e.g. 16384).
 AI_MAX_TOKENS = env.int("AI_MAX_TOKENS", default=1024)
 # Free org plan: monthly AI request cap and short completion budget
@@ -480,9 +501,10 @@ DODO_PRODUCT_STARTER = env("DODO_PRODUCT_STARTER", default="")
 DODO_PRODUCT_PRO = env("DODO_PRODUCT_PRO", default=env("DODO_PRODUCT_GROWTH", default=""))
 DODO_PRODUCT_BUSINESS = env("DODO_PRODUCT_BUSINESS", default=env("DODO_PRODUCT_SCALE", default=""))
 
-# Free trial policy. Card capture is opt-in so the public site only ever says
-# "No card required" when the billing flow can actually start a cardless trial.
-TRIAL_DAYS = env.int("TRIAL_DAYS", default=14)
+# Free trial policy. New workspaces get 30 days of full access; after the trial
+# ends, access continues on a paid plan. Card capture is opt-in so the public
+# site only says "No card required" when the billing flow can start cardless.
+TRIAL_DAYS = env.int("TRIAL_DAYS", default=30)
 TRIAL_REQUIRES_CARD = env.bool("TRIAL_REQUIRES_CARD", default=False)
 
 # Where assisted-setup requests are announced (leave empty to persist only).

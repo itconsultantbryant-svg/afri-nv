@@ -72,7 +72,7 @@ export const PUBLIC_PLANS: readonly PublicPlan[] = [
 ] as const;
 
 export const DEFAULT_TRIAL = {
-  days: 14,
+  days: 30,
   requiresCard: false,
 } as const;
 

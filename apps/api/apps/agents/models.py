@@ -1,3 +1,3 @@
-from apps.agents.infrastructure.models import Agent, AgentMemory, AgentRun
+from apps.agents.infrastructure.models import Agent, AgentMemory, AgentRun, AgentTask, Goal
 
-__all__ = ["Agent", "AgentMemory", "AgentRun"]
+__all__ = ["Agent", "AgentMemory", "AgentRun", "AgentTask", "Goal"]

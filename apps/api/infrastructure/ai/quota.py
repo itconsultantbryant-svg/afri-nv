@@ -23,6 +23,11 @@ class FreeTierDecision:
     upgrade_url: str
     max_tokens: int
     on_trial: bool = False
+    trial_expired: bool = False
+
+
+def trial_days() -> int:
+    return max(1, int(getattr(settings, "TRIAL_DAYS", 30) or 30))
 
 
 def free_ai_request_limit() -> int:
@@ -93,6 +98,32 @@ def active_paid_subscription(organization_id: UUID | str | None) -> bool:
     ).exists()
 
 
+def trial_ended(organization_id: UUID | str | None) -> bool:
+    """True when the workspace trial has ended and no paid plan replaced it.
+
+    After the 30-day trial, access continues on a paid plan. Until that
+    subscription is active we gate AI work with a clear upgrade prompt instead
+    of silently dropping the workspace onto the tiny free tier.
+    """
+    if not organization_id:
+        return False
+    from django.db.models import Q
+
+    from apps.billing.infrastructure.models import Subscription
+
+    if active_paid_subscription(organization_id):
+        return False
+    now = timezone.now()
+    return (
+        Subscription.objects.filter(
+            organization_id=organization_id,
+            status__in=[Subscription.Status.TRIALING, Subscription.Status.PAST_DUE],
+        )
+        .filter(Q(trial_end__isnull=False) & Q(trial_end__lte=now))
+        .exists()
+    )
+
+
 def count_ai_requests(organization_id: UUID | str, *, since: datetime | None = None) -> int:
     from apps.dashboard.infrastructure.models import AiUsageRecord
 
@@ -133,6 +164,19 @@ def evaluate_free_tier(organization_id: UUID | str | None) -> FreeTierDecision:
             on_trial=True,
         )
 
+    if trial_ended(organization_id):
+        return FreeTierDecision(
+            is_free=True,
+            allowed=False,
+            used=0,
+            limit=0,
+            remaining=0,
+            upgrade_url=url,
+            max_tokens=free_ai_max_tokens(),
+            on_trial=False,
+            trial_expired=True,
+        )
+
     free = not active_paid_subscription(organization_id)
     used = count_ai_requests(organization_id, since=_month_start()) if free else 0
     remaining = max(0, limit - used) if free else limit
@@ -150,27 +194,32 @@ def evaluate_free_tier(organization_id: UUID | str | None) -> FreeTierDecision:
 
 def upgrade_footer(*, remaining: int | None = None, blocked: bool = False) -> str:
     url = upgrade_url()
+    days = trial_days()
     if blocked:
-        return (
-            f"\n\n---\n"
-            f"**Free plan limit reached.** Start a 14-day trial with a card on file: "
-            f"[{url}]({url})"
-        )
+        return f"\n\n---\n**Free plan limit reached.** Start a {days}-day trial: [{url}]({url})"
     left = (
         f" ({remaining} free AI request{'s' if remaining != 1 else ''} left this month)"
         if remaining is not None
         else ""
     )
-    return f"\n\n---\n*Free plan{left}. Start a 14-day trial (card required):* [{url}]({url})"
+    return f"\n\n---\n*Free plan{left}. Start a {days}-day trial:* [{url}]({url})"
 
 
-def blocked_upgrade_reply(user_content: str = "") -> str:
+def blocked_upgrade_reply(user_content: str = "", *, trial_expired: bool = False) -> str:
     preview = user_content.strip()[:120]
     asked = f'\n\n> You asked: "{preview}"' if preview else ""
+    days = trial_days()
+    if trial_expired:
+        return (
+            f"**Your {days}-day trial has ended.**{asked}\n\n"
+            f"Your workspace data is safe. Continue with paid access to keep using "
+            f"Novixa AI and your AI employees:\n\n"
+            f"{upgrade_url()}"
+        )
     return (
         f"**Free plan limit reached.** You've used your free AI requests for this month."
         f"{asked}\n\n"
-        f"Start a **14-day trial** (add a card — we auto-charge when the trial ends):\n"
+        f"Continue with a **{days}-day trial**, then keep going on a paid plan:\n"
         f"{upgrade_url()}"
     )
 
@@ -196,11 +245,12 @@ def record_ai_usage(
     model: str | None = None,
 ) -> None:
     from apps.dashboard.infrastructure.models import AiUsageRecord
+    from infrastructure.ai.client import chat_model_name
 
     AiUsageRecord.objects.create(
         organization_id=organization_id,
         tokens=max(0, int(tokens or 0)),
-        model=model or getattr(settings, "AI_DEFAULT_MODEL", "gpt-4o-mini"),
+        model=model or chat_model_name(),
         feature=feature,
     )
 

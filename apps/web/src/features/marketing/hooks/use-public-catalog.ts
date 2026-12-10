@@ -54,7 +54,7 @@ export type TrialDisplay = {
 
 export function resolveTrial(catalog?: PublicCatalog): TrialDisplay {
   if (!catalog?.trial) {
-    return { days: 14, verified: false, noCard: false };
+    return { days: 30, verified: false, noCard: false };
   }
   return {
     days: catalog.trial.days,

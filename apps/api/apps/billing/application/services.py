@@ -41,8 +41,8 @@ logger = logging.getLogger(__name__)
 
 # Seeding writes to Neon on every catalog/plan read unless it is guarded. The
 # flags below keep reads on the hot path side-effect free on warm instances.
-_PLANS_SEEDED_CACHE_KEY = "billing:plans_seeded:v2"
-_PUBLIC_CATALOG_CACHE_KEY = "billing:public_catalog:v2"
+_PLANS_SEEDED_CACHE_KEY = "billing:plans_seeded:v3"
+_PUBLIC_CATALOG_CACHE_KEY = "billing:public_catalog:v3"
 _PUBLIC_CATALOG_TTL = 300
 
 
@@ -192,7 +192,9 @@ class BillingService:
                 Plan.objects.filter(code__in=expected).values_list("code", "amount_cents")
             )
             legacy_exists = Plan.objects.filter(code="business", amount_cents=29900).exists()
-            if not legacy_exists and all(existing.get(code) == amount for code, amount in expected.items()):
+            if not legacy_exists and all(
+                existing.get(code) == amount for code, amount in expected.items()
+            ):
                 _cache_set(_PLANS_SEEDED_CACHE_KEY, 1, _PUBLIC_CATALOG_TTL)
                 return
 
@@ -211,7 +213,7 @@ class BillingService:
                 legacy_business.is_active = False
                 legacy_business.save(update_fields=["is_active", "updated_at"])
 
-        trial_days = max(int(getattr(settings, "TRIAL_DAYS", 14) or 0), 1)
+        trial_days = max(int(getattr(settings, "TRIAL_DAYS", 30) or 0), 1)
         for item in DEFAULT_PLANS:
             features = dict(item["features"])
             features.setdefault("public", False)
@@ -248,7 +250,7 @@ class BillingService:
             "currency": "usd",
             "plans": public_plans,
             "trial": {
-                "days": int(getattr(settings, "TRIAL_DAYS", 14) or 0),
+                "days": int(getattr(settings, "TRIAL_DAYS", 30) or 0),
                 "requires_card": bool(getattr(settings, "TRIAL_REQUIRES_CARD", True)),
             },
             "payment_methods": {
@@ -307,7 +309,7 @@ class BillingService:
         plan = self.get_public_plan(plan_code)
         if plan is None:
             raise PlanNotFoundError()
-        trial_days = int(getattr(settings, "TRIAL_DAYS", 0) or plan.trial_days or 0)
+        trial_days = int(getattr(settings, "TRIAL_DAYS", 30) or plan.trial_days or 30)
         if trial_days <= 0:
             raise ValidationError("Trials are not available right now.")
 
@@ -333,7 +335,7 @@ class BillingService:
             plan_id=plan.id,
             status=Subscription.Status.TRIALING,
             current_period_start=now,
-            current_period_end=now + timedelta(days=30),
+            current_period_end=now + timedelta(days=trial_days),
             trial_end=now + timedelta(days=trial_days),
             payment_method="none",
             auto_charge=False,
@@ -426,7 +428,7 @@ class BillingService:
             )
             raise PaymentProviderUnavailableError() from exc
         now = timezone.now()
-        trial_days = int(plan.trial_days or getattr(settings, "TRIAL_DAYS", 14) or 14)
+        trial_days = int(plan.trial_days or getattr(settings, "TRIAL_DAYS", 30) or 30)
         # Cancel prior open subscriptions for this org.
         Subscription.objects.filter(organization_id=organization_id).exclude(
             status=Subscription.Status.CANCELLED
@@ -1014,7 +1016,7 @@ class BillingService:
             if plan is None:
                 raise PlanNotFoundError("No plans available to start a trial.")
             now = timezone.now()
-            trial_days = int(plan.trial_days or getattr(settings, "TRIAL_DAYS", 14) or 14)
+            trial_days = int(plan.trial_days or getattr(settings, "TRIAL_DAYS", 30) or 30)
             sub = Subscription.objects.create(
                 organization_id=organization_id,
                 plan=plan,

@@ -54,7 +54,9 @@ def _format_openai_error(exc: BaseException) -> str:
             "OPENAI_BASE_URL=https://openrouter.ai/api/v1 (auto-detected for sk-or-*)."
         )
     if "model_not_found" in text or "does not exist" in text:
-        return f"model error — check AI_DEFAULT_MODEL ({getattr(settings, 'AI_DEFAULT_MODEL', 'gpt-4o-mini')})"
+        from infrastructure.ai.client import chat_model_name
+
+        return f"model error — check the configured chat model ({chat_model_name()})"
     return text[:280]
 
 
@@ -128,13 +130,14 @@ class AssistantService:
             conversation.title = data.content.strip()[:80]
         conversation.save(update_fields=["title", "updated_at"])
 
+        from infrastructure.ai.client import resolve_chat_model
         from infrastructure.ai.quota import record_ai_usage
 
         record_ai_usage(
             conversation.organization_id,
             tokens=tokens,
             feature="assistant",
-            model=getattr(settings, "AI_DEFAULT_MODEL", "gpt-4o-mini"),
+            model=resolve_chat_model(),
         )
 
         return SendMessageResultDTO(
@@ -167,24 +170,26 @@ class AssistantService:
 
         tier = evaluate_free_tier(conversation.organization_id)
         if tier.is_free and not tier.allowed:
-            reply = blocked_upgrade_reply(user_content)
+            reply = blocked_upgrade_reply(user_content, trial_expired=tier.trial_expired)
             return reply, [], max(10, len(reply.split()))
 
-        api_key = getattr(settings, "OPENAI_API_KEY", "") or ""
+        from infrastructure.ai.client import chat_provider_configured
+
+        api_key_configured = chat_provider_configured()
         openai_error: str | None = None
-        if api_key:
+        if api_key_configured:
             try:
                 content, citations, tokens = self._openai_reply(
-                    conversation, user_content, api_key, max_tokens=tier.max_tokens
+                    conversation, user_content, max_tokens=tier.max_tokens
                 )
                 if tier.is_free:
                     content = minimize_free_reply(content, remaining=max(0, tier.remaining - 1))
                 return content, citations, tokens
             except Exception as exc:
-                logger.exception("OpenAI reply failed; falling back to stub.")
+                logger.exception("Chat provider reply failed; falling back to stub.")
                 openai_error = _format_openai_error(exc)
-        elif not api_key:
-            openai_error = "OPENAI_API_KEY is missing."
+        elif not api_key_configured:
+            openai_error = "No AI provider is configured (MUSE_SPARK_API_KEY / OPENAI_API_KEY)."
 
         citations = [
             {
@@ -199,22 +204,16 @@ class AssistantService:
             },
         ]
         if openai_error:
-            base_url = (getattr(settings, "OPENAI_BASE_URL", "") or "").lower()
-            is_openrouter = "openrouter" in openai_error.lower() or "ai_credits" in openai_error
-            is_meta = "meta.ai" in base_url or "billing_not_configured" in openai_error
+            from infrastructure.ai.client import chat_error_hint, resolve_chat_config
+
+            config = resolve_chat_config()
+            is_meta = config.provider.startswith("muse_spark") and "meta.ai" in (
+                config.base_url or ""
+            )
+            billing_hint = chat_error_hint(openai_error)
             if is_meta:
                 billing_hint = (
-                    "Resolve the provider billing issue using the link above, then retry."
-                )
-            elif is_openrouter:
-                billing_hint = (
-                    "Add OpenRouter credits at https://openrouter.ai/settings/credits "
-                    "(or lower `AI_MAX_TOKENS` / use a smaller model)."
-                )
-            else:
-                billing_hint = (
-                    "Fix billing/quota at "
-                    "https://platform.openai.com/settings/organization/billing."
+                    "Resolve the Meta AI provider billing issue using the link above, then retry."
                 )
             reply = (
                 f"**AI is not available right now.**\n\n"
@@ -236,14 +235,13 @@ class AssistantService:
         self,
         conversation: Conversation,
         user_content: str,
-        api_key: str,
         *,
         max_tokens: int,
     ) -> tuple[str, list[dict], int]:
-        from infrastructure.ai.client import get_openai_client, resolve_chat_model
+        from infrastructure.ai.client import get_chat_client, resolve_chat_model
         from infrastructure.ai.organization_context import with_organization_context
 
-        client = get_openai_client(api_key)
+        client = get_chat_client()
         # Free tier: keep history short to stay within the small completion budget.
         history_limit = 6 if max_tokens <= 256 else 20
         history = list(
@@ -263,7 +261,7 @@ class AssistantService:
         messages.append({"role": "user", "content": user_content})
 
         completion = client.chat.completions.create(
-            model=resolve_chat_model(getattr(settings, "AI_DEFAULT_MODEL", "gpt-4o-mini")),
+            model=resolve_chat_model(),
             messages=messages,
             temperature=0.4,
             max_tokens=max_tokens,

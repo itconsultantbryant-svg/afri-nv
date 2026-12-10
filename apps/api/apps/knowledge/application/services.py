@@ -218,7 +218,7 @@ class KnowledgeService:
 
         tier = evaluate_free_tier(conversation.organization_id)
         if tier.is_free and not tier.allowed:
-            answer = blocked_upgrade_reply(data.content)
+            answer = blocked_upgrade_reply(data.content, trial_expired=tier.trial_expired)
         else:
             context = (
                 "\n\n".join(f"[{i + 1}] {c.content}" for i, c in enumerate(chunks))

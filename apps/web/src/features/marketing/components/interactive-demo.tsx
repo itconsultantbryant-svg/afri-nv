@@ -6,15 +6,19 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Bot,
   CalendarClock,
   CheckCircle2,
   LayoutDashboard,
   Lightbulb,
-  PhoneCall,
+  Pause,
+  Play,
   RotateCcw,
-  Sparkles,
+  ShieldCheck,
   Star,
+  Target,
   Users,
+  Wallet,
   Workflow,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -38,190 +42,286 @@ type DemoStep = {
   recommendation?: string;
 };
 
+const AUTOPLAY_MS = 7000;
+
 const WORKSPACE_ITEMS = [
-  { label: "Dashboard", icon: LayoutDashboard },
-  { label: "Assistant", icon: Sparkles },
+  { label: "Command Center", icon: LayoutDashboard },
+  { label: "AI Employees", icon: Bot },
+  { label: "Finance", icon: Wallet },
+  { label: "Approvals", icon: ShieldCheck },
   { label: "CRM clients", icon: Users },
-  { label: "Calls & feedback", icon: PhoneCall },
-  { label: "Recommendations", icon: Lightbulb },
   { label: "Workflows", icon: Workflow },
+  { label: "Goals", icon: Target },
   { label: "Knowledge", icon: BookOpen },
 ] as const;
 
 const STEPS: DemoStep[] = [
   {
-    id: "dashboard",
-    label: "Dashboard",
+    id: "command",
+    label: "Command Center",
     icon: LayoutDashboard,
-    workspace: "Dashboard",
-    title: "Start the day with one clear overview",
+    workspace: "Command Center",
+    title: "Start the day with one clear operating picture",
     prompt: "Good morning. What needs attention today?",
     answer:
-      "You have 4 follow-ups due, 2 proposals waiting for replies, and 1 support message that needs a human. Novixa puts the next action beside every number.",
+      "Three things need you: a $2,400 vendor payment waiting for approval, two overdue client follow-ups, and this month's budget draft from your Finance AI employee. Everything else is already handled and logged.",
     detail:
-      "The dashboard is not just charts: it connects pipeline value, overdue work, calls, feedback, and AI runs into one operating picture.",
+      "The Command Center routes each request to the right AI employee, pulls live records from finance, CRM, and workflows, and shows only the decisions a human should make.",
     metrics: [
-      { label: "Active leads", value: "18", note: "+4 this week" },
-      { label: "Pipeline value", value: "$24,800", note: "6 open deals" },
-      { label: "Calls logged", value: "12", note: "3 need follow-up" },
-      { label: "Client rating", value: "4.8/5", note: "from 26 replies" },
+      { label: "AI employees online", value: "8", note: "across 6 departments" },
+      { label: "Tasks cleared today", value: "14", note: "with evidence attached" },
+      { label: "Waiting on you", value: "3", note: "approvals + follow-ups" },
+      { label: "Cash position", value: "$48,200", note: "updated from ledger" },
     ],
     records: [
-      { title: "BrightSoft Ltd", detail: "Proposal opened twice · no reply for 3 days", status: "Due today" },
-      { title: "Harbor Academy", detail: "Onboarding call completed · send training dates", status: "Next step" },
-      { title: "Maya Johnson", detail: "Asked for a smaller starter package", status: "Needs reply" },
+      {
+        title: "Finance Agent · budget draft",
+        detail: "Prepared October budget from last quarter actuals · 3 overspend flags",
+        status: "Ready",
+      },
+      {
+        title: "Vendor payment · $2,400",
+        detail: "Above the $1,000 auto-approval limit · maker-checker required",
+        status: "Awaiting you",
+      },
+      {
+        title: "BrightSoft follow-up",
+        detail: "Proposal viewed twice · no reply for 3 days · draft ready",
+        status: "Due today",
+      },
     ],
-    recommendation: "Start with BrightSoft: it has the highest value and the clearest buying signal.",
+    recommendation:
+      "Clear the approval queue first. Everything else can run while you review the budget draft.",
   },
   {
-    id: "assistant",
-    label: "Assistant",
-    icon: Sparkles,
-    workspace: "Assistant",
-    title: "Ask for help using your own workspace",
-    prompt: "Who should I contact first, and why?",
+    id: "employees",
+    label: "AI Employees",
+    icon: Bot,
+    workspace: "AI Employees",
+    title: "AI employees that own real work, not just chat",
+    prompt: "Prepare this month's budget and flag any overspending.",
     answer:
-      "Contact Maya at BrightSoft first. She viewed the proposal twice, asked about onboarding yesterday, and has not replied for 3 days. I drafted a polite check-in you can edit before sending.",
+      "Finance Agent drafted the budget from actual income and expenses, flagged software spend at 18% over plan, and sent the draft to Approvals. No numbers were invented — each line links to a posted transaction.",
     detail:
-      "The assistant explains its reasoning from records it can access—recent views, calls, feedback, and deal stage—so you are never asked to trust a black box.",
+      "Each AI employee has a role, a department, a playbook, and scoped tools. They show the records they used, ask when information is missing, and hand sensitive actions to a human.",
     metrics: [
-      { label: "Buying signal", value: "High", note: "2 proposal views" },
-      { label: "Time waiting", value: "3 days", note: "since last reply" },
-      { label: "Deal stage", value: "Proposal", note: "$6,400 opportunity" },
-      { label: "Draft ready", value: "Yes", note: "review before send" },
+      { label: "Employees hired", value: "8", note: "finance, sales, support…" },
+      { label: "Tasks this week", value: "62", note: "48 completed, 14 open" },
+      { label: "Evidence attached", value: "100%", note: "no ungrounded claims" },
+      { label: "Sensitive actions", value: "Routed", note: "to human approval" },
     ],
     records: [
-      { title: "Maya Johnson · BrightSoft", detail: "Operations Manager · viewed proposal twice", status: "Call first" },
-      { title: "Suggested opening", detail: "“I’ll keep this brief—would a 15-minute walkthrough help?”", status: "Draft" },
-      { title: "Source", detail: "CRM activity + proposal view + latest call note", status: "Grounded" },
+      {
+        title: "Finance Agent",
+        detail: "Budget draft · 3 overspend flags · source: chart of accounts + ledger",
+        status: "Working",
+      },
+      {
+        title: "Sales Agent",
+        detail: "Ranked 6 warm deals by buying signal and drafted next steps",
+        status: "Complete",
+      },
+      {
+        title: "Support Agent",
+        detail: "Triaged 9 conversations · escalated 1 refund request to you",
+        status: "Escalated",
+      },
     ],
-    recommendation: "Call before sending another email; Maya responded well to calls last time.",
+    recommendation:
+      "Give each employee one measurable goal. Novixa tracks progress and escalates when a target is at risk.",
+  },
+  {
+    id: "finance",
+    label: "Finance",
+    icon: Wallet,
+    workspace: "Finance",
+    title: "Run the money with real records and double-entry books",
+    prompt: "How is cash flow this month, and where are we overspending?",
+    answer:
+      "Cash in is $61,400 and cash out is $43,900, leaving $17,500 net. Software is $1,850 over budget and travel is $600 over. Two invoices worth $5,200 are overdue; I prepared reminders for approval.",
+    detail:
+      "Income, expenses, budgets, bills, invoices, petty cash, reconciliation, and statements share one double-entry ledger. Posted transactions are immutable and every change is audited.",
+    metrics: [
+      { label: "Cash in", value: "$61,400", note: "this month" },
+      { label: "Cash out", value: "$43,900", note: "this month" },
+      { label: "Net cash flow", value: "+$17,500", note: "vs. $12,100 last month" },
+      { label: "Overdue AR", value: "$5,200", note: "2 invoices" },
+    ],
+    records: [
+      {
+        title: "Software · $1,850 over",
+        detail: "Subscriptions renewed early · move to next month or trim seats",
+        status: "Over budget",
+      },
+      {
+        title: "Invoice #1042 · $3,200",
+        detail: "18 days overdue · reminder drafted for your approval",
+        status: "Collect",
+      },
+      {
+        title: "Bank reconciliation",
+        detail: "42 of 44 lines matched automatically · 2 need a receipt",
+        status: "96% matched",
+      },
+    ],
+    recommendation:
+      "Approve the two payment reminders today; they cover 30% of this month's remaining receivables.",
+  },
+  {
+    id: "approvals",
+    label: "Approvals",
+    icon: ShieldCheck,
+    workspace: "Approvals",
+    title: "Humans stay in control of sensitive actions",
+    prompt: "Pay the $2,400 vendor bill from petty cash.",
+    answer:
+      "I can prepare the payment, but I cannot release it. This bill is above the $1,000 limit, so it needs a second approver. I created the request with the bill, ledger entry, and budget check attached.",
+    detail:
+      "Approval limits, maker-checker rules, and role permissions are enforced in the API — not just hidden in the UI. Payments are never simulated, and the audit log records who approved what and when.",
+    metrics: [
+      { label: "Pending approvals", value: "2", note: "payment + budget" },
+      { label: "Approved this week", value: "11", note: "avg. 4h to clear" },
+      { label: "Auto-approve limit", value: "$1,000", note: "per transaction" },
+      { label: "Audit coverage", value: "100%", note: "immutable log" },
+    ],
+    records: [
+      {
+        title: "Vendor bill · $2,400",
+        detail: "Requires a second approver · budget and ledger attached",
+        status: "Pending",
+      },
+      {
+        title: "October budget",
+        detail: "Prepared by Finance Agent · awaiting owner sign-off",
+        status: "Pending",
+      },
+      {
+        title: "Petty cash top-up · $300",
+        detail: "Within limit · approved by John · logged at 09:42 UTC",
+        status: "Approved",
+      },
+    ],
+    recommendation:
+      "Keep the $1,000 limit. It clears routine spend fast while protecting larger payments.",
   },
   {
     id: "crm",
     label: "CRM clients",
     icon: Users,
     workspace: "CRM clients",
-    title: "Track every client, company, and next action",
-    prompt: "Show me BrightSoft’s client details.",
+    title: "Every client, deal, and next action in one place",
+    prompt: "Who should I contact first, and why?",
     answer:
-      "BrightSoft is a 14-person logistics company. Maya is the decision-maker, Daniel handles operations, and the $6,400 proposal is waiting on confirmation of the start date.",
+      "Contact Maya at BrightSoft first. She viewed the proposal twice, asked about onboarding yesterday, and has not replied for 3 days. I drafted a short check-in you can edit before sending.",
     detail:
-      "Companies, contacts, deals, notes, calls, and tasks stay connected. When someone changes, the whole client history is still one click away.",
+      "Companies, contacts, deals, calls, feedback, and tasks stay connected. The assistant explains the records behind each recommendation instead of asking you to trust a black box.",
     metrics: [
-      { label: "Company", value: "BrightSoft", note: "Logistics · 14 staff" },
-      { label: "Contacts", value: "2", note: "decision-maker + ops" },
-      { label: "Open deal", value: "$6,400", note: "Proposal sent" },
-      { label: "Last contact", value: "Yesterday", note: "discovery call" },
+      { label: "Active leads", value: "18", note: "+4 this week" },
+      { label: "Pipeline value", value: "$24,800", note: "6 open deals" },
+      { label: "Buying signal", value: "High", note: "2 proposal views" },
+      { label: "Draft ready", value: "Yes", note: "review before send" },
     ],
     records: [
-      { title: "Maya Johnson", detail: "Founder / Operations Manager · budget holder", status: "Key contact" },
-      { title: "Danielraid Mensah", detail: "Operations Lead · asked for training plan", status: "Champion" },
-      { title: "Next action", detail: "Confirm start date and send revised proposal", status: "Due tomorrow" },
+      {
+        title: "Maya Johnson · BrightSoft",
+        detail: "Operations Manager · viewed proposal twice · budget holder",
+        status: "Call first",
+      },
+      {
+        title: "Suggested opening",
+        detail: "“I'll keep this brief — would a 15-minute walkthrough help?”",
+        status: "Draft",
+      },
+      {
+        title: "Source",
+        detail: "CRM activity + proposal view + latest call note",
+        status: "Grounded",
+      },
     ],
-    recommendation: "Add Daniel to the next call—he asked three operational questions on the last call.",
+    recommendation: "Call before sending another email; Maya responded well to calls last time.",
   },
   {
-    id: "feedback",
-    label: "Calls & feedback",
-    icon: PhoneCall,
-    workspace: "Calls & feedback",
-    title: "Log calls and learn from every reply",
-    prompt: "What did clients say after their calls?",
-    answer:
-      "BrightSoft rated the last call 5/5 for clarity. Harbor Academy gave onboarding 3/5 because the training invitation arrived late. Novixa has created a support task for that complaint.",
-    detail:
-      "Call outcomes, notes, ratings, and comments become searchable client history instead of disappearing into notebooks or chat threads.",
-    metrics: [
-      { label: "Calls this week", value: "12", note: "9 positive outcomes" },
-      { label: "Avg. rating", value: "4.8/5", note: "26 client replies" },
-      { label: "Needs attention", value: "1", note: "slow onboarding invite" },
-      { label: "Follow-ups set", value: "7", note: "with owners + dates" },
-    ],
-    records: [
-      { title: "BrightSoft discovery call", detail: "“Clear pricing and a simple start”—Interested", status: "5/5" },
-      { title: "Harbor Academy check-in", detail: "“Training invite arrived late”—route to support", status: "3/5" },
-      { title: "Maya follow-up", detail: "Call outcome logged · reminder set for tomorrow", status: "Scheduled" },
-    ],
-    recommendation: "Apologize to Harbor Academy and send the training dates today; resolve this before asking for a testimonial.",
-  },
-  {
-    id: "recommendations",
-    label: "Recommendations",
-    icon: Lightbulb,
-    workspace: "Recommendations",
-    title: "Get a sensible next best action, not just data",
-    prompt: "What should I do next to grow this account?",
-    answer:
-      "Send Maya the revised proposal, include Daniel’s training plan, and offer the onboarding add-on. BrightSoft mentioned team training twice, which makes it a relevant—not random—upsell.",
-    detail:
-      "Novixa combines deal stage, call outcomes, feedback, and usage signals to explain why each recommendation is being made. You approve every message and price.",
-    metrics: [
-      { label: "Priority", value: "High", note: "value + engagement" },
-      { label: "Best channel", value: "Call", note: "last call went well" },
-      { label: "Add-on fit", value: "Strong", note: "training mentioned 2×" },
-      { label: "Risk if ignored", value: "Medium", note: "silent for 3 days" },
-    ],
-    records: [
-      { title: "Send revised proposal", detail: "Include start date and training sessions for Daniel’s team", status: "Do today" },
-      { title: "Book kickoff options", detail: "Offer two dates inside the confirmation message", status: "Draft" },
-      { title: "Protect the deal", detail: "Set a reminder before the proposal expires Friday", status: "Reminder" },
-    ],
-    recommendation: "Keep the recommendation human: one clear call, one revised proposal, no pressure sequence.",
-  },
-  {
-    id: "automate",
-    label: "Automate",
+    id: "workflows",
+    label: "Workflows",
     icon: Workflow,
     workspace: "Workflows",
-    title: "Turn good habits into repeatable workflows",
-    prompt: "When a proposal is opened twice, remind me to call.",
+    title: "Turn good habits into repeatable, auditable workflows",
+    prompt: "When an invoice is 7 days overdue, remind the client and tell me.",
     answer:
-      "Workflow ready: proposal opened twice → create a call task → draft a personal check-in → assign the owner → notify your team. It stays paused until you publish it.",
+      "Workflow ready: invoice 7 days overdue → draft a polite reminder → attach the invoice and ledger reference → request your approval → notify the account owner. It stays paused until you publish it.",
     detail:
-      "Use workflows for lead follow-up, overdue tasks, feedback recovery, and team notifications. Review the draft, then decide exactly when it runs.",
+      "Use workflows for lead follow-up, collections, budget checks, and team notifications. Every run is logged so you can see what happened, what it cost, and who approved it.",
     metrics: [
-      { label: "Trigger", value: "2 views", note: "proposal activity" },
-      { label: "Action", value: "Call task", note: "owner assigned" },
-      { label: "Draft", value: "Ready", note: "human approved" },
+      { label: "Trigger", value: "7 days overdue", note: "any open invoice" },
+      { label: "Action", value: "Draft + remind", note: "approval required" },
+      { label: "Time saved", value: "~6 h/mo", note: "on collections alone" },
       { label: "Status", value: "Paused", note: "you publish it" },
     ],
     records: [
-      { title: "Trigger", detail: "Client opens a proposal for the second time", status: "Start" },
-      { title: "Prepare", detail: "Summarise client history and draft the check-in", status: "Assistant" },
-      { title: "Notify", detail: "Assign the account owner and set a due time", status: "Team" },
+      {
+        title: "Trigger",
+        detail: "Invoice remains unpaid 7 days after its due date",
+        status: "Start",
+      },
+      {
+        title: "Prepare",
+        detail: "Attach invoice, ledger entry, and prior reminder history",
+        status: "Assistant",
+      },
+      {
+        title: "Notify",
+        detail: "Request approval, then inform the account owner",
+        status: "Team",
+      },
     ],
-    recommendation: "Start with this one workflow. It catches warm deals before they go cold.",
+    recommendation:
+      "Start with one collections workflow. It recovers cash without adding pressure on your team.",
   },
   {
-    id: "knowledge",
-    label: "Knowledge",
-    icon: BookOpen,
-    workspace: "Knowledge",
-    title: "Keep everyone aligned with the same answers",
-    prompt: "Summarise our onboarding policy for a new client.",
+    id: "goals",
+    label: "Goals",
+    icon: Target,
+    workspace: "Goals",
+    title: "Measure outcomes, not just activity",
+    prompt: "Where are we against our quarterly goals?",
     answer:
-      "Onboarding takes five working days: kickoff call, workspace setup, data import, team training, and a 30-day check-in. Novixa cites the policy document it used.",
+      "Revenue is at 72% of the Q4 target with 6 weeks left. Collections improved 18% since reminders went live, and admin time is down about 9 hours per week. One goal — new client onboarding under 5 days — is at risk.",
     detail:
-      "Upload policies, SOPs, and service docs once. The team and assistant use the same source, and every answer can be traced back to the document.",
+      "Goals connect to the records that move them: invoices, deals, tasks, and workflows. Novixa shows the gap and the next action instead of a static progress bar.",
     metrics: [
-      { label: "Source", value: "Policy v3", note: "updated this month" },
-      { label: "Onboarding", value: "5 days", note: "kickoff to training" },
-      { label: "Check-in", value: "Day 30", note: "automatic reminder" },
-      { label: "Team access", value: "Shared", note: "role-based" },
+      { label: "Revenue goal", value: "72%", note: "$36k of $50k" },
+      { label: "Admin time saved", value: "~9 h/wk", note: "across the team" },
+      { label: "Collections", value: "+18%", note: "since automation" },
+      { label: "At-risk goals", value: "1", note: "onboarding speed" },
     ],
     records: [
-      { title: "Onboarding policy", detail: "Kickoff, setup, import, training, 30-day check-in", status: "Source" },
-      { title: "Team summary", detail: "6 active leads · 2 proposals · 1 payment confirmation pending", status: "Synced" },
-      { title: "Next handoff", detail: "Owner and due date attached to every open record", status: "Clear" },
+      {
+        title: "Grow revenue to $50k",
+        detail: "On track · 6 open deals · next action: 2 proposals to send",
+        status: "72%",
+      },
+      {
+        title: "Cut admin time by 10 hours",
+        detail: "On track · workflows saved ~9 hours this week",
+        status: "90%",
+      },
+      {
+        title: "Onboard clients in under 5 days",
+        detail: "At risk · two kickoffs slipped · assign an owner",
+        status: "At risk",
+      },
     ],
-    recommendation: "Invite your team after the trial starts so everyone sees the same client history from day one.",
+    recommendation: "Ask the Operations AI employee to own onboarding speed and report weekly.",
   },
 ];
 
 export function InteractiveDemo() {
   const [index, setIndex] = useState(0);
   const [completed, setCompleted] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [pausedByUser, setPausedByUser] = useState(false);
+  const [interacting, setInteracting] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
   const started = useRef(false);
   const step = STEPS[index];
   const Icon = step.icon;
@@ -233,7 +333,54 @@ export function InteractiveDemo() {
     trackPublicEvent("demo_started", { source: "homepage" });
   }, []);
 
+  // Respect reduced-motion preferences: never autoplay for those users.
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => {
+      setReducedMotion(query.matches);
+      if (query.matches) setPlaying(false);
+    };
+    sync();
+    query.addEventListener?.("change", sync);
+    return () => query.removeEventListener?.("change", sync);
+  }, []);
+
+  // Start autoplay once on mount when motion is allowed.
+  useEffect(() => {
+    if (reducedMotion || pausedByUser || completed) return;
+    setPlaying(true);
+  }, [reducedMotion, pausedByUser, completed]);
+
+  // Advance the story automatically while playing and not being interacted with.
+  useEffect(() => {
+    if (!playing || interacting || completed) return;
+    const timer = window.setTimeout(() => {
+      trackPublicEvent("demo_step_completed", { step: index + 1, source: "homepage" });
+      if (index >= STEPS.length - 1) {
+        setCompleted(true);
+        setPlaying(false);
+        trackPublicEvent("demo_completed", { source: "homepage" });
+        return;
+      }
+      setIndex((value) => value + 1);
+    }, AUTOPLAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [playing, interacting, completed, index]);
+
+  function pauseByUser() {
+    setPlaying(false);
+    setPausedByUser(true);
+  }
+
+  function goToStep(stepIndex: number) {
+    pauseByUser();
+    setCompleted(false);
+    setIndex(stepIndex);
+  }
+
   function next() {
+    pauseByUser();
     trackPublicEvent("demo_step_completed", { step: index + 1, source: "homepage" });
     if (index === STEPS.length - 1) {
       setCompleted(true);
@@ -243,14 +390,37 @@ export function InteractiveDemo() {
     setIndex((value) => value + 1);
   }
 
+  function back() {
+    pauseByUser();
+    setCompleted(false);
+    setIndex((value) => Math.max(0, value - 1));
+  }
+
   function reset() {
     setIndex(0);
     setCompleted(false);
+    setPausedByUser(false);
+    if (!reducedMotion) setPlaying(true);
+  }
+
+  function toggleAutoplay() {
+    if (completed) {
+      reset();
+      return;
+    }
+    setPlaying((value) => !value);
+    setPausedByUser(false);
   }
 
   return (
-    <div className="overflow-hidden rounded-[2rem] border border-border/80 bg-card shadow-[0_24px_80px_-40px_rgba(30,41,59,0.4)]">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/80 px-4 py-3 sm:px-6">
+    <div
+      className="border-border/80 bg-card overflow-hidden rounded-[2rem] border shadow-[0_24px_80px_-40px_rgba(30,41,59,0.4)]"
+      onMouseEnter={() => setInteracting(true)}
+      onMouseLeave={() => setInteracting(false)}
+      onFocusCapture={() => setInteracting(true)}
+      onBlurCapture={() => setInteracting(false)}
+    >
+      <div className="border-border bg-muted/80 flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-6">
         {STEPS.map((item, stepIndex) => {
           const StepIcon = item.icon;
           const active = stepIndex === index;
@@ -259,12 +429,9 @@ export function InteractiveDemo() {
             <button
               key={item.id}
               type="button"
-              onClick={() => {
-                setCompleted(false);
-                setIndex(stepIndex);
-              }}
+              onClick={() => goToStep(stepIndex)}
               className={cn(
-                "focus-visible:ring-offset-background inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+                "focus-visible:ring-offset-background focus-visible:ring-primary inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
                 active
                   ? "bg-primary text-primary-foreground"
                   : done
@@ -274,26 +441,55 @@ export function InteractiveDemo() {
               aria-current={active ? "step" : undefined}
             >
               <StepIcon className="h-3.5 w-3.5" aria-hidden />
-              {item.label}
+              <span className="hidden sm:inline">{item.label}</span>
             </button>
           );
         })}
-        <span className="ml-auto text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Interactive demo · sample data
-        </span>
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleAutoplay}
+            className="border-border bg-card text-foreground hover:bg-muted focus-visible:ring-primary inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2"
+            aria-pressed={playing && !completed}
+            aria-label={playing ? "Pause demo autoplay" : "Play demo autoplay"}
+          >
+            {playing && !completed ? (
+              <Pause className="h-3 w-3" aria-hidden />
+            ) : (
+              <Play className="h-3 w-3" aria-hidden />
+            )}
+            {playing && !completed ? "Autoplay on" : "Autoplay off"}
+          </button>
+          <span className="text-muted-foreground hidden text-[11px] font-medium uppercase tracking-wide sm:inline">
+            Sample data
+          </span>
+        </div>
+      </div>
+
+      <div className="bg-muted h-0.5 w-full" aria-hidden>
+        {playing && !completed ? (
+          <div
+            key={index}
+            className="animate-demo-progress bg-primary h-full motion-reduce:hidden"
+            style={{
+              animationDuration: `${AUTOPLAY_MS}ms`,
+              animationPlayState: interacting ? "paused" : "running",
+            }}
+          />
+        ) : null}
       </div>
 
       <div className="grid gap-0 lg:grid-cols-[1.15fr_0.85fr]">
-        <div className="border-b border-border p-5 sm:p-7 lg:border-b-0 lg:border-r">
+        <div className="border-border border-b p-5 sm:p-7 lg:border-b-0 lg:border-r">
           <div className="flex items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-accent text-primary">
+            <span className="bg-accent text-primary flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl">
               <Icon className="h-5 w-5" aria-hidden />
             </span>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+              <p className="text-primary text-xs font-semibold uppercase tracking-[0.16em]">
                 Step {index + 1} of {STEPS.length} · {step.workspace}
               </p>
-              <h3 className="mt-1 text-lg font-semibold tracking-tight text-foreground">
+              <h3 className="text-foreground mt-1 text-lg font-semibold tracking-tight">
                 {step.title}
               </h3>
               <p className="sr-only" aria-live="polite">
@@ -303,15 +499,15 @@ export function InteractiveDemo() {
           </div>
 
           <div className="mt-5 space-y-3">
-            <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-slate-900 px-4 py-3 text-sm text-white dark:bg-primary dark:text-primary-foreground">
+            <div className="dark:bg-primary dark:text-primary-foreground ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-slate-900 px-4 py-3 text-sm text-white">
               {step.prompt}
             </div>
-            <div className="max-w-[92%] rounded-2xl rounded-bl-md border border-border bg-accent px-4 py-3 text-sm leading-relaxed text-foreground">
+            <div className="border-border bg-accent text-foreground max-w-[92%] rounded-2xl rounded-bl-md border px-4 py-3 text-sm leading-relaxed">
               {completed && index === STEPS.length - 1 ? (
                 <span className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
-                  Demo complete. Create a workspace to try this with your own clients, calls, and
-                  feedback.
+                  <CheckCircle2 className="text-primary mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                  Demo complete. Create a workspace to run this with your own finance, clients, and
+                  AI employees — free for 30 days.
                 </span>
               ) : (
                 step.answer
@@ -319,14 +515,17 @@ export function InteractiveDemo() {
             </div>
           </div>
 
-          <div className="mt-6 grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label={`${step.workspace} sample metrics`}>
+          <div
+            className="mt-6 grid grid-cols-2 gap-3 xl:grid-cols-4"
+            aria-label={`${step.workspace} sample metrics`}
+          >
             {step.metrics.map((metric) => (
-              <div key={metric.label} className="rounded-2xl border border-border bg-card p-3.5">
-                <p className="text-[11px] font-medium text-muted-foreground">{metric.label}</p>
-                <p className="mt-1 text-xl font-semibold tracking-tight text-foreground">
+              <div key={metric.label} className="border-border bg-card rounded-2xl border p-3.5">
+                <p className="text-muted-foreground text-[11px] font-medium">{metric.label}</p>
+                <p className="text-foreground mt-1 text-xl font-semibold tracking-tight">
                   {metric.value}
                 </p>
-                <p className="mt-1 text-[11px] text-muted-foreground">{metric.note}</p>
+                <p className="text-muted-foreground mt-1 text-[11px]">{metric.note}</p>
               </div>
             ))}
           </div>
@@ -335,15 +534,15 @@ export function InteractiveDemo() {
             {step.records.map((record) => (
               <div
                 key={record.title}
-                className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3"
+                className="border-border bg-card flex items-start justify-between gap-3 rounded-2xl border px-4 py-3"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-foreground">{record.title}</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                  <p className="text-foreground truncate text-sm font-semibold">{record.title}</p>
+                  <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
                     {record.detail}
                   </p>
                 </div>
-                <span className="shrink-0 rounded-full bg-accent px-2 py-1 text-[10px] font-semibold text-primary">
+                <span className="bg-accent text-primary shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold">
                   {record.status}
                 </span>
               </div>
@@ -351,9 +550,9 @@ export function InteractiveDemo() {
           </div>
 
           {step.recommendation ? (
-            <div className="mt-4 flex items-start gap-3 rounded-2xl border border-border bg-accent p-4">
-              <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
-              <p className="text-xs leading-relaxed text-foreground">
+            <div className="border-border bg-accent mt-4 flex items-start gap-3 rounded-2xl border p-4">
+              <Lightbulb className="text-primary mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <p className="text-foreground text-xs leading-relaxed">
                 <span className="font-semibold">Recommended next step:</span> {step.recommendation}
               </p>
             </div>
@@ -362,12 +561,9 @@ export function InteractiveDemo() {
           <div className="mt-6 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                setCompleted(false);
-                setIndex((value) => Math.max(0, value - 1));
-              }}
+              onClick={back}
               disabled={index === 0}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
+              className="border-border bg-card text-foreground hover:bg-muted focus-visible:ring-primary inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden />
               Back
@@ -375,12 +571,12 @@ export function InteractiveDemo() {
             <button
               type="button"
               onClick={completed ? reset : next}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-primary inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
             >
               {completed ? (
                 <>
                   <RotateCcw className="h-4 w-4" aria-hidden />
-                  Restart demo
+                  Replay demo
                 </>
               ) : index === STEPS.length - 1 ? (
                 <>Finish demo</>
@@ -395,25 +591,25 @@ export function InteractiveDemo() {
               <>
                 <Link
                   href={ROUTES.register}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-800 dark:bg-card dark:text-foreground dark:hover:bg-muted"
+                  className="dark:bg-card dark:text-foreground dark:hover:bg-muted inline-flex h-10 items-center gap-1.5 rounded-full bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-800"
                 >
-                  Start free trial
+                  Start 30-day trial
                   <ArrowRight className="h-4 w-4" aria-hidden />
                 </Link>
                 <Link
                   href="/#setup"
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-semibold text-foreground transition hover:bg-muted"
+                  className="border-border bg-card text-foreground hover:bg-muted inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-sm font-semibold transition"
                 >
                   Request setup
                 </Link>
               </>
             ) : null}
-            <span className="ml-auto text-xs text-muted-foreground" aria-live="polite">
+            <span className="text-muted-foreground ml-auto text-xs" aria-live="polite">
               {Math.round(progress)}% through
             </span>
           </div>
           <div
-            className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted"
+            className="bg-muted mt-3 h-1.5 overflow-hidden rounded-full"
             role="progressbar"
             aria-label="Demo progress"
             aria-valuemin={0}
@@ -421,14 +617,14 @@ export function InteractiveDemo() {
             aria-valuenow={completed ? 100 : Math.round(progress)}
           >
             <div
-              className="h-full rounded-full bg-primary transition-all duration-300 motion-reduce:transition-none"
+              className="bg-primary h-full rounded-full transition-all duration-300 motion-reduce:transition-none"
               style={{ width: `${completed ? 100 : progress}%` }}
             />
           </div>
         </div>
 
         <aside className="bg-muted/60 p-5 sm:p-7">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <p className="text-muted-foreground text-xs font-semibold uppercase tracking-[0.16em]">
             Inside your workspace
           </p>
           <nav className="mt-3 space-y-1" aria-label="Demo workspace preview">
@@ -441,7 +637,7 @@ export function InteractiveDemo() {
                   className={cn(
                     "flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm",
                     active
-                      ? "bg-card font-semibold text-foreground shadow-sm"
+                      ? "bg-card text-foreground font-semibold shadow-sm"
                       : "text-muted-foreground",
                   )}
                   aria-current={active ? "step" : undefined}
@@ -449,7 +645,7 @@ export function InteractiveDemo() {
                   <ItemIcon className={cn("h-4 w-4", active && "text-primary")} aria-hidden />
                   {item.label}
                   {active ? (
-                    <span className="ml-auto rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-primary">
+                    <span className="bg-accent text-primary ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold">
                       Viewing
                     </span>
                   ) : null}
@@ -458,35 +654,35 @@ export function InteractiveDemo() {
             })}
           </nav>
 
-          <p className="mt-6 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <p className="text-muted-foreground mt-6 text-xs font-semibold uppercase tracking-[0.16em]">
             What is happening
           </p>
-          <p className="mt-3 text-sm leading-relaxed text-foreground">{step.detail}</p>
+          <p className="text-foreground mt-3 text-sm leading-relaxed">{step.detail}</p>
 
-          <div className="mt-6 rounded-2xl border border-border bg-card p-4">
-            <p className="flex items-center gap-2 text-xs font-semibold text-foreground">
-              <CalendarClock className="h-4 w-4 text-primary" aria-hidden />
+          <div className="border-border bg-card mt-6 rounded-2xl border p-4">
+            <p className="text-foreground flex items-center gap-2 text-xs font-semibold">
+              <CalendarClock className="text-primary h-4 w-4" aria-hidden />
               Built for careful teams
             </p>
-            <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-muted-foreground">
-              <li>· Nothing is sent without your review.</li>
-              <li>· Calls and feedback stay attached to the client.</li>
-              <li>· Recommendations explain their source.</li>
+            <ul className="text-muted-foreground mt-2 space-y-1.5 text-xs leading-relaxed">
+              <li>· Nothing is sent or paid without your review.</li>
+              <li>· AI employees cite the records they used.</li>
+              <li>· Sensitive actions need a second approver.</li>
               <li>· You can pause any workflow instantly.</li>
             </ul>
           </div>
 
-          <div className="mt-4 flex items-center gap-2 rounded-2xl border border-border bg-card p-4 text-xs leading-relaxed text-muted-foreground">
-            <Star className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+          <div className="border-border bg-card text-muted-foreground mt-4 flex items-center gap-2 rounded-2xl border p-4 text-xs leading-relaxed">
+            <Star className="text-primary h-4 w-4 shrink-0" aria-hidden />
             <span>
-              Sample story: BrightSoft’s proposal, call outcome, and 5/5 feedback drive one clear
-              recommendation.
+              Sample story: one vendor bill, a budget draft, and two overdue invoices show how
+              Novixa clears admin work while keeping a human in control.
             </span>
           </div>
 
-          <p className="mt-5 text-[11px] leading-relaxed text-muted-foreground">
+          <p className="text-muted-foreground mt-5 text-[11px] leading-relaxed">
             This demo is simulated in your browser. It does not create records, send messages, or
-            charge anyone. Sign in or request assisted setup to use your own data.
+            move money. Sign in or request assisted setup to use your own data.
           </p>
         </aside>
       </div>

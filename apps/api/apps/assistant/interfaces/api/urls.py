@@ -9,12 +9,14 @@ from apps.assistant.interfaces.api.views import (
     ConversationListCreateView,
     MessageListCreateView,
     MessageStreamView,
+    ModelInfoView,
     UploadView,
 )
 
 app_name = "assistant"
 
 urlpatterns = [
+    path("model/", ModelInfoView.as_view(), name="model"),
     path("conversations/", ConversationListCreateView.as_view(), name="conversations"),
     path(
         "conversations/<uuid:conversation_id>/",

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   createConversation,
   deleteConversation,
+  fetchAssistantModel,
   fetchConversations,
   fetchMessages,
   sendMessage,
@@ -18,10 +19,20 @@ import { getErrorMessage } from "@/lib/api/errors";
 
 export const assistantKeys = {
   all: ["assistant"] as const,
+  model: () => [...assistantKeys.all, "model"] as const,
   conversations: (orgId: string | null) => [...assistantKeys.all, "conversations", orgId] as const,
   messages: (id: string | null, orgId: string | null) =>
     [...assistantKeys.all, "messages", id, orgId] as const,
 };
+
+export function useAssistantModel() {
+  return useQuery({
+    queryKey: assistantKeys.model(),
+    queryFn: fetchAssistantModel,
+    staleTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+}
 
 export function useConversations() {
   const orgId = useActiveOrganizationId();

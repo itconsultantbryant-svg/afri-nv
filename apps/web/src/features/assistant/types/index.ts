@@ -33,6 +33,21 @@ export type AssistantConversation = {
   preview?: string;
 };
 
+export type AssistantModelInfo = {
+  name: string;
+  model: string;
+  provider: string;
+  configured: boolean;
+  servingMode: string;
+  contextWindow: number;
+  parameters: { total: string; active: string };
+  inputModalities: string[];
+  outputModalities: string[];
+  languages: number;
+  license: string;
+  summary: string;
+};
+
 export type SendMessageAttachment = {
   url: string;
   name: string;
