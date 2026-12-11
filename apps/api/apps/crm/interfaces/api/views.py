@@ -429,9 +429,7 @@ class ClientInsightsView(APIView):
                 "recent_activities": ActivitySerializer(
                     insights["recent_activities"], many=True
                 ).data,
-                "recent_feedback": FeedbackSerializer(
-                    insights["recent_feedback"], many=True
-                ).data,
+                "recent_feedback": FeedbackSerializer(insights["recent_feedback"], many=True).data,
                 "open_opportunities": OpportunitySerializer(
                     insights["open_opportunities"], many=True
                 ).data,
@@ -444,6 +442,4 @@ class RecommendationsView(APIView):
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request) -> Response:
-        return Response(
-            get_crm_service().recommendations(request.user.id, _require_org(request))
-        )
+        return Response(get_crm_service().recommendations(request.user.id, _require_org(request)))

@@ -31,7 +31,7 @@ from apps.core.domain.exceptions import ValidationError
 
 
 class ModelInfoView(APIView):
-    """Expose the active chat model and the Muse Spark catalog.
+    """Expose the active chat model and the OpenRouter catalog.
 
     Public and read-only: it never returns API keys, only whether a provider is
     configured and which model Novixa will run.

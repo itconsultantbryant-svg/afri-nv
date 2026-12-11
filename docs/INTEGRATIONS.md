@@ -93,8 +93,10 @@ Powers: Assistant, Agents, Knowledge chat/RAG, Marketing copy, Documents Ask AI,
 | `OPENAI_API_KEY`        | Yes for live AI | OpenAI `sk-...` or OpenRouter `sk-or-...`   |
 | `OPENAI_BASE_URL`       | For OpenRouter  | `https://openrouter.ai/api/v1`              |
 | `AI_DEFAULT_PROVIDER`   | No              | `openai`                                    |
-| `AI_DEFAULT_MODEL`      | No              | Prefer `gpt-4o-mini` / `openai/gpt-4o-mini` |
-| `AI_MAX_TOKENS`         | No              | Default `1024`; lower if credits are tight  |
+| `AI_DEFAULT_MODEL`      | No              | `meta/muse-ember-1.1:free`                   |
+| `AI_FALLBACK_MODELS`    | No              | `scaledown/toolcall:free` (rotates in)       |
+| `AI_MAX_TOKENS`         | No              | Default `3000`; reasoning shares this budget |
+| `AI_REASONING_EFFORT`   | No              | `low` (reasoning models)                    |
 | `FREE_AI_REQUEST_LIMIT` | No              | Free-plan monthly chat cap (default `5`)    |
 | `FREE_AI_MAX_TOKENS`    | No              | Free-plan completion cap                    |
 | `EMBEDDING_MODEL`       | No              | `text-embedding-3-small`                    |
@@ -110,9 +112,16 @@ Powers: Assistant, Agents, Knowledge chat/RAG, Marketing copy, Documents Ask AI,
 ```
 OPENAI_API_KEY=sk-or-...
 OPENAI_BASE_URL=https://openrouter.ai/api/v1
-AI_DEFAULT_MODEL=gpt-4o-mini
-AI_MAX_TOKENS=1024
+AI_DEFAULT_MODEL=meta/muse-ember-1.1:free
+AI_FALLBACK_MODELS=scaledown/toolcall:free
+AI_MAX_TOKENS=3000
+AI_REASONING_EFFORT=low
 ```
+
+The two models rotate: each request starts with the next model in the list and
+fails over to the other. Tool-only models (e.g. `scaledown/toolcall:free`) are
+skipped when the request has no tools, and a reply with no visible text falls
+through to the next model.
 
 ### OpenAI platform
 
@@ -396,7 +405,8 @@ CORS_ALLOWED_ORIGINS=https://novixa-omega.vercel.app
 CSRF_TRUSTED_ORIGINS=https://novixa-omega.vercel.app
 OPENAI_API_KEY=...
 OPENAI_BASE_URL=https://openrouter.ai/api/v1
-AI_DEFAULT_MODEL=gpt-4o-mini
+AI_DEFAULT_MODEL=meta/muse-ember-1.1:free
+AI_FALLBACK_MODELS=scaledown/toolcall:free
 GOOGLE_OAUTH_CLIENT_ID=...
 GOOGLE_OAUTH_CLIENT_SECRET=...
 GITHUB_OAUTH_CLIENT_ID=...

@@ -20,9 +20,7 @@ from apps.organizations.infrastructure.dependencies import get_organization_serv
 @pytest.mark.unit
 def test_crm_lead_convert_and_pipeline() -> None:
     auth = get_auth_service()
-    user, _tokens = auth.register(
-        RegisterUserDTO(email="crm@novixa.ai", password="securepass123")
-    )
+    user, _tokens = auth.register(RegisterUserDTO(email="crm@novixa.ai", password="securepass123"))
     org = get_organization_service().create(
         user.id, CreateOrganizationDTO(name="CRM Org", slug="crm-org")
     )
@@ -129,9 +127,7 @@ def test_crm_call_feedback_insights_and_recommendations() -> None:
     # Product APIs are gated by subscription/onboarding auth; other API tests
     # in this repo use force_authenticate to exercise views directly.
     client.force_authenticate(user=User.objects.get(pk=user.id))
-    insights_resp = client.get(
-        reverse("crm:client-insights", kwargs={"contact_id": contact.id})
-    )
+    insights_resp = client.get(reverse("crm:client-insights", kwargs={"contact_id": contact.id}))
     assert insights_resp.status_code == status.HTTP_200_OK
     assert insights_resp.data["contact"]["id"] == str(contact.id)
     assert insights_resp.data["average_rating"] == 2.0

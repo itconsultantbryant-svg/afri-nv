@@ -332,9 +332,7 @@ class CrmService:
             queryset = queryset.filter(company_id=company_id)
         return [self._feedback_dto(item) for item in queryset]
 
-    def create_feedback(
-        self, actor_id: UUID, organization_id: UUID, data: dict
-    ) -> FeedbackDTO:
+    def create_feedback(self, actor_id: UUID, organization_id: UUID, data: dict) -> FeedbackDTO:
         self._require_member(actor_id, organization_id)
         fields = self._validated_feedback_fields(organization_id, data, actor_id)
         feedback = ClientFeedback.objects.create(
@@ -348,9 +346,7 @@ class CrmService:
         self._require_member(actor_id, feedback.organization_id)
         return self._feedback_dto(feedback)
 
-    def update_feedback(
-        self, actor_id: UUID, feedback_id: UUID, data: dict
-    ) -> FeedbackDTO:
+    def update_feedback(self, actor_id: UUID, feedback_id: UUID, data: dict) -> FeedbackDTO:
         feedback = self._get_feedback(feedback_id)
         self._require_member(actor_id, feedback.organization_id)
         fields = self._validated_feedback_fields(
@@ -379,19 +375,17 @@ class CrmService:
             opportunity_q |= Q(company_id=company.id)
 
         activities = list(
-            CrmActivity.objects.filter(
-                organization_id=contact.organization_id
-            ).filter(activity_q)
+            CrmActivity.objects.filter(organization_id=contact.organization_id).filter(activity_q)
         )
         feedback = list(
-            ClientFeedback.objects.filter(
-                organization_id=contact.organization_id
-            ).filter(feedback_q)
+            ClientFeedback.objects.filter(organization_id=contact.organization_id).filter(
+                feedback_q
+            )
         )
         opportunities = list(
-            Opportunity.objects.filter(
-                organization_id=contact.organization_id
-            ).filter(opportunity_q)
+            Opportunity.objects.filter(organization_id=contact.organization_id).filter(
+                opportunity_q
+            )
         )
         now = timezone.now()
         completed = [a.completed_at or a.created_at for a in activities]
@@ -405,8 +399,7 @@ class CrmService:
         open_opportunities = [
             o
             for o in opportunities
-            if o.stage
-            not in {Opportunity.Stage.CLOSED_WON, Opportunity.Stage.CLOSED_LOST}
+            if o.stage not in {Opportunity.Stage.CLOSED_WON, Opportunity.Stage.CLOSED_LOST}
         ]
         average_rating = round(sum(ratings) / len(ratings), 1) if ratings else None
         health_score = 55
@@ -455,9 +448,7 @@ class CrmService:
             "recommendations": recommendations,
         }
 
-    def recommendations(
-        self, actor_id: UUID, organization_id: UUID
-    ) -> list[dict[str, Any]]:
+    def recommendations(self, actor_id: UUID, organization_id: UUID) -> list[dict[str, Any]]:
         self._require_member(actor_id, organization_id)
         now = timezone.now()
         items: list[dict[str, Any]] = []
@@ -474,7 +465,8 @@ class CrmService:
                     "priority": "high",
                     "score": 92,
                     "title": f"Follow up overdue: {activity.subject}",
-                    "reason": "This activity is past its due date" + self._client_suffix(activity.contact, activity.company),
+                    "reason": "This activity is past its due date"
+                    + self._client_suffix(activity.contact, activity.company),
                     "contact_id": str(activity.contact_id) if activity.contact_id else None,
                     "company_id": str(activity.company_id) if activity.company_id else None,
                     "activity_id": str(activity.id),
@@ -482,10 +474,10 @@ class CrmService:
                 }
             )
 
-        low_feedback = ClientFeedback.objects.filter(
-            organization_id=organization_id
-        ).filter(Q(rating__lte=3) | Q(follow_up_required=True)).select_related(
-            "contact", "company"
+        low_feedback = (
+            ClientFeedback.objects.filter(organization_id=organization_id)
+            .filter(Q(rating__lte=3) | Q(follow_up_required=True))
+            .select_related("contact", "company")
         )
         for feedback in low_feedback[:25]:
             items.append(
@@ -538,9 +530,7 @@ class CrmService:
             ).values_list("contact_id", flat=True)
         )
         quiet_contacts = (
-            Contact.objects.filter(
-                organization_id=organization_id, status=Contact.Status.ACTIVE
-            )
+            Contact.objects.filter(organization_id=organization_id, status=Contact.Status.ACTIVE)
             .exclude(id__in=recent_contact_ids)
             .select_related("company")[:25]
         )
@@ -645,9 +635,7 @@ class CrmService:
         except ClientFeedback.DoesNotExist as exc:
             raise FeedbackNotFoundError() from exc
 
-    def _validated_activity_fields(
-        self, organization_id: UUID, data: dict
-    ) -> dict[str, Any]:
+    def _validated_activity_fields(self, organization_id: UUID, data: dict) -> dict[str, Any]:
         fields = self._activity_fields(data)
         return self._validate_activity_links(organization_id, fields, create=True)
 

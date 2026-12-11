@@ -332,8 +332,7 @@ class ClientFeedback(BaseModel):
         ]
         constraints = [
             models.CheckConstraint(
-                check=models.Q(rating__isnull=True)
-                | models.Q(rating__gte=1, rating__lte=5),
+                check=models.Q(rating__isnull=True) | models.Q(rating__gte=1, rating__lte=5),
                 name="crm_feedback_rating_between_1_and_5",
             )
         ]

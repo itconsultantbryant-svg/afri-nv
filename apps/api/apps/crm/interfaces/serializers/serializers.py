@@ -296,9 +296,7 @@ class ActivityWriteSerializer(serializers.Serializer):
     )
     outcome = serializers.CharField(required=False, allow_blank=True, default="", max_length=128)
     notes = serializers.CharField(required=False, allow_blank=True, default="")
-    duration_minutes = serializers.IntegerField(
-        required=False, allow_null=True, min_value=0
-    )
+    duration_minutes = serializers.IntegerField(required=False, allow_null=True, min_value=0)
     recording_url = serializers.URLField(required=False, allow_blank=True, default="")
     transcript = serializers.CharField(required=False, allow_blank=True, default="")
     assignee_id = serializers.UUIDField(required=False, allow_null=True)
@@ -319,9 +317,7 @@ class ActivityUpdateSerializer(serializers.Serializer):
     )
     outcome = serializers.CharField(required=False, allow_blank=True, max_length=128)
     notes = serializers.CharField(required=False, allow_blank=True)
-    duration_minutes = serializers.IntegerField(
-        required=False, allow_null=True, min_value=0
-    )
+    duration_minutes = serializers.IntegerField(required=False, allow_null=True, min_value=0)
     recording_url = serializers.URLField(required=False, allow_blank=True)
     transcript = serializers.CharField(required=False, allow_blank=True)
     assignee_id = serializers.UUIDField(required=False, allow_null=True)
@@ -365,9 +361,7 @@ class ActivitySerializer(serializers.Serializer):
                 "updated_at": instance.updated_at,
                 "contact_id": str(instance.contact_id) if instance.contact_id else None,
                 "company_id": str(instance.company_id) if instance.company_id else None,
-                "opportunity_id": str(instance.opportunity_id)
-                if instance.opportunity_id
-                else None,
+                "opportunity_id": str(instance.opportunity_id) if instance.opportunity_id else None,
                 "direction": instance.direction,
                 "outcome": instance.outcome,
                 "notes": instance.notes,
@@ -390,9 +384,7 @@ class FeedbackWriteSerializer(serializers.Serializer):
         default="manual",
     )
     rating = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=5)
-    sentiment = serializers.ChoiceField(
-        choices=["positive", "neutral", "negative"], required=False
-    )
+    sentiment = serializers.ChoiceField(choices=["positive", "neutral", "negative"], required=False)
     comment = serializers.CharField()
     tags = serializers.ListField(
         child=serializers.CharField(max_length=64), required=False, default=list
@@ -409,13 +401,9 @@ class FeedbackUpdateSerializer(serializers.Serializer):
         choices=["call", "email", "meeting", "support", "survey", "manual"], required=False
     )
     rating = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=5)
-    sentiment = serializers.ChoiceField(
-        choices=["positive", "neutral", "negative"], required=False
-    )
+    sentiment = serializers.ChoiceField(choices=["positive", "neutral", "negative"], required=False)
     comment = serializers.CharField(required=False)
-    tags = serializers.ListField(
-        child=serializers.CharField(max_length=64), required=False
-    )
+    tags = serializers.ListField(child=serializers.CharField(max_length=64), required=False)
     follow_up_required = serializers.BooleanField(required=False)
 
 
@@ -443,9 +431,7 @@ class FeedbackSerializer(serializers.Serializer):
                 "organization_id": str(instance.organization_id),
                 "contact_id": str(instance.contact_id) if instance.contact_id else None,
                 "company_id": str(instance.company_id) if instance.company_id else None,
-                "opportunity_id": str(instance.opportunity_id)
-                if instance.opportunity_id
-                else None,
+                "opportunity_id": str(instance.opportunity_id) if instance.opportunity_id else None,
                 "activity_id": str(instance.activity_id) if instance.activity_id else None,
                 "source": instance.source,
                 "rating": instance.rating,
@@ -453,9 +439,7 @@ class FeedbackSerializer(serializers.Serializer):
                 "comment": instance.comment,
                 "tags": instance.tags,
                 "follow_up_required": instance.follow_up_required,
-                "created_by_id": str(instance.created_by_id)
-                if instance.created_by_id
-                else None,
+                "created_by_id": str(instance.created_by_id) if instance.created_by_id else None,
                 "created_at": instance.created_at,
                 "updated_at": instance.updated_at,
             }
