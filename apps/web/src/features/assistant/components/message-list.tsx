@@ -139,7 +139,7 @@ export function MessageList({ messages, isLoading }: MessageListProps) {
                       },
                     }}
                   >
-                    {message.content}
+                    {message.content.replace(/^\[usage-limit\]\s*/, "")}
                   </ReactMarkdown>
                   {message.citations?.length ? (
                     <CitationList citations={message.citations} />

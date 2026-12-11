@@ -165,12 +165,18 @@ class AssistantService:
         from infrastructure.ai.quota import (
             blocked_upgrade_reply,
             evaluate_free_tier,
+            evaluate_token_quota,
             minimize_free_reply,
+            usage_limit_reply,
         )
 
         tier = evaluate_free_tier(conversation.organization_id)
         if tier.is_free and not tier.allowed:
             reply = blocked_upgrade_reply(user_content, trial_expired=tier.trial_expired)
+            return reply, [], max(10, len(reply.split()))
+        quota = evaluate_token_quota(conversation.organization_id)
+        if not quota.allowed:
+            reply = usage_limit_reply(quota)
             return reply, [], max(10, len(reply.split()))
 
         from infrastructure.ai.client import chat_provider_configured
@@ -189,7 +195,7 @@ class AssistantService:
                 logger.exception("Chat provider reply failed; falling back to stub.")
                 openai_error = _format_openai_error(exc)
         elif not api_key_configured:
-            openai_error = "No AI provider is configured (MUSE_SPARK_API_KEY / OPENAI_API_KEY)."
+            openai_error = "No AI provider is configured (OPENAI_API_KEY)."
 
         citations = [
             {
@@ -204,17 +210,9 @@ class AssistantService:
             },
         ]
         if openai_error:
-            from infrastructure.ai.client import chat_error_hint, resolve_chat_config
+            from infrastructure.ai.client import chat_error_hint
 
-            config = resolve_chat_config()
-            is_meta = config.provider.startswith("muse_spark") and "meta.ai" in (
-                config.base_url or ""
-            )
             billing_hint = chat_error_hint(openai_error)
-            if is_meta:
-                billing_hint = (
-                    "Resolve the Meta AI provider billing issue using the link above, then retry."
-                )
             reply = (
                 f"**AI is not available right now.**\n\n"
                 f"`{openai_error}`\n\n"
@@ -238,10 +236,9 @@ class AssistantService:
         *,
         max_tokens: int,
     ) -> tuple[str, list[dict], int]:
-        from infrastructure.ai.client import get_chat_client, resolve_chat_model
+        from infrastructure.ai.client import create_chat_completion
         from infrastructure.ai.organization_context import with_organization_context
 
-        client = get_chat_client()
         # Free tier: keep history short to stay within the small completion budget.
         history_limit = 6 if max_tokens <= 256 else 20
         history = list(
@@ -260,8 +257,7 @@ class AssistantService:
                 messages.append({"role": msg.role, "content": msg.content})
         messages.append({"role": "user", "content": user_content})
 
-        completion = client.chat.completions.create(
-            model=resolve_chat_model(),
+        completion = create_chat_completion(
             messages=messages,
             temperature=0.4,
             max_tokens=max_tokens,

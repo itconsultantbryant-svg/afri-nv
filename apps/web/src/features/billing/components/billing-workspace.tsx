@@ -47,6 +47,7 @@ import type {
 } from "@/features/billing/types";
 import { DEFAULT_TRIAL } from "@/config/plans";
 import { openInvoiceDocument } from "@/features/billing/api/billing-api";
+import { CardPaymentForm } from "@/features/billing/components/card-payment-form";
 import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/format";
 import { toast } from "sonner";
@@ -114,12 +115,35 @@ export function BillingWorkspace() {
   const [intentId, setIntentId] = useState<string | null>(null);
   const { data: onlinePayment } = useOnlinePaymentStatus(intentId);
   const settledIntent = useRef<string | null>(null);
+  const [cardSession, setCardSession] = useState<{
+    clientSecret: string;
+    publishableKey: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (cardSession) return;
+    const checkout = onlinePayment?.checkout;
+    if (onlinePayment?.method === "card" && checkout?.client_secret && checkout.publishable_key) {
+      setCardSession({
+        clientSecret: checkout.client_secret,
+        publishableKey: checkout.publishable_key,
+      });
+    }
+  }, [onlinePayment, cardSession]);
 
   const onlineProviders = useMemo(
     () => (instructions?.online?.providers ?? []).filter((p) => p.online),
     [instructions],
   );
   const onlineAvailable = Boolean(instructions?.online?.online && onlineProviders.length);
+  const onlineMethods = useMemo(() => {
+    const items: Array<{ id: OnlinePaymentMethod; label: string }> = onlineProviders.map(
+      (provider) => ({ id: provider.id, label: provider.label }),
+    );
+    if (instructions?.online?.card?.online) items.push({ id: "card", label: "Card" });
+    return items;
+  }, [onlineProviders, instructions]);
+  const onlineAvailableAll = Boolean(instructions?.online?.online && onlineMethods.length);
   const onlineStatus = onlinePayment?.status;
   const onlineFinal = Boolean(
     onlineStatus &&
@@ -382,19 +406,20 @@ export function BillingWorkspace() {
                             ? "Starting…"
                             : "Start trial"}
                     </Button>
-                    {onlineAvailable ? (
+                    {onlineAvailableAll ? (
                       <Button
                         variant="outline"
                         disabled={current || plan.id === "enterprise"}
                         onClick={() => {
                           setOnlinePlan(plan);
-                          setOnlineMethod(onlineProviders[0]?.id ?? "mtn_momo");
+                          setOnlineMethod(onlineMethods[0]?.id ?? "mtn_momo");
                           setOnlinePhone("");
                           setIntentId(null);
+                          setCardSession(null);
                           settledIntent.current = null;
                         }}
                       >
-                        Pay with mobile money
+                        Pay now
                       </Button>
                     ) : mobileMoneyAvailable ? (
                       <Button
@@ -709,27 +734,29 @@ export function BillingWorkspace() {
           if (!open) {
             setOnlinePlan(null);
             setIntentId(null);
+            setCardSession(null);
           }
         }}
       >
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Pay for {onlinePlan?.name}</DialogTitle>
+            <DialogTitle>Pay Novixa AI for {onlinePlan?.name}</DialogTitle>
             <DialogDescription>
               {onlineStatus === "succeeded"
                 ? "Payment received. Your plan is active."
-                : "Approve the payment prompt on your phone. This page checks the status automatically."}
+                : "You are paying Novixa AI. Payments are processed securely by WinAggregator (WINLIB)."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <p className="text-muted-foreground text-sm">
-              Amount due: <strong>{onlineAmountLabel}</strong> USD
+              Amount due to <strong className="text-foreground">Novixa AI</strong>:{" "}
+              <strong>{onlineAmountLabel}</strong> USD
             </p>
 
             {!onlinePayment ? (
               <>
                 <div className="flex flex-wrap gap-2">
-                  {onlineProviders.map((option) => (
+                  {onlineMethods.map((option) => (
                     <Button
                       key={option.id}
                       type="button"
@@ -741,20 +768,27 @@ export function BillingWorkspace() {
                     </Button>
                   ))}
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="online-phone">Mobile money phone</Label>
-                  <Input
-                    id="online-phone"
-                    value={onlinePhone}
-                    onChange={(e) => setOnlinePhone(e.target.value)}
-                    placeholder="0777123456 or 2317712345"
-                    inputMode="tel"
-                  />
-                  <p className="text-muted-foreground text-xs">
-                    Use the number that will receive the payment prompt. The exact amount is charged
-                    in USD.
+                {onlineMethod === "card" ? (
+                  <p className="text-muted-foreground text-sm">
+                    Card payments are in USD. You will enter your card on a secure Stripe form in
+                    the next step.
                   </p>
-                </div>
+                ) : (
+                  <div className="space-y-2">
+                    <Label htmlFor="online-phone">Mobile money phone</Label>
+                    <Input
+                      id="online-phone"
+                      value={onlinePhone}
+                      onChange={(e) => setOnlinePhone(e.target.value)}
+                      placeholder={onlineMethod === "orange_money" ? "077xxxxxxx" : "088xxxxxxx"}
+                      inputMode="tel"
+                    />
+                    <p className="text-muted-foreground text-xs">
+                      Use the number that will receive the payment prompt. The exact amount is
+                      charged in USD.
+                    </p>
+                  </div>
+                )}
               </>
             ) : (
               <div className="border-border rounded-lg border p-4" aria-live="polite">
@@ -782,10 +816,12 @@ export function BillingWorkspace() {
                       {formatMoney(onlinePayment.amountCents)} {onlinePayment.currency}
                     </dd>
                   </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <dt>Phone</dt>
-                    <dd className="text-foreground">{onlinePhone}</dd>
-                  </div>
+                  {onlinePayment.method !== "card" ? (
+                    <div className="flex items-center justify-between gap-3">
+                      <dt>Phone</dt>
+                      <dd className="text-foreground">{onlinePhone}</dd>
+                    </div>
+                  ) : null}
                 </dl>
                 {onlinePayment.failureReason && onlineStatus !== "succeeded" ? (
                   <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
@@ -793,7 +829,29 @@ export function BillingWorkspace() {
                     <p className="mt-0.5">{humanizeProviderMessage(onlinePayment.failureReason)}</p>
                   </div>
                 ) : null}
-                {!onlineFinal ? (
+                {onlinePayment.method === "card" && onlineStatus !== "succeeded" ? (
+                  <div className="mt-4">
+                    {cardSession ? (
+                      <CardPaymentForm
+                        publishableKey={cardSession.publishableKey}
+                        clientSecret={cardSession.clientSecret}
+                        onConfirmed={() => {
+                          if (intentId) {
+                            void queryClient.invalidateQueries({
+                              queryKey: billingKeys.onlinePayment(intentId),
+                            });
+                          }
+                        }}
+                      />
+                    ) : (
+                      <p className="text-muted-foreground flex items-center gap-2 text-xs">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                        Preparing the secure card form…
+                      </p>
+                    )}
+                  </div>
+                ) : null}
+                {!onlineFinal && onlinePayment.method !== "card" ? (
                   <p className="text-muted-foreground mt-3 text-xs">
                     Keep this open and approve the prompt on your phone. It can take up to a minute.
                   </p>
@@ -810,6 +868,7 @@ export function BillingWorkspace() {
                     className="mt-3 w-full"
                     onClick={() => {
                       settledIntent.current = null;
+                      setCardSession(null);
                       setIntentId(null);
                     }}
                   >
@@ -845,20 +904,28 @@ export function BillingWorkspace() {
                 {!onlinePayment ? (
                   <Button
                     type="button"
-                    disabled={!onlinePlan || !onlinePhone.trim() || initiateOnline.isPending}
+                    disabled={
+                      !onlinePlan ||
+                      (onlineMethod !== "card" && !onlinePhone.trim()) ||
+                      initiateOnline.isPending
+                    }
                     onClick={() => {
                       if (!onlinePlan) return;
                       initiateOnline.mutate(
                         {
                           planId: onlinePlan.id,
                           method: onlineMethod,
-                          phone: onlinePhone.trim(),
+                          phone: onlineMethod === "card" ? "" : onlinePhone.trim(),
                         },
                         { onSuccess: (intent) => setIntentId(intent.id) },
                       );
                     }}
                   >
-                    {initiateOnline.isPending ? "Starting…" : "Send payment prompt"}
+                    {initiateOnline.isPending
+                      ? "Starting…"
+                      : onlineMethod === "card"
+                        ? "Continue to card payment"
+                        : "Send payment prompt"}
                   </Button>
                 ) : null}
               </>

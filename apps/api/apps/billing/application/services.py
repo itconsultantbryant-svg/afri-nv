@@ -43,8 +43,8 @@ logger = logging.getLogger(__name__)
 
 # Seeding writes to Neon on every catalog/plan read unless it is guarded. The
 # flags below keep reads on the hot path side-effect free on warm instances.
-_PLANS_SEEDED_CACHE_KEY = "billing:plans_seeded:v3"
-_PUBLIC_CATALOG_CACHE_KEY = "billing:public_catalog:v3"
+_PLANS_SEEDED_CACHE_KEY = "billing:plans_seeded:v4"
+_PUBLIC_CATALOG_CACHE_KEY = "billing:public_catalog:v4"
 _PUBLIC_CATALOG_TTL = 300
 
 
@@ -82,7 +82,8 @@ DEFAULT_PLANS = [
         "features": {
             "public": True,
             "seats": 1,
-            "ai_tokens": -1,
+            "ai_tokens": 200000,
+            "ai_tokens_daily": 20000,
             "unlimited_trial": True,
             "tagline": "For one operator who wants AI doing the busywork.",
             "highlights": [
@@ -102,7 +103,8 @@ DEFAULT_PLANS = [
             "public": True,
             "highlighted": True,
             "seats": 10,
-            "ai_tokens": -1,
+            "ai_tokens": 1000000,
+            "ai_tokens_daily": 100000,
             "unlimited_trial": True,
             "tagline": "For small teams running sales, support, and delivery together.",
             "highlights": [
@@ -121,7 +123,8 @@ DEFAULT_PLANS = [
         "features": {
             "public": True,
             "seats": 25,
-            "ai_tokens": -1,
+            "ai_tokens": 3000000,
+            "ai_tokens_daily": 300000,
             "unlimited_trial": True,
             "tagline": "For agencies and multi-client teams that need room to grow.",
             "highlights": [
@@ -200,10 +203,22 @@ class BillingService:
                 Plan.objects.filter(code__in=expected).values_list("code", "trial_days")
             )
             legacy_exists = Plan.objects.filter(code="business", amount_cents=29900).exists()
+            existing_ai = {
+                code: (features or {}).get("ai_tokens")
+                for code, features in Plan.objects.filter(code__in=expected).values_list(
+                    "code", "features"
+                )
+            }
+            expected_ai = {
+                item["code"]: item["features"].get("ai_tokens")
+                for item in DEFAULT_PLANS
+                if item["features"].get("public")
+            }
             if (
                 not legacy_exists
                 and all(existing.get(code) == amount for code, amount in expected.items())
                 and all(existing_trials.get(code) == trial_days for code in expected)
+                and all(existing_ai.get(code) == value for code, value in expected_ai.items())
             ):
                 _cache_set(_PLANS_SEEDED_CACHE_KEY, 1, _PUBLIC_CATALOG_TTL)
                 return
@@ -508,9 +523,9 @@ class BillingService:
                 },
             ],
             "card": {
-                "online": False,
+                "online": online,
                 "label": "Card",
-                "note": ("Card checkout is available through the card processor when configured."),
+                "note": "Card payments are in USD and confirmed on a secure Stripe form.",
             },
             "currency": "USD",
         }
@@ -884,6 +899,58 @@ class BillingService:
             )
             for r in records
         ]
+
+    def usage_limits(self, actor_id: UUID, organization_id: UUID) -> dict:
+        """Current AI token usage against the subscription and daily caps."""
+        self._require_member(actor_id, organization_id)
+        from infrastructure.ai.quota import custom_daily_limit, evaluate_token_quota
+
+        quota = evaluate_token_quota(organization_id)
+        return {
+            "plan_code": quota.plan_code,
+            "allowed": quota.allowed,
+            "blocked_reason": quota.blocked_reason,
+            "daily": {
+                "used": quota.daily_used,
+                "limit": quota.daily_limit,
+                "remaining": max(0, quota.daily_limit - quota.daily_used)
+                if quota.daily_limit
+                else None,
+                "custom_limit": custom_daily_limit(organization_id),
+            },
+            "monthly": {
+                "used": quota.monthly_used,
+                "limit": quota.monthly_limit,
+                "remaining": max(0, quota.monthly_limit - quota.monthly_used)
+                if quota.monthly_limit
+                else None,
+            },
+            "settings_url": quota.settings_url,
+            "upgrade_url": quota.upgrade_url,
+        }
+
+    def update_daily_token_limit(
+        self, actor_id: UUID, organization_id: UUID, daily_limit: int
+    ) -> dict:
+        """Lower (or reset) the daily AI token cap within the plan allowance."""
+        self._require_owner_or_admin(actor_id, organization_id)
+        from infrastructure.ai.quota import token_limits
+
+        _monthly, plan_daily = token_limits(organization_id)
+        value = max(0, int(daily_limit or 0))
+        if value and plan_daily > 0 and value > plan_daily:
+            raise ValidationError(
+                f"Daily limit cannot exceed your plan allowance ({plan_daily:,} tokens)."
+            )
+        org = Organization.objects.get(pk=organization_id)
+        context = dict(org.business_context or {})
+        if value:
+            context["ai_daily_token_limit"] = value
+        else:
+            context.pop("ai_daily_token_limit", None)
+        org.business_context = context
+        org.save(update_fields=["business_context", "updated_at"])
+        return self.usage_limits(actor_id, organization_id)
 
     def handle_dodo_webhook(
         self,

@@ -20,9 +20,11 @@ import {
   fetchOnlinePaymentStatus,
   fetchPlans,
   fetchSubscription,
+  fetchTokenUsageLimits,
   fetchUsage,
   initiateOnlinePayment,
   startTrial,
+  updateDailyTokenLimit,
 } from "@/features/billing/api/billing-api";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
 import { useOrganizationsStore } from "@/features/organizations/stores/organizations-store";
@@ -38,6 +40,7 @@ export const billingKeys = {
   manualPayments: (orgId: string | null) => [...billingKeys.all, "manual-payments", orgId] as const,
   onlinePayment: (intentId: string | null) =>
     [...billingKeys.all, "online-payment", intentId] as const,
+  usageLimits: (orgId: string | null) => [...billingKeys.all, "usage-limits", orgId] as const,
 };
 
 function useOrgId() {
@@ -197,5 +200,28 @@ export function useOnlinePaymentStatus(intentId: string | null) {
       return 4000;
     },
     refetchIntervalInBackground: false,
+  });
+}
+
+export function useTokenUsageLimits() {
+  const orgId = useOrgId();
+  return useQuery({
+    queryKey: billingKeys.usageLimits(orgId),
+    queryFn: () => fetchTokenUsageLimits(orgId),
+    enabled: Boolean(orgId),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useUpdateDailyTokenLimit() {
+  const orgId = useOrgId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (dailyLimit: number) => updateDailyTokenLimit(dailyLimit, orgId),
+    onSuccess: (data) => {
+      queryClient.setQueryData(billingKeys.usageLimits(orgId), data);
+      toast.success("Daily AI limit updated");
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
   });
 }

@@ -17,6 +17,7 @@ import {
   uploadAvatarRequest,
 } from "@/features/auth/api/auth-api";
 import { SecuritySettings } from "@/features/auth/components/security-settings";
+import { AiUsageSection } from "@/features/settings/components/ai-usage-section";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
 import { organizationKeys } from "@/features/organizations/hooks/use-organizations";
 import { useSettingsStore } from "@/features/settings/stores/settings-store";
@@ -63,6 +64,8 @@ export function SettingsPanel() {
       />
 
       <div className="mx-auto max-w-2xl space-y-8">
+        <AiUsageSection />
+
         <SecuritySettings />
 
         <section className="border-border bg-card space-y-4 rounded-xl border p-6">

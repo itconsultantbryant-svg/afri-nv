@@ -150,3 +150,13 @@ export type AttachCardInput = {
   cardBrand?: string;
   planCode?: string;
 };
+
+export type TokenUsageLimits = {
+  planCode: string;
+  allowed: boolean;
+  blockedReason: string;
+  daily: { used: number; limit: number; remaining: number | null; customLimit: number };
+  monthly: { used: number; limit: number; remaining: number | null };
+  settingsUrl: string;
+  upgradeUrl: string;
+};

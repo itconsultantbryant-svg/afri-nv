@@ -16,6 +16,7 @@ import type {
   OnlinePayment,
   OnlinePaymentOptions,
   Subscription,
+  TokenUsageLimits,
   UsageMeter,
 } from "@/features/billing/types";
 
@@ -569,4 +570,44 @@ export async function fetchOnlinePaymentStatus(
     withOrg(API_ENDPOINTS.billing.onlinePaymentStatus(intentId), organizationId),
   );
   return mapOnlinePayment(raw);
+}
+
+function mapTokenUsageLimits(raw: Record<string, unknown>): TokenUsageLimits {
+  const daily = (raw.daily ?? {}) as Record<string, unknown>;
+  const monthly = (raw.monthly ?? {}) as Record<string, unknown>;
+  const toLimit = (row: Record<string, unknown>) => ({
+    used: Number(row.used ?? 0),
+    limit: Number(row.limit ?? 0),
+    remaining: row.remaining === null || row.remaining === undefined ? null : Number(row.remaining),
+    customLimit: Number(row.custom_limit ?? row.customLimit ?? 0),
+  });
+  return {
+    planCode: pickString(raw, "plan_code", "planCode") || "free",
+    allowed: Boolean(raw.allowed),
+    blockedReason: pickString(raw, "blocked_reason", "blockedReason"),
+    daily: toLimit(daily),
+    monthly: toLimit(monthly),
+    settingsUrl: pickString(raw, "settings_url", "settingsUrl"),
+    upgradeUrl: pickString(raw, "upgrade_url", "upgradeUrl"),
+  };
+}
+
+export async function fetchTokenUsageLimits(
+  organizationId?: string | null,
+): Promise<TokenUsageLimits> {
+  const raw = await api.get<Record<string, unknown>>(
+    withOrg(API_ENDPOINTS.billing.usageLimits, organizationId),
+  );
+  return mapTokenUsageLimits(raw);
+}
+
+export async function updateDailyTokenLimit(
+  dailyLimit: number,
+  organizationId?: string | null,
+): Promise<TokenUsageLimits> {
+  const raw = await api.patch<Record<string, unknown>>(API_ENDPOINTS.billing.usageLimits, {
+    organization_id: organizationId,
+    daily_limit: dailyLimit,
+  });
+  return mapTokenUsageLimits(raw);
 }

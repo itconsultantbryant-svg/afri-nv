@@ -26,6 +26,7 @@ from apps.billing.interfaces.serializers.serializers import (
     RefundSerializer,
     StartTrialSerializer,
     SubscriptionSerializer,
+    UsageLimitUpdateSerializer,
     UsageSerializer,
 )
 from apps.core.domain.exceptions import ValidationError
@@ -218,6 +219,25 @@ class UsageView(APIView):
     def get(self, request: Request) -> Response:
         items = get_billing_service().usage(request.user.id, _require_org(request))
         return Response(UsageSerializer(items, many=True).data)
+
+
+class UsageLimitsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["billing"])
+    def get(self, request: Request) -> Response:
+        return Response(get_billing_service().usage_limits(request.user.id, _require_org(request)))
+
+    @extend_schema(request=UsageLimitUpdateSerializer, tags=["billing"])
+    def patch(self, request: Request) -> Response:
+        serializer = UsageLimitUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        return Response(
+            get_billing_service().update_daily_token_limit(
+                request.user.id, data["organization_id"], data["daily_limit"]
+            )
+        )
 
 
 def _raw_json_body(request: Request) -> tuple[bytes, dict]:

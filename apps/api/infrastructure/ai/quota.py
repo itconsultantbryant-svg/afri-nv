@@ -47,6 +47,167 @@ def upgrade_url() -> str:
     return f"{base}/billing"
 
 
+def settings_usage_url() -> str:
+    base = (getattr(settings, "FRONTEND_URL", "") or "http://localhost:3000").rstrip("/")
+    return f"{base}/settings#ai-usage"
+
+
+# Monthly/daily AI token allowances by plan code (subscription code or the
+# coarse organization bucket). Positive Plan.features values override these.
+PLAN_TOKEN_LIMITS: dict[str, tuple[int, int]] = {
+    "free": (20_000, 5_000),
+    "solo": (200_000, 20_000),
+    "starter": (200_000, 20_000),
+    "business": (1_000_000, 100_000),
+    "pro": (1_000_000, 100_000),
+    "agency": (3_000_000, 300_000),
+    "enterprise": (3_000_000, 300_000),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class TokenQuotaDecision:
+    allowed: bool
+    daily_used: int
+    daily_limit: int
+    monthly_used: int
+    monthly_limit: int
+    blocked_reason: str
+    plan_code: str
+    upgrade_url: str
+    settings_url: str
+
+
+def _org_plan_context(organization_id: UUID | str) -> tuple[str, dict, dict]:
+    """Return (plan_code, plan_features, business_context) for an org."""
+    from apps.billing.infrastructure.models import Subscription
+    from apps.organizations.infrastructure.models import Organization
+
+    org = Organization.objects.only("plan", "business_context").get(pk=organization_id)
+    sub = (
+        Subscription.objects.filter(organization_id=organization_id)
+        .exclude(status=Subscription.Status.CANCELLED)
+        .select_related("plan")
+        .order_by("-created_at")
+        .first()
+    )
+    if sub is not None:
+        return sub.plan.code, (sub.plan.features or {}), (org.business_context or {})
+    return (org.plan or "free"), {}, (org.business_context or {})
+
+
+def token_limits(organization_id: UUID | str) -> tuple[int, int]:
+    """Return (monthly_limit, daily_limit). 0 means unlimited."""
+    plan_code, features, _context = _org_plan_context(organization_id)
+    default_monthly, default_daily = PLAN_TOKEN_LIMITS.get(plan_code, PLAN_TOKEN_LIMITS["free"])
+    try:
+        monthly = int(features.get("ai_tokens") or 0)
+    except (TypeError, ValueError):
+        monthly = 0
+    try:
+        daily = int(features.get("ai_tokens_daily") or 0)
+    except (TypeError, ValueError):
+        daily = 0
+    # -1/0 mean "not configured" → use the plan's standard allowance.
+    monthly = monthly if monthly > 0 else default_monthly
+    daily = daily if daily > 0 else default_daily
+    env_monthly = int(getattr(settings, "AI_MONTHLY_TOKEN_LIMIT", 0) or 0)
+    env_daily = int(getattr(settings, "AI_DAILY_TOKEN_LIMIT", 0) or 0)
+    if env_monthly > 0:
+        monthly = min(monthly, env_monthly)
+    if env_daily > 0:
+        daily = min(daily, env_daily)
+    return monthly, daily
+
+
+def token_usage(organization_id: UUID | str, *, now: datetime | None = None) -> tuple[int, int]:
+    """Return (tokens_today, tokens_this_month)."""
+    from django.db.models import Sum
+
+    from apps.dashboard.infrastructure.models import AiUsageRecord
+
+    current = now or timezone.now()
+    day_start = current.replace(hour=0, minute=0, second=0, microsecond=0)
+    month_start = day_start.replace(day=1)
+    qs = AiUsageRecord.objects.filter(organization_id=organization_id)
+    daily = qs.filter(created_at__gte=day_start).aggregate(total=Sum("tokens"))["total"] or 0
+    monthly = qs.filter(created_at__gte=month_start).aggregate(total=Sum("tokens"))["total"] or 0
+    return int(daily), int(monthly)
+
+
+def custom_daily_limit(organization_id: UUID | str) -> int:
+    from apps.organizations.infrastructure.models import Organization
+
+    ctx = (
+        Organization.objects.filter(pk=organization_id)
+        .values_list("business_context", flat=True)
+        .first()
+        or {}
+    )
+    try:
+        return max(0, int((ctx or {}).get("ai_daily_token_limit") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def evaluate_token_quota(organization_id: UUID | str | None) -> TokenQuotaDecision:
+    """Check the subscription's monthly allowance and the daily cap."""
+    url = upgrade_url()
+    usage_settings = settings_usage_url()
+    if not organization_id:
+        return TokenQuotaDecision(
+            allowed=True,
+            daily_used=0,
+            daily_limit=0,
+            monthly_used=0,
+            monthly_limit=0,
+            blocked_reason="",
+            plan_code="free",
+            upgrade_url=url,
+            settings_url=usage_settings,
+        )
+
+    plan_code, _features, _context = _org_plan_context(organization_id)
+    monthly_limit, daily_limit = token_limits(organization_id)
+    custom = custom_daily_limit(organization_id)
+    if custom and (daily_limit <= 0 or custom < daily_limit):
+        daily_limit = custom
+    daily_used, monthly_used = token_usage(organization_id)
+
+    blocked = ""
+    if daily_limit > 0 and daily_used >= daily_limit:
+        blocked = "daily"
+    elif monthly_limit > 0 and monthly_used >= monthly_limit:
+        blocked = "monthly"
+    return TokenQuotaDecision(
+        allowed=not blocked,
+        daily_used=daily_used,
+        daily_limit=daily_limit,
+        monthly_used=monthly_used,
+        monthly_limit=monthly_limit,
+        blocked_reason=blocked,
+        plan_code=plan_code,
+        upgrade_url=url,
+        settings_url=usage_settings,
+    )
+
+
+def usage_limit_reply(decision: TokenQuotaDecision) -> str:
+    """Assistant-visible message; the web client opens the limit dialog on the marker."""
+    reason = decision.blocked_reason or "daily"
+    limit = decision.daily_limit if reason == "daily" else decision.monthly_limit
+    reset = (
+        "Your daily allowance resets at midnight UTC."
+        if reason == "daily"
+        else "Your monthly allowance resets on the 1st."
+    )
+    return (
+        f"[usage-limit] You've reached your **{reason} AI token limit** "
+        f"({limit:,} tokens). {reset} You can raise your daily cap or upgrade your plan in "
+        f"Settings → AI usage: {decision.settings_url}"
+    )
+
+
 def _month_start(now: datetime | None = None) -> datetime:
     current = now or timezone.now()
     return current.replace(day=1, hour=0, minute=0, second=0, microsecond=0)

@@ -1,23 +1,24 @@
 """OpenAI-compatible chat client and provider resolution.
 
-Novixa talks to every chat model over the OpenAI Chat Completions API. Provider
-resolution prefers Muse Spark (Meta) when it is configured, and otherwise uses
-the generic OpenAI/OpenRouter endpoint. Embeddings always use the OpenAI
-endpoint because Muse Spark only serves chat completions.
+Novixa talks to chat models over the OpenAI Chat Completions API, normally via
+OpenRouter. Embeddings use the same OpenAI-compatible endpoint when the
+provider serves them (OpenRouter and Meta do not).
 """
 
 from __future__ import annotations
 
+import itertools
+import logging
 from dataclasses import dataclass
 from typing import Any
 
 from django.conf import settings
 
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-MUSE_SPARK_LOCAL_BASE_URL = "http://localhost:30000/v1"
-MUSE_SPARK_MODEL_FALLBACK = "muse-spark-1.3"
+logger = logging.getLogger("infrastructure.ai")
 
-MUSE_SPARK_PROVIDERS = frozenset({"muse_spark", "muse", "meta", "openrouter"})
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+_model_rotation = itertools.count()
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,34 +33,8 @@ class ChatConfig:
         return bool(self.api_key and self.model)
 
 
-def _muse_spark_base_url() -> str:
-    configured = (getattr(settings, "MUSE_SPARK_BASE_URL", "") or "").strip()
-    if configured:
-        return configured.rstrip("/")
-    if getattr(settings, "MUSE_SPARK_SELF_HOSTED", False):
-        return MUSE_SPARK_LOCAL_BASE_URL
-    return "https://api.meta.ai/v1"
-
-
-def _muse_spark_config() -> ChatConfig:
-    base_url = _muse_spark_base_url()
-    self_hosted = bool(getattr(settings, "MUSE_SPARK_SELF_HOSTED", False)) or base_url.startswith(
-        ("http://localhost", "http://127.0.0.1", "http://0.0.0.0")
-    )
-    api_key = (getattr(settings, "MUSE_SPARK_API_KEY", "") or "").strip()
-    if not api_key and self_hosted:
-        # SGLang/vLLM ignore the key but the OpenAI SDK requires a non-empty one.
-        api_key = "novixa-local"
-    model = (getattr(settings, "MUSE_SPARK_MODEL", "") or "").strip() or MUSE_SPARK_MODEL_FALLBACK
-    return ChatConfig(
-        provider="muse_spark_self_hosted" if self_hosted else "muse_spark",
-        api_key=api_key,
-        base_url=base_url,
-        model=model,
-    )
-
-
-def _openai_config() -> ChatConfig:
+def resolve_chat_config() -> ChatConfig:
+    """Resolve the OpenAI-compatible chat endpoint (OpenRouter by default)."""
     api_key = (getattr(settings, "OPENAI_API_KEY", "") or "").strip()
     base_url: str | None = (getattr(settings, "OPENAI_BASE_URL", "") or "").strip() or None
     if base_url is None and api_key.startswith("sk-or-"):
@@ -75,23 +50,58 @@ def _openai_config() -> ChatConfig:
     )
 
 
-def resolve_chat_config() -> ChatConfig:
-    """Pick the chat provider from settings (explicit pin or auto-detect)."""
-    provider = (getattr(settings, "AI_PROVIDER", "") or "auto").strip().lower()
-    if provider in MUSE_SPARK_PROVIDERS:
-        return _muse_spark_config()
-    if provider == "openai":
-        return _openai_config()
-
-    # auto: Muse Spark is the preferred model when a key or self-host is configured.
-    muse = _muse_spark_config()
-    if muse.api_key:
-        return muse
-    return _openai_config()
-
-
 def chat_model_name() -> str:
     return resolve_chat_config().model
+
+
+def chat_model_candidates() -> list[str]:
+    """Primary model first, then fallbacks, de-duplicated."""
+    primary = (getattr(settings, "AI_DEFAULT_MODEL", "") or "").strip()
+    fallbacks = [
+        str(item).strip()
+        for item in (getattr(settings, "AI_FALLBACK_MODELS", []) or [])
+        if str(item).strip()
+    ]
+    models: list[str] = []
+    for item in [primary, *fallbacks]:
+        if item and item not in models:
+            models.append(item)
+    return models or ["gpt-4o-mini"]
+
+
+def rotated_chat_models() -> list[str]:
+    """Round-robin the starting model so both share load and back each other up."""
+    models = chat_model_candidates()
+    start = next(_model_rotation) % len(models)
+    return models[start:] + models[:start]
+
+
+def create_chat_completion(
+    *,
+    messages: list[dict[str, Any]],
+    max_tokens: int | None = None,
+    temperature: float = 0.4,
+) -> Any:
+    """Create a completion, rotating through the configured models on failure."""
+    client = get_chat_client()
+    limit = (
+        max_tokens
+        if max_tokens is not None
+        else int(getattr(settings, "AI_MAX_TOKENS", 1024) or 1024)
+    )
+    errors: list[Exception] = []
+    for model in rotated_chat_models():
+        try:
+            return client.chat.completions.create(
+                model=resolve_chat_model(model),
+                messages=messages,
+                temperature=temperature,
+                max_tokens=limit,
+            )
+        except Exception as exc:  # try the next configured model
+            errors.append(exc)
+            logger.warning("chat_model_failed model=%s error=%s", model, str(exc)[:200])
+    raise errors[-1]
 
 
 def resolve_openai_base_url(api_key: str | None = None) -> str | None:
@@ -128,8 +138,8 @@ def _build_client(config: ChatConfig) -> Any:
 
     if not config.api_key:
         raise ValueError(
-            "No chat provider API key is configured. Set MUSE_SPARK_API_KEY "
-            "(Muse Spark) or OPENAI_API_KEY."
+            "No chat provider API key is configured. Set OPENAI_API_KEY "
+            "(an OpenRouter sk-or- key works with OPENAI_BASE_URL)."
         )
 
     kwargs: dict[str, Any] = {"api_key": config.api_key}
@@ -186,10 +196,6 @@ def chat_error_hint(error: str = "") -> str:
     """Return a provider-specific remediation hint for a failed chat call."""
     config = resolve_chat_config()
     text = (error or "").lower()
-    if config.provider.startswith("muse_spark"):
-        if "meta.ai" in (config.base_url or ""):
-            return "Resolve the Meta AI billing issue, then retry."
-        return "Check the Muse Spark gateway URL, key, and model, then retry."
     if config.provider == "openrouter" or "openrouter" in text:
         return (
             "Add OpenRouter credits at https://openrouter.ai/settings/credits "

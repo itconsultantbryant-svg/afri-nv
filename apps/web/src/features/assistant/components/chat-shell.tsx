@@ -13,6 +13,7 @@ import {
 import { MessageList } from "@/features/assistant/components/message-list";
 import { MessageInput } from "@/features/assistant/components/message-input";
 import { ConversationSidebar } from "@/features/assistant/components/conversation-sidebar";
+import { UsageLimitDialog } from "@/features/assistant/components/usage-limit-dialog";
 import { useMessages, useAssistantModel } from "@/features/assistant/hooks/use-assistant";
 import { useAssistantStore } from "@/features/assistant/stores/assistant-store";
 
@@ -21,11 +22,6 @@ export function ChatShell() {
   const activeConversationId = useAssistantStore((state) => state.activeConversationId);
   const { data: messages = [], isLoading } = useMessages(activeConversationId);
   const { data: model } = useAssistantModel();
-  const contextLabel = model
-    ? model.contextWindow >= 1_000_000
-      ? `${Math.round(model.contextWindow / 1_048_576)}M context`
-      : `${Math.round(model.contextWindow / 1024)}K context`
-    : null;
 
   return (
     <div className="border-border -mx-4 -mb-6 flex h-[calc(100vh-4rem)] min-h-[560px] overflow-hidden border-t md:-mx-6 md:-mb-8">
@@ -62,11 +58,11 @@ export function ChatShell() {
 
         <div className="border-border text-muted-foreground flex items-center gap-2 border-b px-3 py-1.5 text-[11px]">
           <Sparkles className="text-primary h-3.5 w-3.5" aria-hidden />
-          <span className="text-foreground font-semibold">{model?.name ?? "Muse Spark Open"}</span>
-          {contextLabel ? <span className="hidden sm:inline">· {contextLabel}</span> : null}
+          <span className="text-foreground font-semibold">{model?.name ?? "Novixa AI"}</span>
           {model ? (
             <span className="hidden md:inline">
-              · {model.servingMode} · {model.parameters.active} active
+              · {model.provider}
+              {model.rotation ? " · rotating models" : ""}
             </span>
           ) : null}
           <span className="bg-muted ml-auto rounded-full px-2 py-0.5 font-medium">
@@ -79,6 +75,7 @@ export function ChatShell() {
         </div>
 
         <MessageInput />
+        <UsageLimitDialog messages={messages} />
       </div>
     </div>
   );

@@ -376,31 +376,19 @@ OPENAI_API_KEY = env("OPENAI_API_KEY", default="") or env("LLM_API_KEY", default
 # Optional OpenAI-compatible gateway (auto-set for OpenRouter sk-or-* keys)
 OPENAI_BASE_URL = env("OPENAI_BASE_URL", default="")
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", default="")
-# Chat provider selection. "auto" prefers Muse Spark when it is configured,
-# otherwise falls back to the OpenAI-compatible endpoint above. Set explicitly
-# to "muse_spark" or "openai" to pin a provider.
-AI_PROVIDER = env("AI_PROVIDER", default="auto")
+# Kept for backwards compatibility; the endpoint above is what is used.
+AI_PROVIDER = env("AI_PROVIDER", default="openai")
 AI_DEFAULT_PROVIDER = env("AI_DEFAULT_PROVIDER", default="openai")
-# Prefer mini for cost; OpenRouter prefixes openai/ automatically for bare ids.
+# OpenRouter model ids (e.g. meta/muse-ember-1.1:free).
 AI_DEFAULT_MODEL = env("AI_DEFAULT_MODEL", default="gpt-4o-mini")
+# Fallback chat models tried in rotation when the primary fails.
+AI_FALLBACK_MODELS = env.list("AI_FALLBACK_MODELS", default=["scaledown/toolcall:free"])
 
-# ---------------------------------------------------------------------------
-# Muse Spark Open (Meta) — agentic + coding model, hosted gateway or self-host.
-# ---------------------------------------------------------------------------
-# Hosted: point MUSE_SPARK_BASE_URL at an OpenAI-compatible gateway that serves
-# Muse Spark (Meta Model API, OpenRouter, Together, Fireworks, ...). Self-host:
-# run SGLang/vLLM (e.g. `python -m sglang.launch_server --model-path
-# meta-models/Muse-Spark-Open-816B-A42B`), set MUSE_SPARK_SELF_HOSTED=True and
-# MUSE_SPARK_BASE_URL to the local OpenAI-compatible endpoint.
-MUSE_SPARK_SELF_HOSTED = env.bool("MUSE_SPARK_SELF_HOSTED", default=False)
-MUSE_SPARK_API_KEY = env("MUSE_SPARK_API_KEY", default="")
-# Leave empty to use Meta's hosted API (or the local endpoint when self-hosted).
-MUSE_SPARK_BASE_URL = env("MUSE_SPARK_BASE_URL", default="")
-MUSE_SPARK_MODEL = env("MUSE_SPARK_MODEL", default="muse-spark-1.3")
-MUSE_SPARK_CONTEXT_WINDOW = env.int("MUSE_SPARK_CONTEXT_WINDOW", default=1048576)
-MUSE_SPARK_CHECKPOINT = env("MUSE_SPARK_CHECKPOINT", default="Muse-Spark-Open-816B-A42B")
 # Cap completion size so low-credit OpenRouter accounts are not blocked by model max (e.g. 16384).
 AI_MAX_TOKENS = env.int("AI_MAX_TOKENS", default=1024)
+# Global caps (0 = use each plan's allowance). They can only lower a plan limit.
+AI_MONTHLY_TOKEN_LIMIT = env.int("AI_MONTHLY_TOKEN_LIMIT", default=0)
+AI_DAILY_TOKEN_LIMIT = env.int("AI_DAILY_TOKEN_LIMIT", default=0)
 # Free org plan: monthly AI request cap and short completion budget
 FREE_AI_REQUEST_LIMIT = env.int("FREE_AI_REQUEST_LIMIT", default=5)
 FREE_AI_MAX_TOKENS = env.int("FREE_AI_MAX_TOKENS", default=180)

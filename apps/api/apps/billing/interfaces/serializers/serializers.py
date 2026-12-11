@@ -119,3 +119,8 @@ class OnlinePaymentCreateSerializer(serializers.Serializer):
     plan_code = serializers.CharField()
     method = serializers.ChoiceField(choices=["mtn_momo", "orange_money", "card"])
     phone = serializers.CharField(required=False, allow_blank=True, default="", max_length=32)
+
+
+class UsageLimitUpdateSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    daily_limit = serializers.IntegerField(min_value=0)

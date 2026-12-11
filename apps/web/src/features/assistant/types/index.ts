@@ -38,14 +38,10 @@ export type AssistantModelInfo = {
   model: string;
   provider: string;
   configured: boolean;
-  servingMode: string;
-  contextWindow: number;
-  parameters: { total: string; active: string };
-  inputModalities: string[];
-  outputModalities: string[];
-  languages: number;
-  license: string;
-  summary: string;
+  primary?: string;
+  fallbacks?: string[];
+  rotation?: boolean;
+  summary?: string;
 };
 
 export type SendMessageAttachment = {

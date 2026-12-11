@@ -37,7 +37,7 @@ class StubLLMProvider:
         return (
             f"[stub] {context}\n\n"
             f"Based on your request:\n> {preview}\n\n"
-            f"This is a stub response. Configure MUSE_SPARK_API_KEY or OPENAI_API_KEY "
+            f"This is a stub response. Configure OPENAI_API_KEY "
             f"for live generation."
         )
 
@@ -66,10 +66,10 @@ def _openai_failure_message(exc: BaseException) -> str:
 
 class OpenAILLMProvider:
     def __init__(self, api_key: str, model: str) -> None:
-        from infrastructure.ai.client import get_chat_client, resolve_chat_model
+        from infrastructure.ai.client import get_chat_client
 
         self.client = get_chat_client(api_key)
-        self.model = resolve_chat_model(model)
+        self.model = model
 
     def complete(
         self,
@@ -79,6 +79,8 @@ class OpenAILLMProvider:
         temperature: float = 0.4,
         max_tokens: int | None = None,
     ) -> str:
+        from infrastructure.ai.client import create_chat_completion
+
         messages: list[dict[str, str]] = []
         if system:
             messages.append({"role": "system", "content": system})
@@ -88,11 +90,8 @@ class OpenAILLMProvider:
             if max_tokens is not None
             else int(getattr(settings, "AI_MAX_TOKENS", 1024) or 1024)
         )
-        completion = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            temperature=temperature,
-            max_tokens=limit,
+        completion = create_chat_completion(
+            messages=messages, max_tokens=limit, temperature=temperature
         )
         return completion.choices[0].message.content or ""
 
@@ -122,12 +121,18 @@ class LLMService:
         from infrastructure.ai.quota import (
             blocked_upgrade_reply,
             evaluate_free_tier,
+            evaluate_token_quota,
             minimize_free_reply,
+            usage_limit_reply,
         )
 
         tier = evaluate_free_tier(organization_id) if organization_id else None
         if tier and tier.is_free and not tier.allowed:
             return blocked_upgrade_reply(prompt[:120], trial_expired=tier.trial_expired)
+        if organization_id:
+            quota = evaluate_token_quota(organization_id)
+            if not quota.allowed:
+                return usage_limit_reply(quota)
 
         tokens = max_tokens
         if tokens is None and tier is not None:

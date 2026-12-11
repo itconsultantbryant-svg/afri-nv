@@ -20,6 +20,7 @@ from apps.billing.interfaces.api.views import (
     RefundView,
     StartTrialView,
     SubscriptionView,
+    UsageLimitsView,
     UsageView,
     WinlibWebhookView,
 )
@@ -43,6 +44,7 @@ urlpatterns = [
     path("coupons/validate/", CouponValidateView.as_view(), name="coupon-validate"),
     path("refunds/", RefundView.as_view(), name="refunds"),
     path("usage/", UsageView.as_view(), name="usage"),
+    path("usage/limits/", UsageLimitsView.as_view(), name="usage-limits"),
     path("webhooks/dodo/", DodoWebhookView.as_view(), name="dodo-webhook"),
     path("webhooks/winlib/", WinlibWebhookView.as_view(), name="winlib-webhook"),
     path("payments/", OnlinePaymentCreateView.as_view(), name="online-payments"),

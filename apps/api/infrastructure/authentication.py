@@ -58,8 +58,7 @@ class OnboardingJWTAuthentication(JWTAuthentication):
             and subscription.trial_end > now
         )
         entitled = bool(
-            subscription
-            and (subscription.status == Subscription.Status.ACTIVE or trial_active)
+            subscription and (subscription.status == Subscription.Status.ACTIVE or trial_active)
         )
         # Cardless trials are entitled for the trial window when the deployment
         # allows starting without a card. Active plans still need a ready

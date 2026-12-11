@@ -96,9 +96,9 @@ class EmbeddingService:
         dimensions = int(settings.EMBEDDING_DIMENSIONS)
         api_key = getattr(settings, "OPENAI_API_KEY", "") or ""
         base_url = (getattr(settings, "OPENAI_BASE_URL", "") or "").lower()
-        # Meta Model API serves chat/completions only; use deterministic local
-        # embeddings so knowledge ingestion still works with a Meta-only key.
-        if api_key and "meta.ai" not in base_url:
+        # Meta Model API and OpenRouter serve chat/completions only; use
+        # deterministic local embeddings so knowledge ingestion still works.
+        if api_key and "meta.ai" not in base_url and "openrouter.ai" not in base_url:
             logger.info("embedding_provider", provider="openai")
             return OpenAIEmbeddingProvider(
                 api_key=api_key,
