@@ -385,7 +385,10 @@ AI_DEFAULT_MODEL = env("AI_DEFAULT_MODEL", default="gpt-4o-mini")
 AI_FALLBACK_MODELS = env.list("AI_FALLBACK_MODELS", default=["scaledown/toolcall:free"])
 
 # Cap completion size so low-credit OpenRouter accounts are not blocked by model max (e.g. 16384).
-AI_MAX_TOKENS = env.int("AI_MAX_TOKENS", default=1024)
+# Reasoning models share this budget with visible text, so keep room for both.
+AI_MAX_TOKENS = env.int("AI_MAX_TOKENS", default=3000)
+# Reasoning effort for models that support it (OpenRouter): minimal/low/medium/high.
+AI_REASONING_EFFORT = env("AI_REASONING_EFFORT", default="low")
 # Global caps (0 = use each plan's allowance). They can only lower a plan limit.
 AI_MONTHLY_TOKEN_LIMIT = env.int("AI_MONTHLY_TOKEN_LIMIT", default=0)
 AI_DAILY_TOKEN_LIMIT = env.int("AI_DAILY_TOKEN_LIMIT", default=0)

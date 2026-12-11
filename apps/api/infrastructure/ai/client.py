@@ -76,32 +76,69 @@ def rotated_chat_models() -> list[str]:
     return models[start:] + models[:start]
 
 
+TOOL_ONLY_MODEL_PREFIXES = ("scaledown/",)
+
+
+def _requires_tools(model: str) -> bool:
+    return model.startswith(TOOL_ONLY_MODEL_PREFIXES)
+
+
 def create_chat_completion(
     *,
     messages: list[dict[str, Any]],
     max_tokens: int | None = None,
     temperature: float = 0.4,
+    tools: list[dict[str, Any]] | None = None,
 ) -> Any:
-    """Create a completion, rotating through the configured models on failure."""
+    """Create a completion, rotating through the configured models.
+
+    Models that can only answer with a tool call are skipped unless ``tools``
+    is provided. A completion with no visible text (reasoning consumed the
+    whole budget) is treated as a failure so the next model can answer.
+    """
     client = get_chat_client()
     limit = (
         max_tokens
         if max_tokens is not None
-        else int(getattr(settings, "AI_MAX_TOKENS", 1024) or 1024)
+        else int(getattr(settings, "AI_MAX_TOKENS", 3000) or 3000)
     )
+    effort = (getattr(settings, "AI_REASONING_EFFORT", "") or "low").strip()
     errors: list[Exception] = []
+    last_completion: Any = None
     for model in rotated_chat_models():
+        if _requires_tools(model) and not tools:
+            continue
+        kwargs: dict[str, Any] = {
+            "model": resolve_chat_model(model),
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": limit,
+        }
+        if tools:
+            kwargs["tools"] = tools
+        if effort and not _requires_tools(model):
+            # OpenRouter forwards this only to reasoning-capable models and it
+            # leaves room for visible text inside max_tokens.
+            kwargs["extra_body"] = {"reasoning": {"effort": effort}}
         try:
-            return client.chat.completions.create(
-                model=resolve_chat_model(model),
-                messages=messages,
-                temperature=temperature,
-                max_tokens=limit,
-            )
+            completion = client.chat.completions.create(**kwargs)
         except Exception as exc:  # try the next configured model
             errors.append(exc)
             logger.warning("chat_model_failed model=%s error=%s", model, str(exc)[:200])
-    raise errors[-1]
+            continue
+        last_completion = completion
+        choice = (getattr(completion, "choices", None) or [None])[0]
+        message = getattr(choice, "message", None)
+        content = getattr(message, "content", "") or ""
+        tool_calls = getattr(message, "tool_calls", None)
+        if content.strip() or tool_calls:
+            return completion
+        logger.warning("chat_model_empty_response model=%s", model)
+    if last_completion is not None:
+        return last_completion
+    if errors:
+        raise errors[-1]
+    raise RuntimeError("No chat model is available for this request.")
 
 
 def resolve_openai_base_url(api_key: str | None = None) -> str | None:
