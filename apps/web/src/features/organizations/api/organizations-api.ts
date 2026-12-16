@@ -98,14 +98,16 @@ export function normalizeMembership(raw: Record<string, unknown>): OrganizationM
   const fullName =
     pickString(raw, "full_name", "fullName", "name") ||
     [first, last].filter(Boolean).join(" ").trim() ||
-    pickString(raw, "email") ||
+    pickString(raw, "user_email", "email") ||
     "Member";
+  const role = pickString(raw, "role") || "member";
   return {
     id: String(raw.id ?? ""),
     userId: String(raw.user_id ?? raw.userId ?? ""),
-    email: pickString(raw, "email") || undefined,
+    email: pickString(raw, "user_email", "email") || undefined,
     fullName,
-    role: pickString(raw, "role") || "member",
+    role: (role === "owner" || role === "admin" ? role : "member") as OrganizationMember["role"],
+    temporaryPassword: pickString(raw, "temporary_password", "temporaryPassword") || undefined,
   };
 }
 
@@ -153,15 +155,20 @@ export async function fetchMemberships(organizationId: string): Promise<Organiza
 
 export async function inviteMemberRequest(
   organizationId: string,
-  payload: { email: string; role: string },
-): Promise<unknown> {
+  payload: { email: string; role: string; fullName?: string },
+): Promise<OrganizationMember> {
   try {
-    return await api.post(API_ENDPOINTS.organizations.memberships(organizationId), {
-      email: payload.email,
-      role: payload.role === "viewer" ? "member" : payload.role,
-    });
+    const raw = await api.post<Record<string, unknown>>(
+      API_ENDPOINTS.organizations.memberships(organizationId),
+      {
+        email: payload.email,
+        role: payload.role === "viewer" ? "member" : payload.role,
+        full_name: payload.fullName ?? "",
+      },
+    );
+    return normalizeMembership(raw);
   } catch (error) {
-    notAvailable("Team invites", error);
+    notAvailable("Team members", error);
   }
 }
 
@@ -173,6 +180,22 @@ export async function removeMembershipRequest(
     await api.delete(API_ENDPOINTS.organizations.membershipDetail(organizationId, membershipId));
   } catch (error) {
     notAvailable("Member removal", error);
+  }
+}
+
+export async function updateMembershipRequest(
+  organizationId: string,
+  membershipId: string,
+  role: string,
+): Promise<OrganizationMember> {
+  try {
+    const raw = await api.patch<Record<string, unknown>>(
+      API_ENDPOINTS.organizations.membershipDetail(organizationId, membershipId),
+      { role },
+    );
+    return normalizeMembership(raw);
+  } catch (error) {
+    notAvailable("Access changes", error);
   }
 }
 

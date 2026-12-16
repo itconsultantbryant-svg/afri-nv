@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   useMemberships,
   useRemoveMembership,
+  useUpdateMembershipRole,
 } from "@/features/organizations/hooks/use-organizations";
 
 type MembersListProps = {
@@ -15,6 +16,7 @@ type MembersListProps = {
 export function MembersList({ organizationId }: MembersListProps) {
   const { data: members, isLoading } = useMemberships(organizationId);
   const remove = useRemoveMembership(organizationId);
+  const updateRole = useUpdateMembershipRole(organizationId);
 
   if (!organizationId) {
     return <p className="text-muted-foreground text-sm">Select a workspace to view members.</p>;
@@ -44,9 +46,24 @@ export function MembersList({ organizationId }: MembersListProps) {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Badge variant="secondary" className="capitalize">
-              {member.role}
-            </Badge>
+            {member.role === "owner" ? (
+              <Badge variant="secondary" className="capitalize">
+                owner
+              </Badge>
+            ) : (
+              <select
+                aria-label={`Access level for ${member.fullName}`}
+                value={member.role}
+                disabled={updateRole.isPending}
+                onChange={(event) =>
+                  updateRole.mutate({ membershipId: member.id, role: event.target.value })
+                }
+                className="border-input bg-background h-8 rounded-md border px-2 text-xs"
+              >
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+              </select>
+            )}
             {member.role !== "owner" ? (
               <Button
                 type="button"

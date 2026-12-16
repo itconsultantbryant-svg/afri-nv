@@ -113,6 +113,7 @@ export const ROUTES = {
   support: "/support",
   marketing: "/marketing",
   documents: "/documents",
+  creative: "/creative",
   reports: "/reports",
   meetings: "/meetings",
   agents: "/agents",
@@ -208,6 +209,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { title: "Knowledge", href: ROUTES.knowledge, icon: "BookOpen" },
       { title: "Documents", href: ROUTES.documents, icon: "FileText" },
+      { title: "Creative Studio", href: ROUTES.creative, icon: "Sparkles" },
       { title: "Meetings", href: ROUTES.meetings, icon: "Video" },
     ],
   },

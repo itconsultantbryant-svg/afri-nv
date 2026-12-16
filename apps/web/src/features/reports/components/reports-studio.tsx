@@ -19,6 +19,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ExportMenu } from "@/features/exports/components/export-menu";
 import {
   Dialog,
   DialogContent,
@@ -213,6 +214,13 @@ export function ReportsStudio() {
                 <p className="text-muted-foreground mt-1 text-sm">
                   {activeReport.periodStart} → {activeReport.periodEnd}
                 </p>
+                <ExportMenu
+                  className="mt-3"
+                  compact
+                  formats={["pdf", "docx", "pptx"]}
+                  title={activeReport.title}
+                  content={activeReport.content ?? ""}
+                />
               </header>
               <div className="markdown-body [&_blockquote]:border-primary/40 [&_blockquote]:text-muted-foreground [&_h2]:font-display [&_td]:border-border [&_th]:border-border space-y-3 text-sm [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:font-medium [&_ol]:list-decimal [&_ol]:pl-5 [&_table]:w-full [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc [&_ul]:pl-5">
                 <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>

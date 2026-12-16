@@ -173,21 +173,77 @@ class OrganizationService:
         self._require_role(actor_id, org_id, _ADMIN_ROLES)
         if self._orgs.get_by_id(org_id) is None:
             raise OrganizationNotFoundError()
-        existing = self._memberships.get(data.user_id, org_id)
+
+        email = (data.email or "").strip().lower()
+        if not email:
+            raise ValidationError("Email is required to add a team member.")
+        from apps.accounts.infrastructure.models import User
+
+        user = User.objects.filter(email__iexact=email).first()
+        temporary_password = ""
+        if user is None:
+            temporary_password = self._generate_password()
+            first_name, _, last_name = (data.full_name or "").strip().partition(" ")
+            user = User.objects.create_user(
+                email=email,
+                password=temporary_password,
+                first_name=first_name[:150],
+                last_name=last_name[:150],
+            )
+
+        existing = self._memberships.get(user.id, org_id)
         if existing:
             return self._membership_dto(existing)
         membership = self._memberships.create(
-            user_id=data.user_id,
+            user_id=user.id,
             organization_id=org_id,
             role=data.role,
         )
-        return self._membership_dto(membership)
+        result = self._membership_dto(membership)
+        result.temporary_password = temporary_password
+        return result
+
+    def update_member_role(
+        self, actor_id: UUID, org_id: UUID, membership_id: UUID, role: str
+    ) -> MembershipDTO:
+        self._require_role(actor_id, org_id, _ADMIN_ROLES)
+        if role not in {item.value for item in MembershipRole}:
+            raise ValidationError("Unknown role.")
+        membership = self._memberships.get_by_id(membership_id)
+        if membership is None or membership.organization_id != org_id:
+            raise MembershipNotFoundError()
+        if membership.role == MembershipRole.OWNER.value and role != membership.role:
+            owners = [
+                member
+                for member in self._memberships.list_for_organization(org_id)
+                if member.role == MembershipRole.OWNER.value
+            ]
+            if len(owners) <= 1:
+                raise ValidationError("Keep at least one owner in the workspace.")
+        membership.role = role
+        return self._membership_dto(self._memberships.update(membership))
+
+    @staticmethod
+    def _generate_password() -> str:
+        import secrets
+        import string
+
+        alphabet = string.ascii_letters + string.digits + "!@#$%"
+        return "".join(secrets.choice(alphabet) for _ in range(14))
 
     def remove_member(self, actor_id: UUID, org_id: UUID, membership_id: UUID) -> None:
         self._require_role(actor_id, org_id, _ADMIN_ROLES)
         membership = self._memberships.get_by_id(membership_id)
         if membership is None or membership.organization_id != org_id:
             raise MembershipNotFoundError()
+        if membership.role == MembershipRole.OWNER.value:
+            owners = [
+                member
+                for member in self._memberships.list_for_organization(org_id)
+                if member.role == MembershipRole.OWNER.value
+            ]
+            if len(owners) <= 1:
+                raise ValidationError("Keep at least one owner in the workspace.")
         self._memberships.delete(membership_id)
 
     def _require_member(self, user_id: UUID, org_id: UUID) -> MembershipEntity:
@@ -232,4 +288,6 @@ class OrganizationService:
             role=m.role,
             created_at=m.created_at,
             updated_at=m.updated_at,
+            user_email=m.user_email,
+            full_name=m.full_name,
         )

@@ -9,7 +9,15 @@ type TargetRect = {
   height: number;
 };
 
-export function GuideOverlay({ target, onMissing }: { target?: string; onMissing?: () => void }) {
+export function GuideOverlay({
+  target,
+  onMissing,
+  onDismiss,
+}: {
+  target?: string;
+  onMissing?: () => void;
+  onDismiss?: () => void;
+}) {
   const [rect, setRect] = useState<TargetRect | null>(null);
 
   useEffect(() => {
@@ -56,16 +64,23 @@ export function GuideOverlay({ target, onMissing }: { target?: string; onMissing
     };
   }, [onMissing, target]);
 
+  // Never block the page before the target is measured; a missing target
+  // used to leave an invisible, click-blocking backdrop forever.
+  if (!rect) return null;
+
   return (
     <>
-      <div className="fixed inset-0 z-[80] bg-black/45" aria-hidden />
-      {rect ? (
-        <div
-          className="border-primary pointer-events-none fixed z-[85] rounded-xl border-2 bg-transparent shadow-[0_0_0_4px_hsl(var(--primary)/0.2)] transition-all"
-          style={rect}
-          aria-hidden
-        />
-      ) : null}
+      <button
+        type="button"
+        aria-label="Close guide"
+        onClick={onDismiss}
+        className="fixed inset-0 z-[80] cursor-default bg-black/45"
+      />
+      <div
+        className="border-primary pointer-events-none fixed z-[85] rounded-xl border-2 bg-transparent shadow-[0_0_0_4px_hsl(var(--primary)/0.2)] transition-all"
+        style={rect}
+        aria-hidden
+      />
     </>
   );
 }

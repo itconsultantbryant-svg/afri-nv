@@ -28,6 +28,7 @@ from apps.organizations.interfaces.serializers.serializers import (
     OrganizationSerializer,
     OrganizationUpdateSerializer,
     OrganizationWriteSerializer,
+    UpdateMemberRoleSerializer,
 )
 
 
@@ -292,7 +293,11 @@ class MembershipListCreateView(APIView):
         membership = service.add_member(
             request.user.id,
             org_id,
-            AddMemberDTO(user_id=data["user_id"], role=data.get("role", "member")),
+            AddMemberDTO(
+                email=data["email"],
+                role=data.get("role", "member"),
+                full_name=data.get("full_name", ""),
+            ),
         )
         return Response(
             MembershipSerializer(membership).data,
@@ -302,6 +307,19 @@ class MembershipListCreateView(APIView):
 
 class MembershipDetailView(APIView):
     permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        request=UpdateMemberRoleSerializer,
+        responses={200: MembershipSerializer},
+        tags=["organizations"],
+    )
+    def patch(self, request: Request, org_id: UUID, membership_id: UUID) -> Response:
+        serializer = UpdateMemberRoleSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        membership = get_organization_service().update_member_role(
+            request.user.id, org_id, membership_id, serializer.validated_data["role"]
+        )
+        return Response(MembershipSerializer(membership).data)
 
     @extend_schema(responses={204: None}, tags=["organizations"])
     def delete(self, request: Request, org_id: UUID, membership_id: UUID) -> Response:

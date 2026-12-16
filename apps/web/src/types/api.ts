@@ -72,6 +72,8 @@ export type OrganizationMember = {
   email?: string;
   fullName: string;
   role: string;
+  /** Returned once when adding staff created a new login. */
+  temporaryPassword?: string;
 };
 
 export type Workflow = {

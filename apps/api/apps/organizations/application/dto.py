@@ -58,9 +58,14 @@ class MembershipDTO:
     role: str
     created_at: datetime
     updated_at: datetime
+    user_email: str = ""
+    full_name: str = ""
+    temporary_password: str = ""
 
 
 @dataclass(slots=True)
 class AddMemberDTO:
-    user_id: UUID
+    email: str
     role: str = "member"
+    full_name: str = ""
+    user_id: UUID | None = None

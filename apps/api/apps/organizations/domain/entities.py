@@ -47,3 +47,5 @@ class MembershipEntity:
     role: str
     created_at: datetime
     updated_at: datetime
+    user_email: str = ""
+    full_name: str = ""

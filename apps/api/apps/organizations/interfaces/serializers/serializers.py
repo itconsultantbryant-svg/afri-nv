@@ -71,11 +71,16 @@ class OrganizationSerializer(serializers.Serializer):
 
 
 class AddMemberSerializer(serializers.Serializer):
-    user_id = serializers.UUIDField()
+    email = serializers.EmailField()
+    full_name = serializers.CharField(required=False, allow_blank=True, default="", max_length=255)
     role = serializers.ChoiceField(
         choices=[r.value for r in MembershipRole],
         default=MembershipRole.MEMBER.value,
     )
+
+
+class UpdateMemberRoleSerializer(serializers.Serializer):
+    role = serializers.ChoiceField(choices=[r.value for r in MembershipRole])
 
 
 class MembershipSerializer(serializers.Serializer):
@@ -85,6 +90,9 @@ class MembershipSerializer(serializers.Serializer):
     role = serializers.CharField()
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
+    user_email = serializers.CharField(required=False, allow_blank=True)
+    full_name = serializers.CharField(required=False, allow_blank=True)
+    temporary_password = serializers.CharField(required=False, allow_blank=True)
 
     def to_representation(self, instance: MembershipDTO | dict) -> dict:
         if isinstance(instance, MembershipDTO):
@@ -95,5 +103,9 @@ class MembershipSerializer(serializers.Serializer):
                 "role": instance.role,
                 "created_at": instance.created_at,
                 "updated_at": instance.updated_at,
+                "user_email": instance.user_email,
+                "full_name": instance.full_name,
+                # Only present once, when a login was just created.
+                "temporary_password": instance.temporary_password,
             }
         return super().to_representation(instance)

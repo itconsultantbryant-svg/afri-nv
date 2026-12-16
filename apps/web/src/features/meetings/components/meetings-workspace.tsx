@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ExportMenu } from "@/features/exports/components/export-menu";
 import {
   Dialog,
   DialogContent,
@@ -126,6 +127,33 @@ export function MeetingsWorkspace() {
                       </a>
                     </Button>
                   ) : null}
+                  <ExportMenu
+                    compact
+                    className="mt-1 sm:mt-0"
+                    formats={["pptx"]}
+                    title={meeting.title}
+                    content={`Meeting: ${meeting.title}\nProvider: ${PROVIDER_LABELS[meeting.provider]}\nStarts: ${format(new Date(meeting.startsAt), "PPp")}\n${meeting.joinUrl ? `Join: ${meeting.joinUrl}` : ""}`}
+                    slides={[
+                      {
+                        title: meeting.title,
+                        bullets: [
+                          `Provider: ${PROVIDER_LABELS[meeting.provider]}`,
+                          `Starts: ${format(new Date(meeting.startsAt), "PPp")}`,
+                          meeting.joinUrl ? `Join: ${meeting.joinUrl}` : "Join link pending",
+                        ],
+                      },
+                      {
+                        title: "Agenda",
+                        bullets: [
+                          "Welcome and context",
+                          "Progress since the last meeting",
+                          "Decisions needed",
+                          "Owners and next steps",
+                        ],
+                      },
+                      { title: "Notes", bullets: ["", "", ""] },
+                    ]}
+                  />
                 </li>
               ))}
             </ul>

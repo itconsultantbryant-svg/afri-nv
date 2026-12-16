@@ -11,6 +11,7 @@ import {
   inviteMemberRequest,
   normalizeOrganization,
   removeMembershipRequest,
+  updateMembershipRequest,
 } from "@/features/organizations/api/organizations-api";
 import { useOrganizationsStore } from "@/features/organizations/stores/organizations-store";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
@@ -112,8 +113,12 @@ export function useInviteMember(organizationId: string | null) {
       }
       return inviteMemberRequest(organizationId, values);
     },
-    onSuccess: () => {
-      toast.success("Invite sent");
+    onSuccess: (member) => {
+      toast.success(
+        member.temporaryPassword
+          ? `${member.fullName} added. Share the temporary password shown below.`
+          : `${member.fullName} added to the workspace`,
+      );
     },
     onError: (error) => {
       toast.error(getErrorMessage(error));
@@ -137,6 +142,29 @@ export function useRemoveMembership(organizationId: string | null) {
     },
     onSuccess: () => {
       toast.success("Member removed");
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error));
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({
+        queryKey: organizationKeys.memberships(organizationId),
+      });
+    },
+  });
+}
+
+export function useUpdateMembershipRole(organizationId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ membershipId, role }: { membershipId: string; role: string }) => {
+      if (!organizationId) {
+        throw new Error("Select a workspace first.");
+      }
+      return updateMembershipRequest(organizationId, membershipId, role);
+    },
+    onSuccess: () => {
+      toast.success("Access updated");
     },
     onError: (error) => {
       toast.error(getErrorMessage(error));

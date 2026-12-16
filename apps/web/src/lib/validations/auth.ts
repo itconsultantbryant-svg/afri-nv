@@ -66,7 +66,8 @@ export const twoFactorSchema = z.object({
 
 export const inviteMemberSchema = z.object({
   email: z.string().min(1, "Email is required").email("Enter a valid email address"),
-  role: z.enum(["admin", "member", "viewer"]),
+  fullName: z.string().max(255).optional().or(z.literal("")),
+  role: z.enum(["admin", "member"]),
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;

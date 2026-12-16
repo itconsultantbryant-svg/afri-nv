@@ -89,6 +89,7 @@ LOCAL_APPS = [
     "apps.support",
     "apps.marketing",
     "apps.documents",
+    "apps.exports",
     "apps.reports",
     "apps.meetings",
     "apps.agents",

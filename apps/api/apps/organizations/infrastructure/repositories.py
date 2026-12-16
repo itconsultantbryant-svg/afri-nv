@@ -124,20 +124,22 @@ class DjangoOrganizationRepository(AbstractOrganizationRepository):
 class DjangoMembershipRepository(AbstractMembershipRepository):
     def get_by_id(self, membership_id: UUID) -> MembershipEntity | None:
         try:
-            m = Membership.objects.get(pk=membership_id)
+            m = Membership.objects.select_related("user").get(pk=membership_id)
         except Membership.DoesNotExist:
             return None
         return self._to_entity(m)
 
     def get(self, user_id: UUID, organization_id: UUID) -> MembershipEntity | None:
         try:
-            m = Membership.objects.get(user_id=user_id, organization_id=organization_id)
+            m = Membership.objects.select_related("user").get(
+                user_id=user_id, organization_id=organization_id
+            )
         except Membership.DoesNotExist:
             return None
         return self._to_entity(m)
 
     def list_for_organization(self, organization_id: UUID) -> list[MembershipEntity]:
-        qs = Membership.objects.filter(organization_id=organization_id)
+        qs = Membership.objects.filter(organization_id=organization_id).select_related("user")
         return [self._to_entity(m) for m in qs]
 
     def count_for_organization(self, organization_id: UUID) -> int:
@@ -162,6 +164,8 @@ class DjangoMembershipRepository(AbstractMembershipRepository):
 
     @staticmethod
     def _to_entity(m: Membership) -> MembershipEntity:
+        user = m.user
+        full_name = f"{user.first_name} {user.last_name}".strip()
         return MembershipEntity(
             id=m.id,
             user_id=m.user_id,
@@ -169,4 +173,6 @@ class DjangoMembershipRepository(AbstractMembershipRepository):
             role=m.role,
             created_at=m.created_at,
             updated_at=m.updated_at,
+            user_email=user.email,
+            full_name=full_name or user.email,
         )

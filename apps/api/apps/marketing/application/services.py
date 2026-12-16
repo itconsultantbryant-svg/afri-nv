@@ -362,39 +362,58 @@ class MarketingService:
         from infrastructure.external.meta_graph import MetaGraphClient
 
         results: dict = {}
+        media_urls = [str(url) for url in (post.media_urls or []) if str(url).strip()]
         for platform in platforms:
             conn = connected.get(platform)
             if conn is None and platform != "whatsapp":
                 results[platform] = {"ok": False, "error": "not_connected"}
                 continue
             token = (getattr(conn, "access_token", "") or "").strip() if conn else ""
+            if platform == "whatsapp" and not token:
+                token = (getattr(settings, "META_GRAPH_ACCESS_TOKEN", "") or "").strip()
             account = getattr(conn, "account_name", "WhatsApp Business") if conn else "WhatsApp"
             published_at = timezone.now().isoformat()
             graph = MetaGraphClient(token or None)
+            simulated_token = not token or token.startswith(("stub", "tok_"))
             live_result: dict | None = None
-            if (
-                platform in {"facebook", "instagram"}
-                and conn
-                and token
-                and not token.startswith(("stub", "tok_"))
-            ):
+
+            if platform == "facebook" and conn and not simulated_token:
                 live_result = graph.publish_page_post(
                     page_id=conn.account_id, message=post.content, access_token=token
                 )
-            elif platform == "whatsapp":
+            elif platform == "instagram" and conn and not simulated_token:
+                if not media_urls:
+                    live_result = {
+                        "ok": False,
+                        "error": "instagram_requires_a_public_image_url",
+                    }
+                else:
+                    live_result = graph.publish_instagram_media(
+                        ig_user_id=conn.account_id,
+                        caption=post.content,
+                        image_url=media_urls[0],
+                        access_token=token,
+                    )
+            elif platform == "whatsapp" and not simulated_token:
                 phone_id = getattr(settings, "META_WHATSAPP_PHONE_NUMBER_ID", "") or (
                     conn.account_id if conn else ""
                 )
                 to = getattr(settings, "META_WHATSAPP_DEFAULT_TO", "") or (
                     (conn.metadata or {}).get("to") if conn else ""
                 )
-                if phone_id and to and token and not token.startswith(("stub", "tok_")):
+                if phone_id and to:
                     live_result = graph.send_whatsapp_text(
                         phone_number_id=str(phone_id),
                         to=str(to),
                         body=post.content,
                         access_token=token,
                     )
+                else:
+                    live_result = {
+                        "ok": False,
+                        "error": "whatsapp_phone_number_and_recipient_required",
+                    }
+
             if live_result and live_result.get("ok") and not live_result.get("stub"):
                 results[platform] = {
                     "ok": True,
@@ -404,20 +423,31 @@ class MarketingService:
                     "published_at": published_at,
                     "account": account,
                 }
-            else:
-                # Local realtime stub when Graph is not configured or publish fails soft.
+            elif simulated_token:
+                # Local development only: clearly labelled simulation, never
+                # presented as a real post.
                 results[platform] = {
                     "ok": True,
                     "live_graph": False,
-                    "external_id": f"{platform}_{uuid4().hex[:10]}",
+                    "simulated": True,
+                    "external_id": f"simulated_{platform}_{uuid4().hex[:10]}",
                     "published_at": published_at,
                     "account": account,
-                    "graph_error": (live_result or {}).get("error") if live_result else None,
+                    "note": "Simulated locally: no Meta credentials configured.",
+                }
+            else:
+                # A real attempt failed: report it honestly.
+                results[platform] = {
+                    "ok": False,
+                    "live_graph": True,
+                    "published_at": published_at,
+                    "account": account,
+                    "error": (live_result or {}).get("error") or "publish_failed",
                 }
         post.results = results
         post.status = (
             SocialPost.Status.PUBLISHED
-            if any(r.get("ok") for r in results.values())
+            if any(r.get("ok") and not r.get("simulated") for r in results.values())
             else SocialPost.Status.FAILED
         )
         post.published_at = timezone.now()

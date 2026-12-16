@@ -67,6 +67,40 @@ class MetaGraphClient:
             logger.warning("meta_graph.publish_page_post failed: %s", exc)
             return {"ok": False, "stub": False, "error": str(exc)[:500]}
 
+    def publish_instagram_media(
+        self,
+        *,
+        ig_user_id: str,
+        caption: str,
+        image_url: str,
+        access_token: str | None = None,
+    ) -> dict[str, Any]:
+        """Publish an image post to an Instagram Business account (2-step)."""
+        tok = (access_token or self.access_token or "").strip()
+        if not tok or not ig_user_id or not image_url:
+            return {"ok": False, "stub": True, "error": "missing_instagram_params"}
+        try:
+            container = self._post(
+                f"/{ig_user_id}/media",
+                {"image_url": image_url, "caption": caption, "access_token": tok},
+            )
+            creation_id = str(container.get("id") or "")
+            if not creation_id:
+                return {"ok": False, "stub": False, "error": "instagram_container_failed"}
+            published = self._post(
+                f"/{ig_user_id}/media_publish",
+                {"creation_id": creation_id, "access_token": tok},
+            )
+            return {
+                "ok": True,
+                "stub": False,
+                "external_id": str(published.get("id") or creation_id),
+                "raw": published,
+            }
+        except Exception as exc:
+            logger.warning("meta_graph.publish_instagram_media failed: %s", exc)
+            return {"ok": False, "stub": False, "error": str(exc)[:500]}
+
     def send_whatsapp_text(
         self,
         *,

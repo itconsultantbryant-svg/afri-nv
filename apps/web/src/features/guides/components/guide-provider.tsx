@@ -62,10 +62,12 @@ export function GuideProvider({ children }: { children: React.ReactNode }) {
   const currentStep = guide?.steps[Math.min(stepIndex, (guide?.steps.length ?? 1) - 1)];
   const isLast = Boolean(guide && stepIndex >= guide.steps.length - 1);
   const handleMissingTarget = useCallback(() => {
-    if (!currentStep?.optional || !guide) return;
+    // Always resolve a missing target: advance, or finish on the last step.
+    // Otherwise the overlay stays open with nothing to point at.
+    if (!guide) return;
     if (stepIndex >= guide.steps.length - 1) finish();
     else setStepIndex((value) => value + 1);
-  }, [currentStep?.optional, finish, guide, stepIndex]);
+  }, [finish, guide, stepIndex]);
   const placementClass =
     currentStep?.placement === "top"
       ? "top-4 left-1/2 -translate-x-1/2"
@@ -80,7 +82,11 @@ export function GuideProvider({ children }: { children: React.ReactNode }) {
       {children}
       {active && guide && currentStep ? (
         <>
-          <GuideOverlay target={currentStep.target} onMissing={handleMissingTarget} />
+          <GuideOverlay
+            target={currentStep.target}
+            onMissing={handleMissingTarget}
+            onDismiss={close}
+          />
           <section
             className={`border-border bg-card fixed z-[90] w-[calc(100%-2rem)] max-w-sm rounded-2xl border p-5 shadow-2xl ${placementClass}`}
             role="dialog"
