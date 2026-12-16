@@ -384,6 +384,8 @@ AI_DEFAULT_PROVIDER = env("AI_DEFAULT_PROVIDER", default="openai")
 AI_DEFAULT_MODEL = env("AI_DEFAULT_MODEL", default="gpt-4o-mini")
 # Fallback chat models tried in rotation when the primary fails.
 AI_FALLBACK_MODELS = env.list("AI_FALLBACK_MODELS", default=["scaledown/toolcall:free"])
+# OpenRouter image model used by the Creative Studio (needs paid credits).
+AI_IMAGE_MODEL = env("AI_IMAGE_MODEL", default="tencent/hy-image-v3.5-preview")
 
 # Cap completion size so low-credit OpenRouter accounts are not blocked by model max (e.g. 16384).
 # Reasoning models share this budget with visible text, so keep room for both.

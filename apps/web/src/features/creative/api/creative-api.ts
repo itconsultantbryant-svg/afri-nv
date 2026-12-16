@@ -31,3 +31,37 @@ export async function generateCreativeImage(
   }
   return response.blob();
 }
+
+export type AiImageInput = {
+  prompt: string;
+  aspectRatio: string;
+  resolution: string;
+};
+
+/** Generate an AI image through OpenRouter (paid image model). */
+export async function generateAiImage(input: AiImageInput, organizationId: string): Promise<Blob> {
+  const response = await fetch(`${API_URL.replace(/\/$/, "")}/exports/ai-image/`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${getAccessToken() ?? ""}`,
+    },
+    body: JSON.stringify({
+      organization_id: organizationId,
+      prompt: input.prompt,
+      aspect_ratio: input.aspectRatio,
+      resolution: input.resolution,
+    }),
+  });
+  if (!response.ok) {
+    let message = "The image could not be generated.";
+    try {
+      const body = (await response.json()) as { error?: { message?: string } };
+      message = body?.error?.message || message;
+    } catch {
+      // keep the default message
+    }
+    throw new Error(message);
+  }
+  return response.blob();
+}
