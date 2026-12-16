@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 from django.conf import settings
@@ -149,34 +150,41 @@ class MeetingService:
         if provider not in {p.value for p in CalendarProvider}:
             raise InvalidCalendarProviderError()
         frontend = getattr(settings, "FRONTEND_URL", "http://localhost:3000")
-        client_ids = {
-            "google": getattr(settings, "GOOGLE_CALENDAR_CLIENT_ID", "") or "stub-google-client",
-            "microsoft": getattr(settings, "MICROSOFT_CLIENT_ID", "") or "stub-ms-client",
-        }
-        auth_urls = {
-            "google": (
-                "https://accounts.google.com/o/oauth2/v2/auth"
-                f"?client_id={client_ids['google']}"
-                f"&redirect_uri={frontend}/calendar/callback"
-                "&response_type=code&scope=calendar"
-                f"&state={organization_id}:{actor_id}:google"
-            ),
-            "microsoft": (
-                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
-                f"?client_id={client_ids['microsoft']}"
-                f"&redirect_uri={frontend}/calendar/callback"
-                "&response_type=code&scope=Calendars.ReadWrite"
-                f"&state={organization_id}:{actor_id}:microsoft"
-            ),
-        }
+        client_id = (
+            getattr(settings, "GOOGLE_CALENDAR_CLIENT_ID", "")
+            if provider == "google"
+            else getattr(settings, "MICROSOFT_CLIENT_ID", "")
+        )
+        if not client_id:
+            # Never send users to a provider with a fake client id.
+            return {
+                "provider": provider,
+                "oauth_url": "",
+                "stub": True,
+                "message": (
+                    "Calendar sign-in is not configured yet. Add the OAuth client ID "
+                    "and secret on the API."
+                ),
+            }
+        scope = "calendar" if provider == "google" else "Calendars.ReadWrite"
+        authorize_url = (
+            "https://accounts.google.com/o/oauth2/v2/auth"
+            if provider == "google"
+            else "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+        )
+        query = urlencode(
+            {
+                "client_id": client_id,
+                "redirect_uri": f"{frontend}/calendar/callback",
+                "response_type": "code",
+                "scope": scope,
+                "state": f"{organization_id}:{actor_id}:{provider}",
+            }
+        )
         return {
             "provider": provider,
-            "oauth_url": auth_urls[provider],
-            "stub": not bool(
-                getattr(settings, "GOOGLE_CALENDAR_CLIENT_ID", "")
-                if provider == "google"
-                else getattr(settings, "MICROSOFT_CLIENT_ID", "")
-            ),
+            "oauth_url": f"{authorize_url}?{query}",
+            "stub": False,
         }
 
     def calendar_callback(self, actor_id: UUID, data: dict) -> CalendarConnectionDTO:

@@ -85,16 +85,17 @@ export function useConnectCalendar() {
   return useMutation({
     mutationFn: (provider: "google" | "microsoft") => connectCalendar(provider, orgId),
     onSuccess: (data, provider) => {
-      const oauthUrl =
-        data && typeof data === "object" && "oauthUrl" in data
-          ? String((data as { oauthUrl?: string }).oauthUrl || "")
-          : "";
-      if (oauthUrl) {
-        window.open(oauthUrl, "_blank", "noopener,noreferrer");
-        toast.message("Complete calendar authorization in the new tab");
-      } else {
-        toast.success(`${provider === "google" ? "Google" : "Microsoft"} calendar connected`);
+      const label = provider === "google" ? "Google Calendar" : "Microsoft Calendar";
+      const payload = (data ?? {}) as { oauthUrl?: string; stub?: boolean; message?: string };
+      if (payload.stub || !payload.oauthUrl) {
+        toast.error(
+          payload.message ??
+            `${label} is not configured yet. Add its OAuth client ID and secret on the API.`,
+        );
+        return;
       }
+      window.open(payload.oauthUrl, "_blank", "noopener,noreferrer");
+      toast.message("Complete calendar authorization in the new tab");
       void queryClient.invalidateQueries({
         queryKey: meetingKeys.connections(orgId),
       });

@@ -18,7 +18,9 @@ from apps.organizations.infrastructure.dependencies import get_organization_serv
 @pytest.mark.unit
 def test_meetings_create_and_link() -> None:
     auth = get_auth_service()
-    user = auth.register(RegisterUserDTO(email="meetings@novixa.ai", password="securepass123")).user
+    user, _tokens = auth.register(
+        RegisterUserDTO(email="meetings@novixa.ai", password="securepass123")
+    )
     org = get_organization_service().create(
         user.id, CreateOrganizationDTO(name="Meet Org", slug="meet-org")
     )
