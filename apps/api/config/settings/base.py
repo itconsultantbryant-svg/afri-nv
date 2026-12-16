@@ -497,6 +497,8 @@ WINLIB_API_KEY = env("WINLIB_API_KEY", default="")
 WINLIB_BASE_URL = env("WINLIB_BASE_URL", default="https://winaggregator.com/api/v1")
 WINLIB_WEBHOOK_SECRET = env("WINLIB_WEBHOOK_SECRET", default="")
 WINLIB_TIMEOUT = env.int("WINLIB_TIMEOUT", default=20)
+# Admin gets an SMS for every new signup (empty disables).
+ADMIN_NOTIFICATION_PHONE = env("ADMIN_NOTIFICATION_PHONE", default="0775592486")
 # Sender ID shown on SMS (1-10 ASCII letters/digits; empty uses the configured one).
 WINLIB_SMS_SENDER_ID = env("WINLIB_SMS_SENDER_ID", default="")
 

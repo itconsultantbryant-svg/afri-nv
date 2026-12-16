@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -16,6 +17,7 @@ from apps.accounts.application.dto import (
     RegisterUserDTO,
     UpdateProfileDTO,
 )
+from apps.accounts.application.notifications import notify_admin_new_user
 from apps.accounts.infrastructure.dependencies import get_auth_service
 from apps.accounts.interfaces.serializers.serializers import (
     ChangePasswordSerializer,
@@ -102,6 +104,16 @@ class RegisterView(APIView):
             plan_payload = dict(PlanSerializer(selected_plan).data)
             plan_payload["tagline"] = (selected_plan.features or {}).get("tagline", "")
             payload["selected_plan"] = plan_payload
+        signup_name = f"{first_name} {last_name}".strip() or user.email
+        signup_org = (payload["organization"] or {}).get("name", "")
+        signup_plan = selected_plan.name if selected_plan is not None else "Free"
+        transaction.on_commit(
+            lambda: notify_admin_new_user(
+                name=signup_name,
+                organization=signup_org,
+                subscription=signup_plan,
+            )
+        )
         return Response(payload, status=status.HTTP_201_CREATED)
 
 
@@ -162,12 +174,21 @@ class PhoneOTPVerifyView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         user, tokens, created = get_auth_service().verify_phone_otp(data["phone"], data["code"])
+        organization = _ensure_organization(user)
         payload = {
             "user": _absolute_avatar(request, UserSerializer(user).data),
-            "organization": _ensure_organization(user),
+            "organization": organization,
             "tokens": TokenPairSerializer(tokens).data,
             "is_new_user": created,
         }
+        if created:
+            signup_name = f"{user.first_name} {user.last_name}".strip() or user.email
+            signup_org = (organization or {}).get("name", "")
+            transaction.on_commit(
+                lambda: notify_admin_new_user(
+                    name=signup_name, organization=signup_org, subscription="Free"
+                )
+            )
         return Response(
             payload,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
@@ -221,6 +242,17 @@ class GoogleSocialAuthView(APIView):
             plan_payload = dict(PlanSerializer(selected_plan).data)
             plan_payload["tagline"] = (selected_plan.features or {}).get("tagline", "")
             payload["selected_plan"] = plan_payload
+        if created:
+            signup_name = f"{user.first_name} {user.last_name}".strip() or user.email
+            signup_org = (payload["organization"] or {}).get("name", "")
+            signup_plan = selected_plan.name if selected_plan is not None else "Free"
+            transaction.on_commit(
+                lambda: notify_admin_new_user(
+                    name=signup_name,
+                    organization=signup_org,
+                    subscription=signup_plan,
+                )
+            )
         return Response(
             payload,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
