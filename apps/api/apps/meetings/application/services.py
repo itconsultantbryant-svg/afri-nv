@@ -188,20 +188,72 @@ class MeetingService:
         }
 
     def calendar_callback(self, actor_id: UUID, data: dict) -> CalendarConnectionDTO:
+        import httpx
+        from django.conf import settings
+
+        from apps.core.domain.exceptions import ServiceUnavailableError, ValidationError
+
         organization_id = data["organization_id"]
         self._require_member(actor_id, organization_id)
         provider = data.get("provider", CalendarProvider.GOOGLE.value)
         if provider not in {p.value for p in CalendarProvider}:
             raise InvalidCalendarProviderError()
+        code = (data.get("code") or "").strip()
+        frontend = (getattr(settings, "FRONTEND_URL", "") or "http://localhost:3000").rstrip("/")
+        if provider == "google":
+            client_id = getattr(settings, "GOOGLE_CALENDAR_CLIENT_ID", "")
+            client_secret = getattr(settings, "GOOGLE_CALENDAR_CLIENT_SECRET", "")
+            token_url = "https://oauth2.googleapis.com/token"
+            payload = {
+                "code": code,
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "redirect_uri": f"{frontend}/calendar/callback",
+                "grant_type": "authorization_code",
+            }
+        else:
+            client_id = getattr(settings, "MICROSOFT_CLIENT_ID", "")
+            client_secret = getattr(settings, "MICROSOFT_CLIENT_SECRET", "")
+            token_url = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+            payload = {
+                "code": code,
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "redirect_uri": f"{frontend}/calendar/callback",
+                "grant_type": "authorization_code",
+                "scope": "Calendars.ReadWrite offline_access",
+            }
+        if not code:
+            raise ValidationError("Google/Microsoft returned no authorization code.")
+        if not client_id or not client_secret:
+            raise ServiceUnavailableError(
+                "Calendar sign-in is not configured. Add the OAuth client ID and secret on the API."
+            )
+        try:
+            response = httpx.post(token_url, data=payload, timeout=20)
+            response.raise_for_status()
+            tokens = response.json()
+        except Exception as exc:
+            raise ServiceUnavailableError(
+                "Calendar authorization could not be completed. Try connecting again."
+            ) from exc
+        access_token = str(tokens.get("access_token") or "")
+        if not access_token:
+            raise ServiceUnavailableError("The calendar provider returned no access token.")
+        expires_in = int(tokens.get("expires_in") or 3600)
         conn = CalendarConnection.objects.create(
             organization_id=organization_id,
             user_id=actor_id,
             provider=provider,
             status=CalendarConnection.Status.ACTIVE,
-            access_token=encrypt_value(data.get("code", "stub-access-token")),
-            refresh_token=encrypt_value("stub-refresh-token"),
-            metadata={"stub": True, "code_received": bool(data.get("code"))},
-            expires_at=timezone.now() + timedelta(hours=1),
+            access_token=encrypt_value(access_token),
+            refresh_token=encrypt_value(str(tokens.get("refresh_token") or "")),
+            metadata={
+                "stub": False,
+                "scope": str(tokens.get("scope") or ""),
+                "token_type": str(tokens.get("token_type") or ""),
+            },
+            expires_at=timezone.now() + timedelta(seconds=expires_in),
         )
         return self._connection_dto(conn)
 
