@@ -101,6 +101,12 @@ def generate_image(
             raise ImageGenerationError(
                 "The AI key cannot use image generation. Check the OpenRouter key."
             )
+        if response.status_code == 404:
+            raise ImageGenerationError(
+                "The configured image model is not available. Check AI_IMAGE_MODEL."
+            )
+        if response.status_code == 429:
+            raise ImageGenerationError("The image model is busy. Try again in a moment.")
         logger.warning("image_generation_failed status=%s", response.status_code)
         raise ImageGenerationError(message or "The image could not be generated.")
 
@@ -113,14 +119,29 @@ def generate_image(
         raise ImageGenerationError("The image service returned no image.")
     item = items[0] if isinstance(items[0], dict) else {}
     encoded = item.get("b64_json") or item.get("b64Json") or ""
-    if not encoded:
-        raise ImageGenerationError("The image service returned no image data.")
-    try:
-        content = base64.b64decode(encoded)
-    except (binascii.Error, ValueError) as exc:
-        raise ImageGenerationError("The image data was corrupted.") from exc
-    return {
-        "content": content,
-        "content_type": "image/png",
-        "model": payload["model"],
-    }
+    if encoded:
+        try:
+            content = base64.b64decode(encoded)
+        except (binascii.Error, ValueError) as exc:
+            raise ImageGenerationError("The image data was corrupted.") from exc
+        return {
+            "content": content,
+            "content_type": "image/png",
+            "model": payload["model"],
+        }
+    # Some models return a hosted URL instead of base64; fetch it server-side
+    # so the browser always receives image bytes.
+    url = str(item.get("url") or "")
+    if url:
+        try:
+            image_response = httpx.get(url, timeout=90, follow_redirects=True)
+            image_response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise ImageGenerationError("The generated image could not be downloaded.") from exc
+        content_type = image_response.headers.get("content-type", "image/png").split(";")[0].strip()
+        return {
+            "content": image_response.content,
+            "content_type": content_type or "image/png",
+            "model": payload["model"],
+        }
+    raise ImageGenerationError("The image service returned no image data.")

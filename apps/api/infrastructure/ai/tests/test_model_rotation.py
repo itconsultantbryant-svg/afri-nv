@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from django.test import override_settings
 
 from infrastructure.ai.catalog import model_catalog, model_info
@@ -9,60 +10,48 @@ from infrastructure.ai.client import (
     rotated_chat_models,
 )
 
+PRIMARY = "nvidia/nemotron-3.5-super-vl:free"
+FALLBACK = "nvidia/nemotron-3-ultra-550b-a55b:free"
+
 
 @override_settings(
     AI_PROVIDER="openai",
     OPENAI_API_KEY="sk-or-v1-test",
     OPENAI_BASE_URL="https://openrouter.ai/api/v1",
-    AI_DEFAULT_MODEL="meta/muse-ember-1.1:free",
-    AI_FALLBACK_MODELS=["scaledown/toolcall:free"],
+    AI_DEFAULT_MODEL=PRIMARY,
+    AI_FALLBACK_MODELS=[FALLBACK],
 )
 def test_openrouter_config_and_candidates() -> None:
     config = resolve_chat_config()
 
     assert config.provider == "openrouter"
     assert config.base_url == "https://openrouter.ai/api/v1"
-    assert chat_model_candidates() == [
-        "meta/muse-ember-1.1:free",
-        "scaledown/toolcall:free",
-    ]
+    assert chat_model_candidates() == [PRIMARY, FALLBACK]
 
 
-@override_settings(
-    AI_DEFAULT_MODEL="meta/muse-ember-1.1:free",
-    AI_FALLBACK_MODELS=["scaledown/toolcall:free"],
-)
+@override_settings(AI_DEFAULT_MODEL=PRIMARY, AI_FALLBACK_MODELS=[FALLBACK])
 def test_rotation_alternates_primary_model() -> None:
     first = rotated_chat_models()
     second = rotated_chat_models()
 
     assert first[0] != second[0]
-    assert (
-        set(first)
-        == set(second)
-        == {
-            "meta/muse-ember-1.1:free",
-            "scaledown/toolcall:free",
-        }
-    )
+    assert set(first) == set(second) == {PRIMARY, FALLBACK}
 
 
-def test_model_catalog_lists_both_openrouter_models() -> None:
-    ids = {item["id"] for item in model_catalog()}
+@override_settings(AI_DEFAULT_MODEL=PRIMARY, AI_FALLBACK_MODELS=[FALLBACK])
+def test_model_catalog_follows_settings() -> None:
+    ids = [item["id"] for item in model_catalog()]
 
-    assert ids == {"meta/muse-ember-1.1:free", "scaledown/toolcall:free"}
+    assert ids == [PRIMARY, FALLBACK]
 
 
-@override_settings(
-    AI_DEFAULT_MODEL="meta/muse-ember-1.1:free",
-    AI_FALLBACK_MODELS=["scaledown/toolcall:free"],
-)
+@override_settings(AI_DEFAULT_MODEL=PRIMARY, AI_FALLBACK_MODELS=[FALLBACK])
 def test_model_info_returns_rotation_metadata() -> None:
-    info = model_info(configured=True, provider="openrouter", model_id="meta/muse-ember-1.1:free")
+    info = model_info(configured=True, provider="openrouter", model_id=PRIMARY)
 
     assert info["configured"] is True
-    assert info["primary"] == "meta/muse-ember-1.1:free"
-    assert info["fallbacks"] == ["scaledown/toolcall:free"]
+    assert info["primary"] == PRIMARY
+    assert info["fallbacks"] == [FALLBACK]
     assert info["rotation"] is True
 
 
@@ -72,7 +61,6 @@ class _FakeCompletions:
         self.calls: list[str] = []
 
     def create(self, **kwargs):
-
         model = kwargs["model"]
         self.calls.append(model)
         behavior = self.behaviors.get(model)
@@ -96,7 +84,7 @@ def _completion(text: str):
 
 
 @override_settings(
-    AI_DEFAULT_MODEL="meta/muse-ember-1.1:free",
+    AI_DEFAULT_MODEL=PRIMARY,
     AI_FALLBACK_MODELS=["scaledown/toolcall:free"],
     AI_REASONING_EFFORT="low",
 )
@@ -108,7 +96,7 @@ def test_tool_only_model_is_skipped_without_tools(monkeypatch) -> None:
     monkeypatch.setattr(ai_client, "_model_rotation", itertools.count())
     fake = _FakeClient(
         {
-            "meta/muse-ember-1.1:free": _completion("hello"),
+            PRIMARY: _completion("hello"),
             "scaledown/toolcall:free": RuntimeError("tools required"),
         }
     )
@@ -117,11 +105,11 @@ def test_tool_only_model_is_skipped_without_tools(monkeypatch) -> None:
     result = ai_client.create_chat_completion(messages=[{"role": "user", "content": "hi"}])
 
     assert result.choices[0].message.content == "hello"
-    assert fake.chat.completions.calls == ["meta/muse-ember-1.1:free"]
+    assert fake.chat.completions.calls == [PRIMARY]
 
 
 @override_settings(
-    AI_DEFAULT_MODEL="meta/muse-ember-1.1:free",
+    AI_DEFAULT_MODEL=PRIMARY,
     AI_FALLBACK_MODELS=["scaledown/toolcall:free"],
     AI_REASONING_EFFORT="low",
 )
@@ -134,7 +122,7 @@ def test_empty_reasoning_reply_falls_through_to_next_model(monkeypatch) -> None:
     tools = [{"type": "function", "function": {"name": "lookup", "parameters": {}}}]
     fake = _FakeClient(
         {
-            "meta/muse-ember-1.1:free": _completion(""),
+            PRIMARY: _completion(""),
             "scaledown/toolcall:free": _completion("tool answer"),
         }
     )
@@ -145,7 +133,9 @@ def test_empty_reasoning_reply_falls_through_to_next_model(monkeypatch) -> None:
     )
 
     assert result.choices[0].message.content == "tool answer"
-    assert fake.chat.completions.calls == [
-        "meta/muse-ember-1.1:free",
-        "scaledown/toolcall:free",
-    ]
+    assert fake.chat.completions.calls == [PRIMARY, "scaledown/toolcall:free"]
+
+
+@pytest.mark.parametrize("model", [PRIMARY, FALLBACK])
+def test_default_models_are_free_openrouter_slugs(model: str) -> None:
+    assert model.endswith(":free")
