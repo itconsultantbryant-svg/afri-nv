@@ -260,6 +260,7 @@ function SocialConnectionsPanel() {
   const disconnect = useDisconnectSocial();
   const [platform, setPlatform] = useState<SocialPlatform>("facebook");
   const [accountName, setAccountName] = useState("");
+  const [accountId, setAccountId] = useState("");
   const [accessToken, setAccessToken] = useState("");
 
   return (
@@ -273,11 +274,13 @@ function SocialConnectionsPanel() {
             {
               platform,
               accountName: accountName.trim(),
+              accountId: accountId.trim() || undefined,
               accessToken: accessToken.trim() || undefined,
             },
             {
               onSuccess: () => {
                 setAccountName("");
+                setAccountId("");
                 setAccessToken("");
               },
             },
@@ -285,9 +288,9 @@ function SocialConnectionsPanel() {
         }}
       >
         <p className="text-muted-foreground text-sm">
-          Connect Facebook, Instagram, WhatsApp and other channels. Paste a Meta Graph / WhatsApp
-          Cloud token for live verify; without a token we still mark the channel connected in
-          realtime for local workflows.
+          Connect Facebook, Instagram, or WhatsApp with a Meta Graph / WhatsApp Cloud token. Use the
+          Facebook Page ID, the Instagram business account ID, or the WhatsApp phone number ID as
+          the account ID.
         </p>
         <div className="grid gap-3 md:grid-cols-2">
           <div className="space-y-1.5">
@@ -314,7 +317,17 @@ function SocialConnectionsPanel() {
             />
           </div>
           <div className="space-y-1.5 md:col-span-2">
-            <Label htmlFor="social-token">Access token (optional)</Label>
+            <Label htmlFor="social-account-id">Account / Page / Phone number ID</Label>
+            <Input
+              id="social-account-id"
+              value={accountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              placeholder="Page ID, Instagram business ID, or WhatsApp phone number ID"
+              autoComplete="off"
+            />
+          </div>
+          <div className="space-y-1.5 md:col-span-2">
+            <Label htmlFor="social-token">Access token</Label>
             <Input
               id="social-token"
               value={accessToken}
