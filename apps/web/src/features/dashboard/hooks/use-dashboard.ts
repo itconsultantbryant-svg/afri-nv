@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  fetchActionInsights,
   fetchDashboardStats,
   fetchNotifications,
   getDemoDashboardStats,
@@ -17,6 +18,7 @@ export const dashboardKeys = {
   all: ["dashboard"] as const,
   stats: (orgId: string | null) => [...dashboardKeys.all, "stats", orgId] as const,
   notifications: () => [...dashboardKeys.all, "notifications"] as const,
+  insights: (orgId: string | null) => [...dashboardKeys.all, "insights", orgId] as const,
 };
 
 export function useDashboardStats() {
@@ -72,5 +74,17 @@ export function useMarkAllNotificationsRead() {
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: dashboardKeys.notifications() });
     },
+  });
+}
+
+export function useActionInsights() {
+  const orgId = useActiveOrganizationId();
+  return useQuery({
+    queryKey: dashboardKeys.insights(orgId),
+    queryFn: () => fetchActionInsights(orgId),
+    enabled: Boolean(orgId),
+    refetchInterval: 15000,
+    refetchIntervalInBackground: false,
+    staleTime: 10000,
   });
 }

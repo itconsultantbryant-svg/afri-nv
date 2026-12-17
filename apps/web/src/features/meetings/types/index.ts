@@ -54,3 +54,21 @@ export type CreateBookingLinkInput = {
   durationMinutes: number;
   slug?: string;
 };
+
+export type CreateCalendarEventInput = {
+  title: string;
+  startsAt: string;
+  endsAt?: string;
+  description?: string;
+  attendees?: string[];
+  reminderMinutes?: number;
+  meetingId?: string;
+};
+
+export type CalendarEventResult = {
+  eventId: string;
+  htmlLink: string;
+  meetLink: string;
+  start: string;
+  end: string;
+};

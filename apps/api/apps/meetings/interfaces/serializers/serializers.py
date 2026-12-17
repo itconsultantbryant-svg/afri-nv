@@ -162,3 +162,16 @@ class ReminderSerializer(serializers.Serializer):
     sent_at = serializers.DateTimeField(allow_null=True)
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
+
+
+class CalendarEventSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    title = serializers.CharField(max_length=255)
+    starts_at = serializers.DateTimeField()
+    ends_at = serializers.DateTimeField(required=False)
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+    attendees = serializers.ListField(child=serializers.EmailField(), required=False, default=list)
+    reminder_minutes = serializers.IntegerField(
+        required=False, min_value=0, max_value=40320, default=15
+    )
+    meeting_id = serializers.UUIDField(required=False, allow_null=True)

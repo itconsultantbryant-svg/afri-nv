@@ -24,6 +24,9 @@ export function useAnalyticsOverview() {
     queryKey: analyticsKeys.overview(orgId),
     queryFn: () => fetchAnalyticsOverview(orgId),
     enabled: canFetch,
+    // Keep the dashboard live while it is open.
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
     retry: (failureCount, error) => {
       const status = (error as { status?: number })?.status;
       if (status === 401 || status === 403) return false;

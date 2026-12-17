@@ -1,5 +1,6 @@
 import { api } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
+import { ApiError } from "@/lib/api/errors";
 import { pickIso, pickNumber, pickString, unwrapList, withOrg } from "@/lib/api/org";
 import { isDemoMode } from "@/lib/constants";
 import type {
@@ -217,6 +218,15 @@ export async function uploadKnowledgeDocument(
   const form = new FormData();
   form.append("file", file);
   if (organizationId) form.append("organization_id", organizationId);
+
+  // The serverless runtime rejects request bodies above ~4.5 MB with a bare 413.
+  const maxBytes = 4 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    throw new ApiError("This file is larger than 4 MB. Split or compress it before uploading.", {
+      status: 413,
+      code: "file_too_large",
+    });
+  }
 
   const payload = await api.post<Record<string, unknown>>(API_ENDPOINTS.knowledge.upload, form);
   return mapDocument(payload);

@@ -90,6 +90,7 @@ LOCAL_APPS = [
     "apps.marketing",
     "apps.documents",
     "apps.exports",
+    "apps.email",
     "apps.reports",
     "apps.meetings",
     "apps.agents",
@@ -392,6 +393,10 @@ AI_IMAGE_MODEL = env("AI_IMAGE_MODEL", default="tencent/hy-image-v3.5-preview")
 AI_MAX_TOKENS = env.int("AI_MAX_TOKENS", default=3000)
 # Reasoning effort for models that support it (OpenRouter): minimal/low/medium/high.
 AI_REASONING_EFFORT = env("AI_REASONING_EFFORT", default="low")
+# Keep AI requests inside the serverless function limit instead of timing out.
+AI_REQUEST_TIMEOUT = env.int("AI_REQUEST_TIMEOUT", default=30)
+AI_TOTAL_TIMEOUT_SECONDS = env.int("AI_TOTAL_TIMEOUT_SECONDS", default=45)
+AI_MAX_RETRIES = env.int("AI_MAX_RETRIES", default=0)
 # Global caps (0 = use each plan's allowance). They can only lower a plan limit.
 AI_MONTHLY_TOKEN_LIMIT = env.int("AI_MONTHLY_TOKEN_LIMIT", default=0)
 AI_DAILY_TOKEN_LIMIT = env.int("AI_DAILY_TOKEN_LIMIT", default=0)

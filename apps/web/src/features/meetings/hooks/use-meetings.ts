@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   connectCalendar,
+  createCalendarEvent,
   createBookingLink,
   createMeeting,
   fetchBookingLinks,
@@ -14,6 +15,7 @@ import {
 } from "@/features/meetings/api/meetings-api";
 import type {
   CreateBookingLinkInput,
+  CreateCalendarEventInput,
   CreateMeetingInput,
   ReminderSettings,
 } from "@/features/meetings/types";
@@ -129,6 +131,21 @@ export function useUpdateReminders() {
       void queryClient.invalidateQueries({
         queryKey: meetingKeys.reminders(orgId),
       });
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useCreateCalendarEvent() {
+  const orgId = useActiveOrganizationId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateCalendarEventInput) => createCalendarEvent(input, orgId),
+    onSuccess: (result) => {
+      toast.success(
+        result.meetLink ? "Added to Google Calendar with a Meet link" : "Added to Google Calendar",
+      );
+      void queryClient.invalidateQueries({ queryKey: meetingKeys.list(orgId) });
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });

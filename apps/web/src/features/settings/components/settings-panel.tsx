@@ -18,6 +18,8 @@ import {
 } from "@/features/auth/api/auth-api";
 import { SecuritySettings } from "@/features/auth/components/security-settings";
 import { AiUsageSection } from "@/features/settings/components/ai-usage-section";
+import { InviteForm } from "@/features/organizations/components/invite-form";
+import { MembersList } from "@/features/organizations/components/members-list";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
 import { organizationKeys } from "@/features/organizations/hooks/use-organizations";
 import { useSettingsStore } from "@/features/settings/stores/settings-store";
@@ -65,6 +67,23 @@ export function SettingsPanel() {
 
       <div className="mx-auto max-w-2xl space-y-8">
         <AiUsageSection />
+
+        {organization?.id ? (
+          <section
+            id="team-access"
+            className="border-border bg-card scroll-mt-24 space-y-5 rounded-xl border p-6"
+          >
+            <div>
+              <h2 className="font-display text-lg font-semibold">Team &amp; access</h2>
+              <p className="text-muted-foreground text-sm">
+                Add staff, assign roles, and manage who can sign in to this workspace.
+              </p>
+            </div>
+            <Separator />
+            <InviteForm organizationId={organization.id} />
+            <MembersList organizationId={organization.id} />
+          </section>
+        ) : null}
 
         <SecuritySettings />
 

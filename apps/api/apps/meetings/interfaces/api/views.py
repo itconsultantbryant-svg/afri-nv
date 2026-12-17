@@ -22,6 +22,7 @@ from apps.meetings.interfaces.serializers.serializers import (
     CalendarConnectionSerializer,
     CalendarConnectionWriteSerializer,
     CalendarConnectSerializer,
+    CalendarEventSerializer,
     MeetingSerializer,
     MeetingUpdateSerializer,
     MeetingWriteSerializer,
@@ -143,6 +144,19 @@ class CalendarCallbackView(APIView):
         serializer.is_valid(raise_exception=True)
         item = get_meeting_service().calendar_callback(request.user.id, serializer.validated_data)
         return Response(CalendarConnectionSerializer(item).data, status=status.HTTP_201_CREATED)
+
+
+class CalendarEventView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=CalendarEventSerializer, tags=["meetings"])
+    def post(self, request: Request) -> Response:
+        serializer = CalendarEventSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        organization_id = data.pop("organization_id")
+        result = get_meeting_service().create_calendar_event(request.user.id, organization_id, data)
+        return Response(result, status=status.HTTP_201_CREATED)
 
 
 class BookingLinkListCreateView(APIView):

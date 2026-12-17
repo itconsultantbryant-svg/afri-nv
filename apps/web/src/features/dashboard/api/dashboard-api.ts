@@ -3,6 +3,7 @@ import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/errors";
 import { pickNumber, unwrapList, withOrg } from "@/lib/api/org";
 import type { ActivityItem, DashboardStats, NotificationItem } from "@/types/api";
+import type { ActionInsight } from "@/features/dashboard/types";
 
 export async function fetchDashboardStats(organizationId?: string | null): Promise<DashboardStats> {
   if (!organizationId) {
@@ -106,4 +107,25 @@ export function getDemoDashboardStats(): DashboardStats {
     runsToday: 0,
     successRate: 100,
   };
+}
+
+export async function fetchActionInsights(
+  organizationId?: string | null,
+): Promise<ActionInsight[]> {
+  if (!organizationId) return [];
+  const raw = await api.get<{ items?: Record<string, unknown>[] }>(
+    withOrg(API_ENDPOINTS.dashboard.insights, organizationId),
+  );
+  return (raw.items ?? []).map((item) => ({
+    id: String(item.id ?? ""),
+    title: String(item.title ?? ""),
+    message: String(item.message ?? ""),
+    href: String(item.href ?? "/dashboard"),
+    section: String(item.section ?? "dashboard"),
+    severity:
+      item.severity === "critical" || item.severity === "warning"
+        ? (item.severity as "critical" | "warning")
+        : "info",
+    action: String(item.action ?? "Open"),
+  }));
 }

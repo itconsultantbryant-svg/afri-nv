@@ -149,6 +149,94 @@ def execute_finance_intent(
         )
     )
 
+    # Record income that has come in.
+    if "income" in lowered and wants_create and "invoice" not in lowered:
+        amount = _amount(text)
+        if amount is None:
+            return {
+                "intent": "create_income",
+                "status": "needs_information",
+                "answer": "What amount came in, and who paid it?",
+                "requires_approval": False,
+            }
+        income = service.create_income(
+            actor_id,
+            organization_id,
+            {
+                "category": _category(text),
+                "amount": str(amount),
+                "description": text[:500],
+                "received_on": str(today),
+                "currency": _currency(text),
+                "payment_method": (
+                    "mobile_money"
+                    if "momo" in lowered or "mobile money" in lowered
+                    else "bank_transfer"
+                ),
+                "payer_name": "",
+            },
+        )
+        pending = income.status == income.Status.PENDING
+        return {
+            "intent": "create_income",
+            "status": "pending_approval" if pending else "recorded",
+            "answer": (
+                f"I recorded income {income.reference} for {_fmt(income.amount)} "
+                f"{income.currency}."
+                + (" It is pending approval before it posts to the ledger." if pending else "")
+            ),
+            "record": {"id": str(income.id), "reference": income.reference},
+            "requires_approval": pending,
+        }
+
+    # Petty cash voucher (always approval-gated before disbursement).
+    if "petty cash" in lowered and wants_create:
+        amount = _amount(text)
+        if amount is None:
+            return {
+                "intent": "petty_cash_voucher",
+                "status": "needs_information",
+                "answer": "What amount should the petty cash voucher be for, and what was it used for?",
+                "requires_approval": False,
+            }
+        from apps.finance.infrastructure.models import PettyCashAccount
+
+        account = (
+            PettyCashAccount.objects.filter(organization_id=organization_id)
+            .order_by("created_at")
+            .first()
+        )
+        if account is None:
+            return {
+                "intent": "petty_cash_voucher",
+                "status": "needs_setup",
+                "answer": "Create a petty cash account first in Finance → Petty Cash, then ask me again.",
+                "requires_approval": False,
+            }
+        payee_match = re.search(r"for\s+(.+)$", text, re.I)
+        payee = (payee_match.group(1) if payee_match else text)[:128]
+        voucher = service.create_voucher(
+            actor_id,
+            organization_id,
+            {
+                "account_id": str(account.id),
+                "amount": str(amount),
+                "payee": payee,
+                "purpose": text[:255],
+                "issued_on": str(today),
+            },
+        )
+        return {
+            "intent": "petty_cash_voucher",
+            "status": "pending_approval",
+            "answer": (
+                f"I prepared petty cash voucher {voucher.voucher_no} for "
+                f"{_fmt(voucher.amount)} ({payee}). It needs approval before disbursement."
+            ),
+            "record": {"id": str(voucher.id), "reference": voucher.voucher_no},
+            "requires_approval": True,
+        }
+
     # Draft an expense — sensitive, always routed through approval.
     if "expense" in lowered and wants_create:
         amount = _amount(text)

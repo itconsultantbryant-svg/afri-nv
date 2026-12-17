@@ -29,8 +29,9 @@ export default function CalendarCallbackPage() {
       );
       return;
     }
-    const [organizationId, , providerRaw] = state.split(":");
+    const [organizationId, , providerRaw, serviceRaw] = state.split(":");
     const provider = providerRaw === "microsoft" ? "microsoft" : "google";
+    const service = serviceRaw === "gmail" ? "gmail" : "calendar";
     const token = useAuthStore.getState().accessToken;
     if (!token) {
       setStatus("error");
@@ -45,15 +46,26 @@ export default function CalendarCallbackPage() {
     let cancelled = false;
     void (async () => {
       try {
-        await api.post(API_ENDPOINTS.meetings.calendarCallback, {
-          organization_id: organizationId,
-          provider,
-          code,
-        });
+        if (service === "gmail") {
+          await api.post(API_ENDPOINTS.email.gmailCallback, {
+            organization_id: organizationId,
+            code,
+          });
+        } else {
+          await api.post(API_ENDPOINTS.meetings.calendarCallback, {
+            organization_id: organizationId,
+            provider,
+            code,
+          });
+        }
         if (cancelled) return;
         setStatus("done");
-        setMessage(`${provider === "google" ? "Google" : "Microsoft"} Calendar connected.`);
-        window.setTimeout(() => router.replace("/meetings"), 1600);
+        setMessage(
+          service === "gmail"
+            ? "Gmail connected."
+            : `${provider === "google" ? "Google" : "Microsoft"} Calendar connected.`,
+        );
+        window.setTimeout(() => router.replace(service === "gmail" ? "/email" : "/meetings"), 1600);
       } catch (error) {
         if (cancelled) return;
         setStatus("error");

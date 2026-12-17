@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, Copy, Link2, Plus } from "lucide-react";
+import { Calendar, Copy, Link2, Plus, Presentation } from "lucide-react";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -12,7 +12,9 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ExportMenu } from "@/features/exports/components/export-menu";
+import { Textarea } from "@/components/ui/textarea";
+import { downloadExport } from "@/features/exports/api/export-api";
+import { useActiveOrganizationId } from "@/features/organizations/hooks/use-organizations";
 import {
   Dialog,
   DialogContent,
@@ -26,13 +28,14 @@ import {
   useCalendarConnections,
   useConnectCalendar,
   useCreateBookingLink,
+  useCreateCalendarEvent,
   useCreateMeeting,
   useMeetings,
   useReminderSettings,
   useUpdateReminders,
 } from "@/features/meetings/hooks/use-meetings";
 import { useMeetingsStore } from "@/features/meetings/stores/meetings-store";
-import type { MeetingProvider } from "@/features/meetings/types";
+import type { Meeting, MeetingProvider } from "@/features/meetings/types";
 import { toast } from "sonner";
 
 const PROVIDER_LABELS: Record<MeetingProvider, string> = {
@@ -58,6 +61,15 @@ export function MeetingsWorkspace() {
   const [provider, setProvider] = useState<MeetingProvider>("zoom");
   const [linkTitle, setLinkTitle] = useState("");
   const [duration, setDuration] = useState(30);
+  const organizationId = useActiveOrganizationId();
+  const [presentationMeeting, setPresentationMeeting] = useState<Meeting | null>(null);
+  const [presentationDetails, setPresentationDetails] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const createCalendarEvent = useCreateCalendarEvent();
+  const [calendarMeeting, setCalendarMeeting] = useState<Meeting | null>(null);
+  const [calendarStart, setCalendarStart] = useState("");
+  const [calendarAttendees, setCalendarAttendees] = useState("");
+  const [calendarReminder, setCalendarReminder] = useState("15");
 
   const upcoming = meetings
     .filter((m) => m.status === "scheduled")
@@ -127,33 +139,32 @@ export function MeetingsWorkspace() {
                       </a>
                     </Button>
                   ) : null}
-                  <ExportMenu
-                    compact
+                  <Button
+                    variant="outline"
+                    size="sm"
                     className="mt-1 sm:mt-0"
-                    formats={["pptx"]}
-                    title={meeting.title}
-                    content={`Meeting: ${meeting.title}\nProvider: ${PROVIDER_LABELS[meeting.provider]}\nStarts: ${format(new Date(meeting.startsAt), "PPp")}\n${meeting.joinUrl ? `Join: ${meeting.joinUrl}` : ""}`}
-                    slides={[
-                      {
-                        title: meeting.title,
-                        bullets: [
-                          `Provider: ${PROVIDER_LABELS[meeting.provider]}`,
-                          `Starts: ${format(new Date(meeting.startsAt), "PPp")}`,
-                          meeting.joinUrl ? `Join: ${meeting.joinUrl}` : "Join link pending",
-                        ],
-                      },
-                      {
-                        title: "Agenda",
-                        bullets: [
-                          "Welcome and context",
-                          "Progress since the last meeting",
-                          "Decisions needed",
-                          "Owners and next steps",
-                        ],
-                      },
-                      { title: "Notes", bullets: ["", "", ""] },
-                    ]}
-                  />
+                    onClick={() => {
+                      setPresentationMeeting(meeting);
+                      setPresentationDetails("");
+                    }}
+                  >
+                    <Presentation className="h-4 w-4" aria-hidden />
+                    Slides
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-1 sm:mt-0"
+                    onClick={() => {
+                      setCalendarMeeting(meeting);
+                      setCalendarStart(format(new Date(meeting.startsAt), "yyyy-MM-dd'T'HH:mm"));
+                      setCalendarAttendees("");
+                      setCalendarReminder("15");
+                    }}
+                  >
+                    <Calendar className="h-4 w-4" aria-hidden />
+                    Calendar
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -341,6 +352,173 @@ export function MeetingsWorkspace() {
               }}
             >
               Create
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(calendarMeeting)}
+        onOpenChange={(open) => !open && setCalendarMeeting(null)}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Add {calendarMeeting?.title} to Google Calendar</DialogTitle>
+            <DialogDescription>
+              Creates the event with a Google Meet link, email invites, and a reminder.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="calendar-start">Date and time</Label>
+              <Input
+                id="calendar-start"
+                type="datetime-local"
+                value={calendarStart}
+                onChange={(event) => setCalendarStart(event.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="calendar-attendees">Invite emails (comma separated)</Label>
+              <Input
+                id="calendar-attendees"
+                value={calendarAttendees}
+                onChange={(event) => setCalendarAttendees(event.target.value)}
+                placeholder="client@example.com, team@example.com"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="calendar-reminder">Remind me</Label>
+              <select
+                id="calendar-reminder"
+                value={calendarReminder}
+                onChange={(event) => setCalendarReminder(event.target.value)}
+                className="border-input bg-background flex h-10 w-full rounded-md border px-3 text-sm"
+              >
+                <option value="0">No reminder</option>
+                <option value="5">5 minutes before</option>
+                <option value="10">10 minutes before</option>
+                <option value="15">15 minutes before</option>
+                <option value="30">30 minutes before</option>
+                <option value="60">1 hour before</option>
+              </select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCalendarMeeting(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!calendarStart || createCalendarEvent.isPending}
+              onClick={() => {
+                if (!calendarMeeting) return;
+                createCalendarEvent.mutate(
+                  {
+                    title: calendarMeeting.title,
+                    startsAt: new Date(calendarStart).toISOString(),
+                    attendees: calendarAttendees
+                      .split(",")
+                      .map((item) => item.trim())
+                      .filter(Boolean),
+                    reminderMinutes: Number(calendarReminder),
+                    meetingId: calendarMeeting.id,
+                  },
+                  { onSuccess: () => setCalendarMeeting(null) },
+                );
+              }}
+            >
+              {createCalendarEvent.isPending ? "Adding…" : "Add to calendar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(presentationMeeting)}
+        onOpenChange={(open) => !open && setPresentationMeeting(null)}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Presentation for {presentationMeeting?.title}</DialogTitle>
+            <DialogDescription>
+              Describe what the presentation should cover. Novixa builds the PowerPoint deck and you
+              can download it immediately.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="border-border bg-muted/40 rounded-lg border p-3 text-sm">
+              <p className="font-medium">{presentationMeeting?.title}</p>
+              <p className="text-muted-foreground text-xs">
+                {presentationMeeting ? format(new Date(presentationMeeting.startsAt), "PPp") : ""}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="presentation-details">What should the deck include?</Label>
+              <Textarea
+                id="presentation-details"
+                rows={6}
+                value={presentationDetails}
+                onChange={(event) => setPresentationDetails(event.target.value)}
+                placeholder={
+                  "Agenda\nProgress since last meeting\nDecisions needed\nNext steps and owners"
+                }
+              />
+              <p className="text-muted-foreground text-xs">
+                One idea per line. Each heading or group of lines becomes a slide.
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPresentationMeeting(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!presentationDetails.trim() || exporting || !organizationId}
+              onClick={async () => {
+                if (!presentationMeeting || !organizationId) return;
+                setExporting(true);
+                try {
+                  const lines = presentationDetails
+                    .split("\n")
+                    .map((line) => line.trim())
+                    .filter(Boolean);
+                  const slides = [
+                    {
+                      title: presentationMeeting.title,
+                      bullets: [
+                        format(new Date(presentationMeeting.startsAt), "PPp"),
+                        `Provider: ${PROVIDER_LABELS[presentationMeeting.provider]}`,
+                        presentationMeeting.joinUrl
+                          ? `Join: ${presentationMeeting.joinUrl}`
+                          : "Join link pending",
+                      ],
+                    },
+                  ];
+                  for (let index = 0; index < lines.length; index += 6) {
+                    slides.push({
+                      title: lines[index].slice(0, 80),
+                      bullets: lines.slice(index + 1, index + 6),
+                    });
+                  }
+                  await downloadExport(
+                    {
+                      title: presentationMeeting.title,
+                      content: presentationDetails,
+                      format: "pptx",
+                      slides,
+                    },
+                    organizationId,
+                  );
+                  toast.success("PowerPoint downloaded");
+                  setPresentationMeeting(null);
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : "Export failed");
+                } finally {
+                  setExporting(false);
+                }
+              }}
+            >
+              {exporting ? "Building deck…" : "Generate PowerPoint"}
             </Button>
           </DialogFooter>
         </DialogContent>

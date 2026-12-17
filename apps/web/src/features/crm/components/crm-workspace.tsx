@@ -1254,14 +1254,27 @@ function ClientsTab() {
   const { data: activities = [] } = useActivities();
   const { data: pipeline } = usePipeline();
   const opportunities = pipeline?.stages.flatMap((stage) => stage.opportunities) ?? [];
+  const [createOpen, setCreateOpen] = useState(false);
 
   return (
-    <ClientManagementPanel
-      contacts={contacts}
-      companies={companies}
-      opportunities={opportunities}
-      activities={activities}
-    />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-muted-foreground text-sm">
+          Every client relationship with calls, feedback, and next actions in one place.
+        </p>
+        <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Plus className="h-4 w-4" aria-hidden />
+          Add client
+        </Button>
+      </div>
+      <ClientManagementPanel
+        contacts={contacts}
+        companies={companies}
+        opportunities={opportunities}
+        activities={activities}
+      />
+      <CreateContactDialog open={createOpen} onOpenChange={setCreateOpen} />
+    </div>
   );
 }
 

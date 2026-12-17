@@ -6,6 +6,8 @@ import type {
   BookingLink,
   CalendarConnection,
   CreateBookingLinkInput,
+  CalendarEventResult,
+  CreateCalendarEventInput,
   CreateMeetingInput,
   Meeting,
   MeetingProvider,
@@ -313,4 +315,28 @@ export async function updateReminderSettings(
   }
   void organizationId;
   return { ...settings };
+}
+
+export async function createCalendarEvent(
+  input: CreateCalendarEventInput,
+  organizationId?: string | null,
+): Promise<CalendarEventResult> {
+  if (!organizationId) throw new Error("organization_id is required");
+  const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.meetings.calendarEvents, {
+    organization_id: organizationId,
+    title: input.title,
+    starts_at: input.startsAt,
+    ends_at: input.endsAt,
+    description: input.description ?? "",
+    attendees: input.attendees ?? [],
+    reminder_minutes: input.reminderMinutes ?? 15,
+    meeting_id: input.meetingId,
+  });
+  return {
+    eventId: pickString(raw, "event_id", "eventId"),
+    htmlLink: pickString(raw, "html_link", "htmlLink"),
+    meetLink: pickString(raw, "meet_link", "meetLink"),
+    start: pickString(raw, "start"),
+    end: pickString(raw, "end"),
+  };
 }

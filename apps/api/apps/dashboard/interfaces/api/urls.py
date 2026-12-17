@@ -5,6 +5,7 @@ from __future__ import annotations
 from django.urls import path
 
 from apps.dashboard.interfaces.api.views import (
+    ActionInsightsView,
     ActivityView,
     NotificationListView,
     NotificationReadAllView,
@@ -21,6 +22,7 @@ urlpatterns = [
     path("stats/", OverviewView.as_view(), name="stats"),
     path("activity/", ActivityView.as_view(), name="activity"),
     path("usage/", UsageView.as_view(), name="usage"),
+    path("insights/", ActionInsightsView.as_view(), name="insights"),
 ]
 
 notification_urlpatterns = [

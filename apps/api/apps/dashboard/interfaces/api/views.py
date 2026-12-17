@@ -65,6 +65,25 @@ class UsageView(APIView):
         )
 
 
+class ActionInsightsView(APIView):
+    """Real, actionable workspace insights for the proactive assistant."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["dashboard"])
+    def get(self, request: Request) -> Response:
+        from apps.core.domain.exceptions import PermissionDeniedError
+        from apps.dashboard.application.insights import build_action_insights
+        from apps.organizations.infrastructure.models import Membership
+
+        org_id = request.query_params.get("organization_id")
+        if not org_id:
+            raise OrganizationRequiredError()
+        if not Membership.objects.filter(user_id=request.user.id, organization_id=org_id).exists():
+            raise PermissionDeniedError("You are not a member of this workspace.")
+        return Response(build_action_insights(UUID(org_id)))
+
+
 class NotificationListView(APIView):
     permission_classes = [IsAuthenticated]
 

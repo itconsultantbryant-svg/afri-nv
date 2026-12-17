@@ -257,6 +257,133 @@ class MeetingService:
         )
         return self._connection_dto(conn)
 
+    def create_calendar_event(self, actor_id: UUID, organization_id: UUID, data: dict) -> dict:
+        """Create a Google Calendar event with a Meet link and reminders."""
+        import httpx
+
+        from apps.core.domain.exceptions import ValidationError
+        from apps.meetings.infrastructure.models import CalendarConnection
+
+        self._require_member(actor_id, organization_id)
+        conn = (
+            CalendarConnection.objects.filter(
+                organization_id=organization_id,
+                provider="google",
+                status=CalendarConnection.Status.ACTIVE,
+            )
+            .order_by("-created_at")
+            .first()
+        )
+        if conn is None:
+            raise ValidationError("Connect Google Calendar first (Meetings → Calendar).")
+        access_token = self._google_access_token(conn)
+        if not access_token:
+            raise ValidationError("Google Calendar needs to be reconnected.")
+
+        start = data["starts_at"]
+        end = data.get("ends_at") or (start + timedelta(minutes=30))
+        reminder = int(data.get("reminder_minutes", 15) or 0)
+        payload = {
+            "summary": data["title"],
+            "description": data.get("description", ""),
+            "start": {"dateTime": start.isoformat(), "timeZone": "UTC"},
+            "end": {"dateTime": end.isoformat(), "timeZone": "UTC"},
+            "conferenceData": {
+                "createRequest": {
+                    "requestId": uuid4().hex,
+                    "conferenceSolutionKey": {"type": "hangoutsMeet"},
+                }
+            },
+            "reminders": {
+                "useDefault": False,
+                "overrides": [
+                    {"method": "popup", "minutes": reminder},
+                    {"method": "email", "minutes": reminder},
+                ]
+                if reminder
+                else [],
+            },
+        }
+        attendees = [email for email in data.get("attendees", []) if email]
+        if attendees:
+            payload["attendees"] = [{"email": email} for email in attendees]
+        try:
+            response = httpx.post(
+                "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+                params={"conferenceDataVersion": 1, "sendUpdates": "all"},
+                headers={"Authorization": f"Bearer {access_token}"},
+                json=payload,
+                timeout=30,
+            )
+            response.raise_for_status()
+            event = response.json()
+        except Exception as exc:
+            raise ValidationError(
+                "Google Calendar could not create the event. Reconnect and try again."
+            ) from exc
+
+        meet_link = str(event.get("hangoutLink") or "")
+        if not meet_link:
+            for entry in (event.get("conferenceData") or {}).get("entryPoints") or []:
+                if entry.get("entryPointType") == "video" and entry.get("uri"):
+                    meet_link = str(entry["uri"])
+                    break
+        meeting_id = data.get("meeting_id")
+        if meeting_id:
+            from apps.meetings.infrastructure.models import Meeting
+
+            updates = {"updated_at": timezone.now()}
+            if meet_link:
+                updates["meeting_url"] = meet_link
+            Meeting.objects.filter(id=meeting_id, organization_id=organization_id).update(**updates)
+        return {
+            "event_id": str(event.get("id") or ""),
+            "html_link": str(event.get("htmlLink") or ""),
+            "meet_link": meet_link,
+            "start": str((event.get("start") or {}).get("dateTime") or start.isoformat()),
+            "end": str((event.get("end") or {}).get("dateTime") or end.isoformat()),
+        }
+
+    @staticmethod
+    def _google_access_token(conn) -> str:
+        """Return a valid Google access token, refreshing and persisting if needed."""
+        import httpx
+        from django.conf import settings
+
+        from infrastructure.security.crypto import decrypt_value, encrypt_value
+
+        token = decrypt_value(conn.access_token)
+        expires_at = conn.expires_at
+        if token and (expires_at is None or expires_at > timezone.now() + timedelta(minutes=2)):
+            return token
+        refresh = decrypt_value(conn.refresh_token)
+        client_id = getattr(settings, "GOOGLE_CALENDAR_CLIENT_ID", "")
+        client_secret = getattr(settings, "GOOGLE_CALENDAR_CLIENT_SECRET", "")
+        if not (refresh and client_id and client_secret):
+            return token
+        try:
+            response = httpx.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "refresh_token": refresh,
+                    "grant_type": "refresh_token",
+                },
+                timeout=20,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except Exception:
+            return token
+        new_token = str(payload.get("access_token") or "")
+        if not new_token:
+            return token
+        conn.access_token = encrypt_value(new_token)
+        conn.expires_at = timezone.now() + timedelta(seconds=int(payload.get("expires_in") or 3600))
+        conn.save(update_fields=["access_token", "expires_at", "updated_at"])
+        return new_token
+
     # Booking links
     def list_booking_links(self, actor_id: UUID, organization_id: UUID) -> list[BookingLinkDTO]:
         self._require_member(actor_id, organization_id)

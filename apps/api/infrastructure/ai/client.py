@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -103,16 +104,21 @@ def create_chat_completion(
         else int(getattr(settings, "AI_MAX_TOKENS", 3000) or 3000)
     )
     effort = (getattr(settings, "AI_REASONING_EFFORT", "") or "low").strip()
+    deadline = time.monotonic() + float(getattr(settings, "AI_TOTAL_TIMEOUT_SECONDS", 45) or 45)
     errors: list[Exception] = []
     last_completion: Any = None
     for model in rotated_chat_models():
         if _requires_tools(model) and not tools:
             continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 5:
+            break
         kwargs: dict[str, Any] = {
             "model": resolve_chat_model(model),
             "messages": messages,
             "temperature": temperature,
             "max_tokens": limit,
+            "timeout": min(remaining, 30.0),
         }
         if tools:
             kwargs["tools"] = tools
@@ -179,7 +185,11 @@ def _build_client(config: ChatConfig) -> Any:
             "(an OpenRouter sk-or- key works with OPENAI_BASE_URL)."
         )
 
-    kwargs: dict[str, Any] = {"api_key": config.api_key}
+    kwargs: dict[str, Any] = {
+        "api_key": config.api_key,
+        "max_retries": int(getattr(settings, "AI_MAX_RETRIES", 0) or 0),
+        "timeout": float(getattr(settings, "AI_REQUEST_TIMEOUT", 30) or 30),
+    }
     if config.base_url:
         kwargs["base_url"] = config.base_url
     if config.base_url and "openrouter.ai" in config.base_url:

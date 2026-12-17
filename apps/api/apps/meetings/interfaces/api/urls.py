@@ -10,6 +10,7 @@ from apps.meetings.interfaces.api.views import (
     CalendarCallbackView,
     CalendarConnectionListCreateView,
     CalendarConnectView,
+    CalendarEventView,
     MeetingCreateLinkView,
     MeetingDetailView,
     MeetingListCreateView,
@@ -33,6 +34,7 @@ urlpatterns = [
         "calendar/connect/<str:provider>/", CalendarConnectView.as_view(), name="calendar-connect"
     ),
     path("calendar/callback/", CalendarCallbackView.as_view(), name="calendar-callback"),
+    path("calendar/events/", CalendarEventView.as_view(), name="calendar-events"),
     path("booking-links/", BookingLinkListCreateView.as_view(), name="booking-links"),
     path(
         "booking-links/<uuid:link_id>/", BookingLinkDetailView.as_view(), name="booking-link-detail"

@@ -334,9 +334,13 @@ class AgentService:
             if agent and task.agent is None:
                 task.agent = agent
             prompt = task.description or task.title
-            finance = self._finance_tool(actor_id, organization_id, prompt)
-            if finance and finance.get("intent") != "unrecognized":
-                result = finance
+            tool_result = self._system_action(actor_id, organization_id, prompt)
+            if tool_result is None:
+                finance = self._finance_tool(actor_id, organization_id, prompt)
+                if finance and finance.get("intent") != "unrecognized":
+                    tool_result = finance
+            if tool_result:
+                result = tool_result
                 task.result = result.get("answer", "")
                 task.metadata = {**(task.metadata or {}), "tool": result.get("intent")}
                 if result.get("requires_approval"):
@@ -501,6 +505,83 @@ class AgentService:
                 system_prompt=DEFAULT_PROMPTS["executive"],
             )
         return agent
+
+    def _system_action(self, actor_id: UUID, organization_id: UUID, message: str) -> dict | None:
+        """Deterministic, safe workspace actions the command center can perform."""
+        import re
+
+        lowered = message.lower()
+        finance_words = ("expense", "income", "invoice", "budget", "petty", "cash", "payment")
+        if any(word in lowered for word in finance_words):
+            return None
+        wants_add = any(word in lowered for word in ("add", "create", "save", "new", "register"))
+        if not wants_add:
+            return None
+        email_match = re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", message)
+        phone_match = re.search(r"(?:\+?231|0)?[\s-]?\d{2,3}[\s-]?\d{3}[\s-]?\d{4}", message)
+        if re.search(r"\bcompany\b|\bcompanies\b", lowered):
+            from apps.crm.infrastructure.models import Company
+
+            name_match = re.search(
+                r"compan(?:y|ies)\s*(?:named|called|:|-)?\s*([A-Za-z][A-Za-z0-9 .'&-]{1,80})",
+                message,
+                re.I,
+            )
+            name = name_match.group(1).strip() if name_match else ""
+            name = re.split(r"\b(to|in|into|with|for)\b", name, flags=re.I)[0].strip()
+            if not name:
+                return {
+                    "intent": "crm_add_company",
+                    "status": "needs_information",
+                    "answer": "What is the company name?",
+                    "requires_approval": False,
+                }
+            company = Company.objects.create(
+                organization_id=organization_id,
+                name=name[:255],
+                phone=(phone_match.group(0).strip() if phone_match else "")[:64],
+            )
+            return {
+                "intent": "crm_add_company",
+                "status": "completed",
+                "answer": f"Added {company.name} to your companies.",
+                "record": {"id": str(company.id)},
+                "requires_approval": False,
+            }
+        if re.search(r"\bclient\b|\bcustomer\b|\bcontact\b|\blead\b", lowered):
+            from apps.crm.infrastructure.models import Contact
+
+            name_match = re.search(
+                r"(?:client|customer|contact|lead)\s*(?:named|called|:|-)?\s*([A-Za-z][A-Za-z .'-]{1,60})",
+                message,
+                re.I,
+            )
+            name = name_match.group(1).strip() if name_match else ""
+            name = re.split(r"\b(to|in|into|with|for)\b", name, flags=re.I)[0].strip()
+            if not name:
+                return {
+                    "intent": "crm_add_client",
+                    "status": "needs_information",
+                    "answer": "What is the client's name? You can also include email and phone.",
+                    "requires_approval": False,
+                }
+            first_name, _, last_name = name.partition(" ")
+            contact = Contact.objects.create(
+                organization_id=organization_id,
+                first_name=first_name[:128],
+                last_name=last_name[:128],
+                email=email_match.group(0) if email_match else "",
+                phone=(phone_match.group(0).strip() if phone_match else "")[:64],
+            )
+            detail = f" Email: {contact.email}." if contact.email else ""
+            return {
+                "intent": "crm_add_client",
+                "status": "completed",
+                "answer": f"Added {name} to your client list.{detail}",
+                "record": {"id": str(contact.id)},
+                "requires_approval": False,
+            }
+        return None
 
     def _finance_tool(self, actor_id: UUID, organization_id: UUID, message: str) -> dict | None:
         lowered = message.lower()

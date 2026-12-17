@@ -28,6 +28,7 @@ urlpatterns = [
     path("agents/", include("apps.agents.interfaces.api.urls")),
     path("billing/", include("apps.billing.interfaces.api.urls")),
     path("exports/", include("apps.exports.interfaces.api.urls")),
+    path("email/", include("apps.email.interfaces.api.urls")),
     path("admin/", include("apps.platform_admin.interfaces.api.urls")),
     path("analytics/", include("apps.analytics.interfaces.api.urls")),
     path("security/", include("apps.security.interfaces.api.urls")),
