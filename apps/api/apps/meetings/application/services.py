@@ -166,21 +166,34 @@ class MeetingService:
                     "and secret on the API."
                 ),
             }
-        scope = "calendar" if provider == "google" else "Calendars.ReadWrite"
+        scope = (
+            "openid email "
+            "https://www.googleapis.com/auth/calendar.events "
+            "https://www.googleapis.com/auth/calendar.readonly"
+            if provider == "google"
+            else "offline_access Calendars.ReadWrite"
+        )
         authorize_url = (
             "https://accounts.google.com/o/oauth2/v2/auth"
             if provider == "google"
             else "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
         )
-        query = urlencode(
-            {
-                "client_id": client_id,
-                "redirect_uri": f"{frontend}/calendar/callback",
-                "response_type": "code",
-                "scope": scope,
-                "state": f"{organization_id}:{actor_id}:{provider}",
-            }
-        )
+        params = {
+            "client_id": client_id,
+            "redirect_uri": f"{frontend}/calendar/callback",
+            "response_type": "code",
+            "scope": scope,
+            "state": f"{organization_id}:{actor_id}:{provider}",
+        }
+        if provider == "google":
+            params.update(
+                {
+                    "access_type": "offline",
+                    "prompt": "consent",
+                    "include_granted_scopes": "true",
+                }
+            )
+        query = urlencode(params)
         return {
             "provider": provider,
             "oauth_url": f"{authorize_url}?{query}",
