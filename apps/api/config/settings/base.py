@@ -362,6 +362,13 @@ GOOGLE_OAUTH_CLIENT_SECRET = env("GOOGLE_OAUTH_CLIENT_SECRET", default="") or en
     "GOOGLE_CLIENT_SECRET", default=""
 )
 
+# Google Workspace OAuth client for Calendar/Meet and Gmail (falls back to the
+# sign-in client when a separate one is not configured).
+GOOGLE_CALENDAR_CLIENT_ID = env("GOOGLE_CALENDAR_CLIENT_ID", default=GOOGLE_OAUTH_CLIENT_ID)
+GOOGLE_CALENDAR_CLIENT_SECRET = env(
+    "GOOGLE_CALENDAR_CLIENT_SECRET", default=GOOGLE_OAUTH_CLIENT_SECRET
+)
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "Novixa API",
     "DESCRIPTION": "AI Business Operating System — REST API",
