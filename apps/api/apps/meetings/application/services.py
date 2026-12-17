@@ -107,10 +107,36 @@ class MeetingService:
     def create_meeting_link(self, actor_id: UUID, meeting_id: UUID) -> MeetingDTO:
         meeting = self._get_meeting(meeting_id)
         self._require_member(actor_id, meeting.organization_id)
+        if meeting.provider == Meeting.Provider.GOOGLE_MEET:
+            from apps.core.domain.exceptions import ValidationError
+            from apps.meetings.infrastructure.models import CalendarConnection
+
+            connected = CalendarConnection.objects.filter(
+                organization_id=meeting.organization_id,
+                provider="google",
+                status=CalendarConnection.Status.ACTIVE,
+            ).exists()
+            if not connected:
+                raise ValidationError("Connect Google Calendar first to create a Google Meet link.")
+            result = self.create_calendar_event(
+                actor_id,
+                meeting.organization_id,
+                {
+                    "title": meeting.title,
+                    "starts_at": meeting.starts_at,
+                    "ends_at": meeting.ends_at,
+                    "description": meeting.description,
+                    "meeting_id": meeting.id,
+                },
+            )
+            if result.get("meet_link"):
+                meeting.meeting_url = result["meet_link"]
+                meeting.save(update_fields=["meeting_url", "updated_at"])
+            return self._meeting_dto(meeting)
+
         stub_id = uuid4().hex[:10]
         urls = {
             Meeting.Provider.ZOOM: f"https://zoom.us/j/stub-{stub_id}",
-            Meeting.Provider.GOOGLE_MEET: f"https://meet.google.com/stub-{stub_id}",
             Meeting.Provider.TEAMS: f"https://teams.microsoft.com/l/meetup-join/stub-{stub_id}",
             Meeting.Provider.IN_PERSON: "",
             Meeting.Provider.OTHER: f"https://novixa.ai/meet/stub-{stub_id}",

@@ -58,7 +58,7 @@ export function MeetingsWorkspace() {
 
   const [title, setTitle] = useState("");
   const [startsAt, setStartsAt] = useState("");
-  const [provider, setProvider] = useState<MeetingProvider>("zoom");
+  const [provider, setProvider] = useState<MeetingProvider>("meet");
   const [linkTitle, setLinkTitle] = useState("");
   const [duration, setDuration] = useState(30);
   const organizationId = useActiveOrganizationId();
@@ -321,10 +321,11 @@ export function MeetingsWorkspace() {
                 value={provider}
                 onChange={(e) => setProvider(e.target.value as MeetingProvider)}
               >
-                <option value="zoom">Zoom</option>
                 <option value="meet">Google Meet</option>
-                <option value="teams">Microsoft Teams</option>
               </Select>
+              <p className="text-muted-foreground mt-1 text-xs">
+                Meetings use Google Meet. Connect Google Calendar to create real Meet links.
+              </p>
             </div>
           </div>
           <DialogFooter>
@@ -345,7 +346,7 @@ export function MeetingsWorkspace() {
                       setCreateOpen(false);
                       setTitle("");
                       setStartsAt("");
-                      setProvider("zoom");
+                      setProvider("meet");
                     },
                   },
                 );
