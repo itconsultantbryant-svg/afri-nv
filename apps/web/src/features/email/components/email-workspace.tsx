@@ -30,7 +30,11 @@ export function EmailWorkspace() {
   const connect = useConnectGmail();
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { data: messages = [], isFetching, refetch } = useGmailMessages(query);
+  const {
+    data: messages = [],
+    isFetching,
+    refetch,
+  } = useGmailMessages(query, Boolean(status?.connected));
   const { data: message, isLoading: messageLoading } = useGmailMessage(selectedId);
   const send = useSendGmail();
   const aiDraft = useAiDraftGmail();

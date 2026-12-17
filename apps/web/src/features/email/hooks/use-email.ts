@@ -34,12 +34,12 @@ export function useGmailStatus() {
   });
 }
 
-export function useGmailMessages(query: string) {
+export function useGmailMessages(query: string, enabled = true) {
   const orgId = useActiveOrganizationId();
   return useQuery({
     queryKey: emailKeys.messages(orgId, query),
     queryFn: () => fetchGmailMessages(orgId as string, query),
-    enabled: Boolean(orgId),
+    enabled: Boolean(orgId) && enabled,
     retry: false,
   });
 }
