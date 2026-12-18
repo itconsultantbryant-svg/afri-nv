@@ -855,6 +855,164 @@ class BillingService:
             "valid": True,
         }
 
+    @staticmethod
+    def _coupon_dict(coupon: Coupon) -> dict:
+        return {
+            "id": str(coupon.id),
+            "code": coupon.code,
+            "percent_off": coupon.percent_off,
+            "amount_off": coupon.amount_off,
+            "valid_until": coupon.valid_until.isoformat() if coupon.valid_until else None,
+            "max_redemptions": coupon.max_redemptions,
+            "times_redeemed": coupon.times_redeemed,
+            "is_active": coupon.is_active,
+            "created_at": coupon.created_at.isoformat(),
+        }
+
+    def list_coupons(self) -> list[dict]:
+        return [self._coupon_dict(c) for c in Coupon.objects.order_by("-created_at")[:200]]
+
+    def create_coupon(self, data: dict) -> dict:
+        code = (data.get("code") or "").strip().upper()
+        if not code:
+            raise ValidationError("Coupon code is required.")
+        if Coupon.objects.filter(code__iexact=code).exists():
+            raise ValidationError("That coupon code already exists.")
+        percent = data.get("percent_off")
+        amount = data.get("amount_off")
+        if not percent and not amount:
+            raise ValidationError("Set a percent or amount discount.")
+        if percent and not 1 <= int(percent) <= 100:
+            raise ValidationError("Percent off must be between 1 and 100.")
+        coupon = Coupon.objects.create(
+            code=code,
+            percent_off=int(percent) if percent else None,
+            amount_off=int(amount) if amount else None,
+            valid_until=data.get("valid_until"),
+            max_redemptions=data.get("max_redemptions"),
+        )
+        return self._coupon_dict(coupon)
+
+    def set_coupon_active(self, coupon_id: UUID, active: bool) -> dict:
+        coupon = Coupon.objects.filter(pk=coupon_id).first()
+        if coupon is None:
+            raise ValidationError("Coupon not found.")
+        coupon.is_active = active
+        coupon.save(update_fields=["is_active", "updated_at"])
+        return self._coupon_dict(coupon)
+
+    def redeem_coupon(
+        self, actor_id: UUID, organization_id: UUID, code: str, plan_code: str
+    ) -> dict:
+        """Apply a coupon. A coupon covering the full price activates the plan."""
+        self._require_owner_or_admin(actor_id, organization_id)
+        coupon = Coupon.objects.filter(code__iexact=(code or "").strip()).first()
+        if coupon is None or not coupon.is_active:
+            raise CouponInvalidError()
+        now = timezone.now()
+        if coupon.valid_until and coupon.valid_until < now:
+            raise CouponInvalidError("Coupon expired.")
+        if coupon.max_redemptions is not None and coupon.times_redeemed >= coupon.max_redemptions:
+            raise CouponInvalidError("Coupon redemption limit reached.")
+        plan = self.get_public_plan(plan_code)
+        if plan is None:
+            raise PlanNotFoundError()
+
+        amount = int(plan.amount_cents)
+        discount = 0
+        if coupon.percent_off:
+            discount = amount * int(coupon.percent_off) // 100
+        if coupon.amount_off:
+            discount = max(discount, int(coupon.amount_off))
+        discount = min(discount, amount)
+        due = amount - discount
+        if due > 0:
+            return {
+                "fully_covered": False,
+                "coupon": coupon.code,
+                "plan_code": plan.code,
+                "discount_cents": discount,
+                "amount_due_cents": due,
+                "message": (
+                    f"Coupon applied: {discount / 100:.2f} USD off. "
+                    f"Pay the remaining {due / 100:.2f} USD with mobile money or card."
+                ),
+            }
+
+        with transaction.atomic():
+            locked = Coupon.objects.select_for_update().get(pk=coupon.pk)
+            if not locked.is_active or (
+                locked.max_redemptions is not None
+                and locked.times_redeemed >= locked.max_redemptions
+            ):
+                raise CouponInvalidError("Coupon redemption limit reached.")
+            open_subs = (
+                Subscription.objects.filter(organization_id=organization_id)
+                .exclude(status=Subscription.Status.CANCELLED)
+                .order_by("-created_at")
+            )
+            sub = open_subs.first()
+            if sub is None:
+                sub = Subscription.objects.create(
+                    organization_id=organization_id,
+                    plan_id=plan.id,
+                    status=Subscription.Status.ACTIVE,
+                    current_period_start=now,
+                    current_period_end=now + timedelta(days=30),
+                    payment_method="coupon",
+                    payment_method_ref=f"coupon:{locked.code}",
+                    auto_charge=False,
+                )
+            else:
+                open_subs.exclude(pk=sub.pk).update(status=Subscription.Status.CANCELLED)
+                sub.plan_id = plan.id
+                sub.status = Subscription.Status.ACTIVE
+                sub.current_period_start = now
+                sub.current_period_end = now + timedelta(days=30)
+                sub.cancel_at_period_end = False
+                sub.trial_end = None
+                sub.payment_method = "coupon"
+                sub.payment_method_ref = f"coupon:{locked.code}"
+                sub.auto_charge = False
+                sub.last_charged_at = now
+                sub.save(
+                    update_fields=[
+                        "plan",
+                        "status",
+                        "current_period_start",
+                        "current_period_end",
+                        "cancel_at_period_end",
+                        "trial_end",
+                        "payment_method",
+                        "payment_method_ref",
+                        "auto_charge",
+                        "last_charged_at",
+                        "updated_at",
+                    ]
+                )
+            Organization.objects.filter(pk=organization_id).update(
+                plan=self._organization_plan(plan.code)
+            )
+            invoice = self._issue_paid_documents(
+                sub,
+                payment_provider="coupon",
+                payment_reference=f"COUPON-{locked.code}",
+            )
+            invoice.amount_cents = 0
+            invoice.save(update_fields=["amount_cents", "updated_at"])
+            locked.times_redeemed += 1
+            locked.save(update_fields=["times_redeemed", "updated_at"])
+        return {
+            "fully_covered": True,
+            "coupon": locked.code,
+            "plan_code": plan.code,
+            "discount_cents": discount,
+            "amount_due_cents": 0,
+            "subscription_id": str(sub.id),
+            "invoice_id": str(invoice.id),
+            "message": f"Coupon {locked.code} cleared this subscription.",
+        }
+
     def refund(
         self,
         actor_id: UUID,
@@ -1366,6 +1524,12 @@ class BillingService:
 
     @staticmethod
     def _subscription_dto(s: Subscription) -> SubscriptionDTO:
+        trial_days_left = 0
+        is_trial_expired = False
+        if s.trial_end:
+            seconds = (s.trial_end - timezone.now()).total_seconds()
+            is_trial_expired = seconds <= 0
+            trial_days_left = max(0, int((seconds + 86399) // 86400)) if seconds > 0 else 0
         return SubscriptionDTO(
             id=s.id,
             organization_id=s.organization_id,
@@ -1381,6 +1545,8 @@ class BillingService:
             card_last4=s.card_last4,
             card_brand=s.card_brand,
             auto_charge=s.auto_charge,
+            trial_days_left=trial_days_left,
+            is_trial_expired=is_trial_expired,
             created_at=s.created_at,
         )
 

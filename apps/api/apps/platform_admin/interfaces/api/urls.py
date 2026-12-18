@@ -8,6 +8,8 @@ from apps.platform_admin.interfaces.api.views import (
     AdminAiUsageView,
     AdminAnalyticsOverviewView,
     AdminAuditLogsView,
+    AdminCouponDetailView,
+    AdminCouponsView,
     AdminInvoicesView,
     AdminManualPaymentApproveView,
     AdminManualPaymentRejectView,
@@ -44,4 +46,6 @@ urlpatterns = [
     path("ai-usage/", AdminAiUsageView.as_view(), name="ai-usage"),
     path("audit-logs/", AdminAuditLogsView.as_view(), name="audit-logs"),
     path("settings/", AdminSettingsView.as_view(), name="settings"),
+    path("coupons/", AdminCouponsView.as_view(), name="coupons"),
+    path("coupons/<uuid:coupon_id>/", AdminCouponDetailView.as_view(), name="coupon-detail"),
 ]

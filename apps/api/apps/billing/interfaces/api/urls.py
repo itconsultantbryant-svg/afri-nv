@@ -5,6 +5,7 @@ from django.urls import path
 from apps.billing.interfaces.api.views import (
     AttachCardView,
     CheckoutView,
+    CouponRedeemView,
     CouponValidateView,
     DodoWebhookView,
     InvoiceDocumentView,
@@ -42,6 +43,7 @@ urlpatterns = [
         name="invoice-document",
     ),
     path("coupons/validate/", CouponValidateView.as_view(), name="coupon-validate"),
+    path("coupons/redeem/", CouponRedeemView.as_view(), name="coupon-redeem"),
     path("refunds/", RefundView.as_view(), name="refunds"),
     path("usage/", UsageView.as_view(), name="usage"),
     path("usage/limits/", UsageLimitsView.as_view(), name="usage-limits"),

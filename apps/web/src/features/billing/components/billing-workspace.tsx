@@ -48,6 +48,7 @@ import type {
 import { DEFAULT_TRIAL } from "@/config/plans";
 import { openInvoiceDocument } from "@/features/billing/api/billing-api";
 import { CardPaymentForm } from "@/features/billing/components/card-payment-form";
+import { CouponRedeemCard } from "@/features/billing/components/coupon-redeem-card";
 import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/format";
 import { toast } from "sonner";
@@ -313,13 +314,22 @@ export function BillingWorkspace() {
         ) : subscription ? (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <p className="text-xl font-semibold">{subscription.planName}</p>
                 <Badge variant="success">{subscription.status}</Badge>
+                {subscription.status === "trialing" ? (
+                  <Badge variant={subscription.isTrialExpired ? "destructive" : "secondary"}>
+                    {subscription.isTrialExpired
+                      ? "Trial ended"
+                      : `${subscription.trialDaysLeft} day${subscription.trialDaysLeft === 1 ? "" : "s"} left`}
+                  </Badge>
+                ) : null}
               </div>
               <p className="text-muted-foreground mt-1 text-sm">
                 {subscription.status === "trialing" && subscription.trialEnd
-                  ? `Trial until ${formatDate(subscription.trialEnd, "PP")} · then renews`
+                  ? subscription.isTrialExpired
+                    ? `Trial ended ${formatDate(subscription.trialEnd, "PP")} · choose a plan to continue`
+                    : `Trial until ${formatDate(subscription.trialEnd, "PP")} · then choose a plan`
                   : `Renews ${formatDate(subscription.currentPeriodEnd, "PP")}`}
                 {` · ${subscription.seats} seats`}
                 {subscription.cancelAtPeriodEnd ? " · Cancels at period end" : ""}
@@ -444,6 +454,8 @@ export function BillingWorkspace() {
           </div>
         )}
       </section>
+
+      <CouponRedeemCard />
 
       <section className="border-border bg-card mb-8 rounded-xl border p-5">
         <h2 className="font-display mb-4 text-lg font-semibold">Payment requests</h2>

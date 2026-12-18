@@ -4,6 +4,7 @@ import { MobileNav } from "@/components/layout/mobile-nav";
 import { AuthGuard } from "@/features/auth/components/auth-guard";
 import { GuideProvider } from "@/features/guides/components/guide-provider";
 import { ProactiveAssistant } from "@/features/dashboard/components/proactive-assistant";
+import { NotificationCenter } from "@/features/dashboard/components/notification-center";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -19,6 +20,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </main>
           </div>
           <ProactiveAssistant />
+          <NotificationCenter />
         </div>
       </GuideProvider>
     </AuthGuard>

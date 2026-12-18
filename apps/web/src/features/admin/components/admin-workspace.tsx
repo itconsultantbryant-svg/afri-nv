@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CouponsPanel } from "@/features/admin/components/coupons-panel";
 import {
   Table,
   TableBody,
@@ -135,6 +136,7 @@ export function AdminWorkspace() {
           <TabsTrigger value="payments">Payments</TabsTrigger>
           <TabsTrigger value="ai-usage">AI Usage</TabsTrigger>
           <TabsTrigger value="audit-logs">Audit Logs</TabsTrigger>
+          <TabsTrigger value="coupons">Coupons</TabsTrigger>
           <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
 
@@ -510,6 +512,10 @@ export function AdminWorkspace() {
                 ))}
             </TableBody>
           </AdminTable>
+        </TabsContent>
+
+        <TabsContent value="coupons">
+          <CouponsPanel />
         </TabsContent>
 
         <TabsContent value="settings">

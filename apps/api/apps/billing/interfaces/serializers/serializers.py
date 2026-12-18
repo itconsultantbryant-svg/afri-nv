@@ -31,6 +31,8 @@ class SubscriptionSerializer(serializers.Serializer):
     card_last4 = serializers.CharField(required=False, allow_blank=True)
     card_brand = serializers.CharField(required=False, allow_blank=True)
     auto_charge = serializers.BooleanField(required=False)
+    trial_days_left = serializers.IntegerField(required=False)
+    is_trial_expired = serializers.BooleanField(required=False)
 
 
 class CheckoutSerializer(serializers.Serializer):
@@ -124,3 +126,21 @@ class OnlinePaymentCreateSerializer(serializers.Serializer):
 class UsageLimitUpdateSerializer(serializers.Serializer):
     organization_id = serializers.UUIDField()
     daily_limit = serializers.IntegerField(min_value=0)
+
+
+class AdminCouponCreateSerializer(serializers.Serializer):
+    code = serializers.CharField(max_length=64)
+    percent_off = serializers.IntegerField(required=False, min_value=1, max_value=100)
+    amount_off = serializers.IntegerField(required=False, min_value=1)
+    valid_until = serializers.DateTimeField(required=False, allow_null=True)
+    max_redemptions = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+
+
+class AdminCouponUpdateSerializer(serializers.Serializer):
+    is_active = serializers.BooleanField()
+
+
+class CouponRedeemSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    code = serializers.CharField(max_length=64)
+    plan_code = serializers.CharField(max_length=64)

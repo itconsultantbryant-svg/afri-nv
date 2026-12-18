@@ -4,8 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   approveAdminManualPayment,
+  createAdminCoupon,
   createAdminUser,
   fetchAdminAiUsage,
+  fetchAdminCoupons,
   fetchAdminAuditLogs,
   fetchAdminInvoices,
   fetchAdminManualPayments,
@@ -16,10 +18,15 @@ import {
   fetchAdminSubscriptions,
   fetchAdminUsers,
   rejectAdminManualPayment,
+  setAdminCouponActive,
   updateAdminSettings,
   updateAdminUser,
 } from "@/features/admin/api/admin-api";
-import type { CreateAdminUserInput, UpdateAdminUserInput } from "@/features/admin/types";
+import type {
+  CreateAdminCouponInput,
+  CreateAdminUserInput,
+  UpdateAdminUserInput,
+} from "@/features/admin/types";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 
 export const adminKeys = {
@@ -34,6 +41,7 @@ export const adminKeys = {
   auditLogs: () => [...adminKeys.all, "audit-logs"] as const,
   settings: () => [...adminKeys.all, "settings"] as const,
   manualPayments: () => [...adminKeys.all, "manual-payments"] as const,
+  coupons: () => [...adminKeys.all, "coupons"] as const,
 };
 
 function useAdminQuery<T>(key: readonly unknown[], queryFn: () => Promise<T>) {
@@ -156,6 +164,35 @@ export function useUpdateAdminSettings() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminKeys.settings() });
       toast.success("Settings saved");
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useAdminCoupons() {
+  return useAdminQuery(adminKeys.coupons(), fetchAdminCoupons);
+}
+
+export function useCreateAdminCoupon() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateAdminCouponInput) => createAdminCoupon(input),
+    onSuccess: () => {
+      toast.success("Coupon created");
+      void queryClient.invalidateQueries({ queryKey: adminKeys.coupons() });
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useToggleAdminCoupon() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      setAdminCouponActive(id, isActive),
+    onSuccess: (coupon) => {
+      toast.success(coupon.isActive ? "Coupon enabled" : "Coupon disabled");
+      void queryClient.invalidateQueries({ queryKey: adminKeys.coupons() });
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });

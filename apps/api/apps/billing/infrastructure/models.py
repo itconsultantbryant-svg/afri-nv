@@ -112,6 +112,7 @@ class Coupon(BaseModel):
     valid_until = models.DateTimeField(null=True, blank=True)
     max_redemptions = models.PositiveIntegerField(null=True, blank=True)
     times_redeemed = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True, db_index=True)
 
     class Meta:
         db_table = "billing_coupon"

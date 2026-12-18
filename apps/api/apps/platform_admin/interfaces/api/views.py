@@ -12,7 +12,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.billing.infrastructure.dependencies import get_billing_service
-from apps.billing.interfaces.serializers.serializers import ManualPaymentRejectSerializer
+from apps.billing.interfaces.serializers.serializers import (
+    AdminCouponCreateSerializer,
+    AdminCouponUpdateSerializer,
+    ManualPaymentRejectSerializer,
+)
 from apps.platform_admin.infrastructure.dependencies import get_platform_admin_service
 from apps.platform_admin.interfaces.serializers.serializers import (
     AdminUserCreateSerializer,
@@ -156,4 +160,33 @@ class AdminSettingsView(APIView):
         data = serializer.validated_data
         return Response(
             get_platform_admin_service().update_setting(key, data["value"], data.get("description"))
+        )
+
+
+class AdminCouponsView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminUser]
+
+    @extend_schema(tags=["admin"])
+    def get(self, request: Request) -> Response:
+        return Response(get_billing_service().list_coupons())
+
+    @extend_schema(request=AdminCouponCreateSerializer, tags=["admin"])
+    def post(self, request: Request) -> Response:
+        serializer = AdminCouponCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        coupon = get_billing_service().create_coupon(serializer.validated_data)
+        return Response(coupon, status=status.HTTP_201_CREATED)
+
+
+class AdminCouponDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminUser]
+
+    @extend_schema(request=AdminCouponUpdateSerializer, tags=["admin"])
+    def patch(self, request: Request, coupon_id: UUID) -> Response:
+        serializer = AdminCouponUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            get_billing_service().set_coupon_active(
+                coupon_id, serializer.validated_data["is_active"]
+            )
         )

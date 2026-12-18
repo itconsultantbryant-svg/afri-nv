@@ -8,6 +8,7 @@ import type {
   BillingPlan,
   CheckoutInput,
   CouponInput,
+  CouponRedeemResult,
   CreateManualPaymentInput,
   InitiateOnlinePaymentInput,
   Invoice,
@@ -92,6 +93,8 @@ function mapSubscription(raw: Record<string, unknown>): Subscription {
     seats: pickNumber(raw, "seats") || 1,
     cancelAtPeriodEnd: Boolean(raw.cancelAtPeriodEnd ?? raw.cancel_at_period_end),
     trialEnd,
+    trialDaysLeft: pickNumber(raw, "trial_days_left", "trialDaysLeft") ?? 0,
+    isTrialExpired: Boolean(raw.is_trial_expired ?? raw.isTrialExpired),
     paymentMethod: pickString(raw, "paymentMethod", "payment_method") || undefined,
     cardLast4: pickString(raw, "cardLast4", "card_last4") || undefined,
     cardBrand: pickString(raw, "cardBrand", "card_brand") || undefined,
@@ -610,4 +613,27 @@ export async function updateDailyTokenLimit(
     daily_limit: dailyLimit,
   });
   return mapTokenUsageLimits(raw);
+}
+
+export async function redeemCoupon(
+  code: string,
+  planCode: string,
+  organizationId?: string | null,
+): Promise<CouponRedeemResult> {
+  if (!organizationId) throw new Error("organization_id is required to redeem a coupon");
+  const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.billing.couponRedeem, {
+    organization_id: organizationId,
+    code,
+    plan_code: planCode,
+  });
+  return {
+    fullyCovered: Boolean(raw.fully_covered ?? raw.fullyCovered),
+    coupon: pickString(raw, "coupon"),
+    planCode: pickString(raw, "plan_code", "planCode"),
+    discountCents: pickNumber(raw, "discount_cents", "discountCents") ?? 0,
+    amountDueCents: pickNumber(raw, "amount_due_cents", "amountDueCents") ?? 0,
+    message: pickString(raw, "message"),
+    subscriptionId: pickString(raw, "subscription_id", "subscriptionId") || undefined,
+    invoiceId: pickString(raw, "invoice_id", "invoiceId") || undefined,
+  };
 }

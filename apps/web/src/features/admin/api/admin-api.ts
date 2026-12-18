@@ -5,6 +5,7 @@ import { isDemoMode } from "@/lib/constants";
 import { ApiError } from "@/lib/api/errors";
 import type {
   AdminAiUsage,
+  AdminCoupon,
   AdminAuditLog,
   AdminInvoice,
   AdminManualPayment,
@@ -14,6 +15,7 @@ import type {
   AdminPlatformSettings,
   AdminSubscription,
   AdminUser,
+  CreateAdminCouponInput,
   CreateAdminUserInput,
   UpdateAdminUserInput,
 } from "@/features/admin/types";
@@ -398,4 +400,44 @@ export async function rejectAdminManualPayment(
     reason,
   });
   return mapManualPayment(raw);
+}
+
+function mapAdminCoupon(raw: Record<string, unknown>): AdminCoupon {
+  const percent = pickNumber(raw, "percent_off", "percentOff");
+  const amount = pickNumber(raw, "amount_off", "amountOff");
+  const max = pickNumber(raw, "max_redemptions", "maxRedemptions");
+  return {
+    id: String(raw.id ?? ""),
+    code: pickString(raw, "code"),
+    percentOff: percent ?? null,
+    amountOff: amount ?? null,
+    validUntil: pickIso(raw, "valid_until", "validUntil") || null,
+    maxRedemptions: max ?? null,
+    timesRedeemed: pickNumber(raw, "times_redeemed", "timesRedeemed") ?? 0,
+    isActive: Boolean(raw.is_active ?? raw.isActive),
+    createdAt: pickIso(raw, "created_at", "createdAt"),
+  };
+}
+
+export async function fetchAdminCoupons(): Promise<AdminCoupon[]> {
+  const rows = await getList(API_ENDPOINTS.admin.coupons);
+  return rows.map(mapAdminCoupon);
+}
+
+export async function createAdminCoupon(input: CreateAdminCouponInput): Promise<AdminCoupon> {
+  const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.admin.coupons, {
+    code: input.code,
+    percent_off: input.percentOff,
+    amount_off: input.amountOff,
+    max_redemptions: input.maxRedemptions,
+    valid_until: input.validUntil,
+  });
+  return mapAdminCoupon(raw);
+}
+
+export async function setAdminCouponActive(id: string, isActive: boolean): Promise<AdminCoupon> {
+  const raw = await api.patch<Record<string, unknown>>(API_ENDPOINTS.admin.coupon(id), {
+    is_active: isActive,
+  });
+  return mapAdminCoupon(raw);
 }

@@ -23,6 +23,7 @@ import {
   fetchTokenUsageLimits,
   fetchUsage,
   initiateOnlinePayment,
+  redeemCoupon,
   startTrial,
   updateDailyTokenLimit,
 } from "@/features/billing/api/billing-api";
@@ -209,7 +210,7 @@ export function useTokenUsageLimits() {
     queryKey: billingKeys.usageLimits(orgId),
     queryFn: () => fetchTokenUsageLimits(orgId),
     enabled: Boolean(orgId),
-    refetchInterval: 60_000,
+    refetchInterval: 15_000,
   });
 }
 
@@ -221,6 +222,20 @@ export function useUpdateDailyTokenLimit() {
     onSuccess: (data) => {
       queryClient.setQueryData(billingKeys.usageLimits(orgId), data);
       toast.success("Daily AI limit updated");
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useRedeemCoupon() {
+  const orgId = useOrgId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ code, planCode }: { code: string; planCode: string }) =>
+      redeemCoupon(code, planCode, orgId),
+    onSuccess: (result) => {
+      toast.success(result.message || "Coupon applied");
+      void queryClient.invalidateQueries({ queryKey: billingKeys.all });
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });

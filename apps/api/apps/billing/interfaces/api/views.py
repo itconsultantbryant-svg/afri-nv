@@ -16,6 +16,7 @@ from apps.billing.infrastructure.models import Invoice
 from apps.billing.interfaces.serializers.serializers import (
     AttachCardSerializer,
     CheckoutSerializer,
+    CouponRedeemSerializer,
     CouponValidateSerializer,
     InvoiceSerializer,
     ManualPaymentCreateSerializer,
@@ -192,6 +193,21 @@ class CouponValidateView(APIView):
         serializer = CouponValidateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return Response(get_billing_service().validate_coupon(serializer.validated_data["code"]))
+
+
+class CouponRedeemView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=CouponRedeemSerializer, tags=["billing"])
+    def post(self, request: Request) -> Response:
+        serializer = CouponRedeemSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        return Response(
+            get_billing_service().redeem_coupon(
+                request.user.id, data["organization_id"], data["code"], data["plan_code"]
+            )
+        )
 
 
 class RefundView(APIView):

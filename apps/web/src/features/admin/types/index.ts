@@ -128,3 +128,23 @@ export type UpdateAdminUserInput = {
   isActive?: boolean;
   password?: string;
 };
+
+export type AdminCoupon = {
+  id: string;
+  code: string;
+  percentOff?: number | null;
+  amountOff?: number | null;
+  validUntil?: string | null;
+  maxRedemptions?: number | null;
+  timesRedeemed: number;
+  isActive: boolean;
+  createdAt: string;
+};
+
+export type CreateAdminCouponInput = {
+  code: string;
+  percentOff?: number;
+  amountOff?: number;
+  maxRedemptions?: number;
+  validUntil?: string;
+};

@@ -252,6 +252,7 @@ export const API_ENDPOINTS = {
     invoices: "/billing/invoices/",
     usage: "/billing/usage/",
     coupon: "/billing/coupons/validate/",
+    couponRedeem: "/billing/coupons/redeem/",
     refunds: "/billing/refunds/",
     manualPaymentInstructions: "/billing/manual-payments/instructions/",
     manualPayments: "/billing/manual-payments/",
@@ -285,6 +286,8 @@ export const API_ENDPOINTS = {
     aiUsage: "/admin/ai-usage/",
     auditLogs: "/admin/audit-logs/",
     settings: "/admin/settings/",
+    coupons: "/admin/coupons/",
+    coupon: (id: string) => `/admin/coupons/${id}/`,
   },
   security: {
     status: "/security/status/",

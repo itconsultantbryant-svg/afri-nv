@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell } from "lucide-react";
+import { Bell, BellRing } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -17,11 +18,32 @@ import {
   useNotifications,
 } from "@/features/dashboard/hooks/use-dashboard";
 import { formatRelative } from "@/lib/utils/format";
+import { toast } from "sonner";
 
 export function NotificationsDropdown() {
   const { data: notifications = [] } = useNotifications();
   const markRead = useMarkNotificationRead();
   const markAll = useMarkAllNotificationsRead();
+  const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default");
+
+  useEffect(() => {
+    if (typeof Notification === "undefined") {
+      setPermission("unsupported");
+      return;
+    }
+    setPermission(Notification.permission);
+  }, []);
+
+  async function enableNotifications() {
+    if (typeof Notification === "undefined") return;
+    if (Notification.permission === "denied") {
+      toast.error("Notifications are blocked. Allow them in your browser settings.");
+      return;
+    }
+    const result = await Notification.requestPermission();
+    setPermission(result);
+    if (result === "granted") toast.success("Notifications enabled on this device");
+  }
 
   const unread = notifications.filter((item) => !item.read).length;
 
@@ -102,6 +124,17 @@ export function NotificationsDropdown() {
             </DropdownMenuItem>
           ))
         )}
+        {permission !== "granted" && permission !== "unsupported" ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => void enableNotifications()}>
+              <BellRing className="h-4 w-4" aria-hidden />
+              {permission === "denied"
+                ? "Notifications blocked in browser"
+                : "Enable device notifications"}
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

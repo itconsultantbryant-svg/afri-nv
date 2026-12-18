@@ -35,6 +35,8 @@ class SubscriptionDTO:
     card_last4: str = ""
     card_brand: str = ""
     auto_charge: bool = True
+    trial_days_left: int = 0
+    is_trial_expired: bool = False
 
 
 @dataclass(slots=True)

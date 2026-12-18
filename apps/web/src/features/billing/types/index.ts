@@ -19,6 +19,8 @@ export type Subscription = {
   seats: number;
   cancelAtPeriodEnd?: boolean;
   trialEnd?: string | null;
+  trialDaysLeft?: number;
+  isTrialExpired?: boolean;
   paymentMethod?: string;
   cardLast4?: string;
   cardBrand?: string;
@@ -159,4 +161,15 @@ export type TokenUsageLimits = {
   monthly: { used: number; limit: number; remaining: number | null };
   settingsUrl: string;
   upgradeUrl: string;
+};
+
+export type CouponRedeemResult = {
+  fullyCovered: boolean;
+  coupon: string;
+  planCode: string;
+  discountCents: number;
+  amountDueCents: number;
+  message: string;
+  subscriptionId?: string;
+  invoiceId?: string;
 };
