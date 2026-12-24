@@ -141,7 +141,18 @@ function currentPlanCode(): string {
   }
 }
 
-export function useLogin() {
+function safeNextPath(next?: string | null): string | null {
+  if (!next) return null;
+  if (!next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return null;
+  return next;
+}
+
+type AuthRedirectOptions = {
+  /** Internal path to return to after auth (e.g. an invite link). */
+  next?: string | null;
+};
+
+export function useLogin(options?: AuthRedirectOptions) {
   const router = useRouter();
 
   return useMutation({
@@ -153,7 +164,7 @@ export function useLogin() {
     onSuccess: (data) => {
       applySession(data);
       toast.success("Welcome back");
-      router.push(postAuthRoute(data));
+      router.push(safeNextPath(options?.next) ?? postAuthRoute(data));
     },
     onError: (error) => {
       if (handleTwoFactorRequired(error, router)) return;
@@ -162,7 +173,7 @@ export function useLogin() {
   });
 }
 
-export function useRegister() {
+export function useRegister(options?: AuthRedirectOptions) {
   const router = useRouter();
 
   return useMutation({
@@ -182,6 +193,11 @@ export function useRegister() {
       applySession(data);
       trackPublicEvent("registration_completed", { planCode: variables.planCode });
       toast.success("Account created");
+      const nextPath = safeNextPath(options?.next);
+      if (nextPath) {
+        router.push(nextPath);
+        return;
+      }
       const route = postAuthRoute(data);
       router.push(
         variables.planCode ? `${route}?plan=${encodeURIComponent(variables.planCode)}` : route,

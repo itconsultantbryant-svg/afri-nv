@@ -223,6 +223,9 @@ MEDIA_ROOT = Path(
     )
 )
 
+# Directory used by `manage.py backup_database` / run_database_backup.
+BACKUP_DIR = env("BACKUP_DIR", default=str(BASE_DIR / "backups"))
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # ---------------------------------------------------------------------------
@@ -529,6 +532,13 @@ OTP_SEND_WINDOW_SECONDS = env.int("OTP_SEND_WINDOW_SECONDS", default=900)
 # site only says "No card required" when the billing flow can start cardless.
 TRIAL_DAYS = env.int("TRIAL_DAYS", default=30)
 TRIAL_REQUIRES_CARD = env.bool("TRIAL_REQUIRES_CARD", default=False)
+
+# Team invitation links (hashed tokens, single use, email-bound).
+INVITATION_EXPIRY_DAYS = env.int("INVITATION_EXPIRY_DAYS", default=7)
+
+# Vercel Cron (or any external scheduler) authenticates with
+# `Authorization: Bearer <CRON_SECRET>`. Empty disables the endpoint.
+CRON_SECRET = env("CRON_SECRET", default="")
 
 # Where assisted-setup requests are announced (leave empty to persist only).
 SETUP_NOTIFICATION_EMAIL = env("SETUP_NOTIFICATION_EMAIL", default="")

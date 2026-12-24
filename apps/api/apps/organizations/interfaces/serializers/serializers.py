@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from apps.organizations.application.dto import MembershipDTO, OrganizationDTO
+from apps.organizations.application.dto import InvitationDTO, MembershipDTO, OrganizationDTO
 from apps.organizations.domain.entities import MembershipRole, Plan
 
 
@@ -92,7 +92,6 @@ class MembershipSerializer(serializers.Serializer):
     updated_at = serializers.DateTimeField()
     user_email = serializers.CharField(required=False, allow_blank=True)
     full_name = serializers.CharField(required=False, allow_blank=True)
-    temporary_password = serializers.CharField(required=False, allow_blank=True)
 
     def to_representation(self, instance: MembershipDTO | dict) -> dict:
         if isinstance(instance, MembershipDTO):
@@ -105,7 +104,50 @@ class MembershipSerializer(serializers.Serializer):
                 "updated_at": instance.updated_at,
                 "user_email": instance.user_email,
                 "full_name": instance.full_name,
-                # Only present once, when a login was just created.
-                "temporary_password": instance.temporary_password,
             }
         return super().to_representation(instance)
+
+
+class InvitationCreateSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    full_name = serializers.CharField(required=False, allow_blank=True, default="", max_length=255)
+    role = serializers.ChoiceField(
+        choices=[r.value for r in MembershipRole],
+        default=MembershipRole.MEMBER.value,
+    )
+
+
+class InvitationSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    organization_id = serializers.UUIDField()
+    organization_name = serializers.CharField(required=False, allow_blank=True)
+    email = serializers.EmailField()
+    role = serializers.CharField()
+    full_name = serializers.CharField(required=False, allow_blank=True)
+    status = serializers.CharField()
+    expires_at = serializers.DateTimeField()
+    accepted_at = serializers.DateTimeField(required=False, allow_null=True)
+    created_at = serializers.DateTimeField()
+    invite_url = serializers.CharField(required=False, allow_blank=True)
+
+    def to_representation(self, instance: InvitationDTO | dict) -> dict:
+        if isinstance(instance, InvitationDTO):
+            return {
+                "id": str(instance.id),
+                "organization_id": str(instance.organization_id),
+                "organization_name": instance.organization_name,
+                "email": instance.email,
+                "role": instance.role,
+                "full_name": instance.full_name,
+                "status": instance.status,
+                "expires_at": instance.expires_at,
+                "accepted_at": instance.accepted_at,
+                "created_at": instance.created_at,
+                # Raw invite URL is returned only when the invite is created.
+                "invite_url": instance.invite_url,
+            }
+        return super().to_representation(instance)
+
+
+class AcceptInvitationSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=256)

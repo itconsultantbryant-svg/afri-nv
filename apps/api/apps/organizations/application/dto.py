@@ -60,7 +60,6 @@ class MembershipDTO:
     updated_at: datetime
     user_email: str = ""
     full_name: str = ""
-    temporary_password: str = ""
 
 
 @dataclass(slots=True)
@@ -69,3 +68,20 @@ class AddMemberDTO:
     role: str = "member"
     full_name: str = ""
     user_id: UUID | None = None
+
+
+@dataclass(slots=True)
+class InvitationDTO:
+    id: UUID
+    organization_id: UUID
+    email: str
+    role: str
+    full_name: str
+    status: str
+    expires_at: datetime
+    created_at: datetime
+    invited_by_id: UUID | None = None
+    accepted_at: datetime | None = None
+    accepted_by_id: UUID | None = None
+    organization_name: str = ""
+    invite_url: str = ""

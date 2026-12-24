@@ -15,7 +15,7 @@ from apps.support.infrastructure.dependencies import get_support_service
 @pytest.mark.unit
 def test_support_ticket_ai_reply_and_stats() -> None:
     auth = get_auth_service()
-    user = auth.register(RegisterUserDTO(email="support@novixa.ai", password="securepass123")).user
+    user, _ = auth.register(RegisterUserDTO(email="support@novixa.ai", password="securepass123"))
     org = get_organization_service().create(
         user.id, CreateOrganizationDTO(name="Support Org", slug="support-org")
     )

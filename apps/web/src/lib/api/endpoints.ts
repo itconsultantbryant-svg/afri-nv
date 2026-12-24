@@ -36,6 +36,9 @@ export const API_ENDPOINTS = {
     memberships: (id: string) => `/organizations/${id}/memberships/`,
     membershipDetail: (orgId: string, membershipId: string) =>
       `/organizations/${orgId}/memberships/${membershipId}/`,
+    invites: (orgId: string) => `/organizations/${orgId}/invites/`,
+    inviteDetail: (token: string) => `/organizations/invites/${encodeURIComponent(token)}/`,
+    acceptInvite: "/organizations/invites/accept/",
   },
   workflows: {
     list: "/workflows/",

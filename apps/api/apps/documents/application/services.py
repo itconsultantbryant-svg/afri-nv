@@ -138,20 +138,29 @@ class DocumentStudioService:
         transaction.on_commit(_enqueue)
 
     def _run_job(self, job: DocumentJob) -> dict:
+        from infrastructure.ai.guardrails import (
+            with_untrusted_data_instruction,
+            wrap_untrusted,
+        )
+
         doc = job.document
         text = doc.extracted_text or f"(No extracted text for {doc.title})"
         params = job.params or {}
         job_type = job.job_type
+        doc_block = wrap_untrusted(text[:12000], source="document")
+        doc_block_short = wrap_untrusted(text[:8000], source="document")
 
         def system(prompt: str) -> str:
-            return with_organization_context(prompt, doc.organization_id)
+            return with_untrusted_data_instruction(
+                with_organization_context(prompt, doc.organization_id)
+            )
 
         if job_type == DocumentJob.JobType.ASK:
             prompt = (params.get("prompt") or params.get("question") or "").strip()
             if not prompt:
                 raise InvalidDocumentJobError("ask requires prompt.")
             content = complete(
-                f"Document title: {doc.title}\n\nDocument content:\n{text[:12000]}\n\n"
+                f"Document title: {doc.title}\n\nDocument content:\n{doc_block}\n\n"
                 f"User question / prompt:\n{prompt}",
                 system=system(
                     "You are Novixa Document AI. Answer using only the document when possible. "
@@ -163,7 +172,7 @@ class DocumentStudioService:
 
         if job_type == DocumentJob.JobType.SUMMARIZE:
             content = complete(
-                f"Summarize this document:\n\n{text[:8000]}",
+                f"Summarize this document:\n\n{doc_block_short}",
                 system=system("You summarize business documents clearly."),
                 organization_id=str(doc.organization_id),
             )
@@ -171,7 +180,7 @@ class DocumentStudioService:
 
         if job_type == DocumentJob.JobType.ANALYZE:
             content = complete(
-                f"Analyze structure, key entities, and risks in:\n\n{text[:8000]}",
+                f"Analyze structure, key entities, and risks in:\n\n{doc_block_short}",
                 system=system("You are a document analyst."),
                 organization_id=str(doc.organization_id),
             )
@@ -180,7 +189,7 @@ class DocumentStudioService:
         if job_type == DocumentJob.JobType.TRANSLATE:
             lang = params.get("target_lang", "en")
             content = complete(
-                f"Translate the following to {lang}:\n\n{text[:8000]}",
+                f"Translate the following to {lang}:\n\n{doc_block_short}",
                 system=system("You are a professional translator. Preserve meaning."),
                 organization_id=str(doc.organization_id),
             )
@@ -192,10 +201,12 @@ class DocumentStudioService:
             if other.organization_id != doc.organization_id:
                 raise StudioDocumentNotFoundError()
             other_text = other.extracted_text or other.title
+            other_block = wrap_untrusted(other_text[:4000], source="document_b")
             content = complete(
-                f"Compare Document A and Document B.\n\n"
-                f"A ({doc.title}):\n{text[:4000]}\n\n"
-                f"B ({other.title}):\n{other_text[:4000]}",
+                "Compare Document A and Document B from the untrusted_data blocks.\n\n"
+                f"A ({doc.title}):\n"
+                f"{wrap_untrusted(text[:4000], source='document_a')}\n\n"
+                f"B ({other.title}):\n{other_block}",
                 system=system("Highlight similarities and differences."),
                 organization_id=str(doc.organization_id),
             )
@@ -206,7 +217,7 @@ class DocumentStudioService:
 
         if job_type == DocumentJob.JobType.EXTRACT:
             content = complete(
-                f"Extract key fields, dates, amounts, and entities from:\n\n{text[:8000]}",
+                f"Extract key fields, dates, amounts, and entities from:\n\n{doc_block_short}",
                 system=system("Return structured bullet points."),
                 organization_id=str(doc.organization_id),
             )

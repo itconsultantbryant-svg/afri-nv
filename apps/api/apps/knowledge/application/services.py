@@ -220,8 +220,17 @@ class KnowledgeService:
         if tier.is_free and not tier.allowed:
             answer = blocked_upgrade_reply(data.content, trial_expired=tier.trial_expired)
         else:
+            from infrastructure.ai.guardrails import (
+                with_untrusted_data_instruction,
+                wrap_untrusted,
+            )
+
             context = (
-                "\n\n".join(f"[{i + 1}] {c.content}" for i, c in enumerate(chunks))
+                "\n\n".join(
+                    f"[{i + 1}]\n"
+                    f"{wrap_untrusted(c.content, source=f'knowledge:{i + 1}', max_chars=6000)}"
+                    for i, c in enumerate(chunks)
+                )
                 or "(No knowledge chunks available.)"
             )
             from infrastructure.ai.organization_context import with_organization_context
@@ -230,7 +239,9 @@ class KnowledgeService:
                 "You are a knowledge-base assistant for Novixa working in real time. "
                 "Answer thoroughly from the provided context and organization profile when possible."
             )
-            system = with_organization_context(system, conversation.organization_id)
+            system = with_untrusted_data_instruction(
+                with_organization_context(system, conversation.organization_id)
+            )
             if tier.is_free:
                 system += " Keep the answer under 3 short sentences."
             answer = complete(

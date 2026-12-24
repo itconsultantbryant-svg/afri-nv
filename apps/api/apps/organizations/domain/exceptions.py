@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from apps.core.domain.exceptions import ConflictError, NotFoundError, PermissionDeniedError
+from apps.core.domain.exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    ValidationError,
+)
 
 
 class OrganizationNotFoundError(NotFoundError):
@@ -28,3 +33,28 @@ class NotOrganizationMemberError(PermissionDeniedError):
 class InsufficientRoleError(PermissionDeniedError):
     default_message = "Insufficient organization role."
     code = "insufficient_role"
+
+
+class InvitationNotFoundError(NotFoundError):
+    default_message = "Invitation not found."
+    code = "invitation_not_found"
+
+
+class InvitationExpiredError(ValidationError):
+    default_message = "This invitation has expired."
+    code = "invitation_expired"
+
+
+class InvitationAlreadyAcceptedError(ConflictError):
+    default_message = "This invitation has already been accepted."
+    code = "invitation_already_accepted"
+
+
+class InvitationEmailMismatchError(PermissionDeniedError):
+    default_message = "This invitation was sent to a different email address."
+    code = "invitation_email_mismatch"
+
+
+class AlreadyOrganizationMemberError(ConflictError):
+    default_message = "This person is already a member of the workspace."
+    code = "already_member"

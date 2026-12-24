@@ -1,7 +1,6 @@
 """Security application services."""
 
-from __future__ import annotations
-
+import logging
 from typing import Any
 from uuid import UUID
 
@@ -13,6 +12,8 @@ from apps.organizations.domain.exceptions import NotOrganizationMemberError
 from apps.organizations.domain.repositories import AbstractMembershipRepository
 from apps.security.domain.exceptions import SecurityAccessDeniedError
 from apps.security.infrastructure.models import AuditLog, BackupRecord
+
+logger = logging.getLogger("apps.security")
 
 
 class SecurityService:
@@ -83,34 +84,76 @@ class SecurityService:
         record = BackupRecord.objects.create(
             status="queued",
             triggered_by_id=actor_id,
-            metadata={"stub": True},
+            metadata={"source": "api"},
         )
         try:
             from infrastructure.celery.tasks import run_security_backup
 
             run_security_backup.delay(str(record.id))
         except Exception:
-            # Soft stub when broker unavailable (e.g. unit tests)
+            # No worker/broker: run inline so the caller gets the real outcome.
             self.complete_backup(str(record.id))
-            record.refresh_from_db()
+        record.refresh_from_db()
         self.log_event(
             action="backup.triggered",
             actor_id=actor_id,
             resource_type="backup",
             resource_id=str(record.id),
+            metadata={"status": record.status},
         )
         return {"id": str(record.id), "status": record.status}
 
     def complete_backup(self, backup_id: str) -> dict:
+        """Run a real pg_dump backup and record the outcome.
+
+        A failed dump is recorded as failed (never reported as a fake success).
+        """
         try:
             record = BackupRecord.objects.get(pk=backup_id)
         except BackupRecord.DoesNotExist:
             return {"id": backup_id, "status": "missing"}
+
+        from infrastructure.backup import run_database_backup
+
+        record.status = "running"
+        record.save(update_fields=["status", "updated_at"])
+        try:
+            result = run_database_backup()
+        except Exception as exc:
+            logger.exception("database_backup_failed", extra={"backup_id": backup_id})
+            record.status = "failed"
+            record.location = ""
+            record.completed_at = timezone.now()
+            record.metadata = {
+                **(record.metadata or {}),
+                "error": str(exc)[:500],
+            }
+            record.save()
+            return {
+                "id": str(record.id),
+                "status": record.status,
+                "error": str(exc)[:500],
+            }
+
         record.status = "completed"
-        record.location = f"s3://novixa-backups/stub/{backup_id}.tar.gz"
+        record.location = result["path"]
         record.completed_at = timezone.now()
+        record.metadata = {
+            **(record.metadata or {}),
+            "source": "api",
+            "filename": result["filename"],
+            "size_bytes": result["size_bytes"],
+            "sha256": result["sha256"],
+            "duration_ms": result["duration_ms"],
+        }
         record.save()
-        return {"id": str(record.id), "status": record.status, "location": record.location}
+        return {
+            "id": str(record.id),
+            "status": record.status,
+            "location": record.location,
+            "sha256": result["sha256"],
+            "size_bytes": result["size_bytes"],
+        }
 
     def status(self) -> dict:
         last = BackupRecord.objects.filter(status="completed").order_by("-completed_at").first()

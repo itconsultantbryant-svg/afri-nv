@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AlertTriangle, ArrowRight, Lightbulb, ShieldAlert, Sparkles, X } from "lucide-react";
@@ -9,17 +9,41 @@ import { useActionInsights } from "@/features/dashboard/hooks/use-dashboard";
 import type { ActionInsight } from "@/features/dashboard/types";
 import { cn } from "@/lib/utils/cn";
 
-const STORAGE_KEY = "novixa-proactive-dismissed";
-const GLOBAL_REMINDER_MS = 15_000;
-const SECTION_REMINDER_MS = 10_000;
+const DISMISS_KEY = "novixa-proactive-dismissed";
+const SHOWN_DAY_KEY = "novixa-proactive-shown-day";
+/** Give the dashboard insights a moment to load before surfacing a tip. */
+const INITIAL_DELAY_MS = 4_000;
+
+function todayKey(): string {
+  const date = new Date();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
 
 function readDismissed(): string[] {
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(DISMISS_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.map(String) : [];
+    return Array.isArray(parsed) ? parsed.map(String).slice(-100) : [];
   } catch {
     return [];
+  }
+}
+
+function hasShownToday(): boolean {
+  try {
+    return window.localStorage.getItem(SHOWN_DAY_KEY) === todayKey();
+  } catch {
+    return false;
+  }
+}
+
+function markShownToday(): void {
+  try {
+    window.localStorage.setItem(SHOWN_DAY_KEY, todayKey());
+  } catch {
+    // storage can be unavailable; the in-memory state still prevents repeats
   }
 }
 
@@ -45,60 +69,59 @@ const SEVERITY_STYLE = {
 } as const;
 
 /**
- * Non-blocking proactive assistant. Polls real workspace insights and surfaces
- * one actionable item at a time: a global reminder every 15s, and a section-
- * specific one after 10s on the matching page.
+ * Non-blocking proactive assistant. Uses real workspace insights and surfaces
+ * at most one actionable tip per day (never repeatedly in a session).
  */
 export function ProactiveAssistant() {
   const pathname = usePathname();
   const { data: items = [] } = useActionInsights();
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [visible, setVisible] = useState<ActionInsight | null>(null);
-  const itemsRef = useRef<ActionInsight[]>([]);
-  itemsRef.current = items;
+  const [shownThisMount, setShownThisMount] = useState(false);
 
   useEffect(() => {
     setDismissed(readDismissed());
+    if (hasShownToday()) setShownThisMount(true);
   }, []);
 
   const section = pathname.split("/").filter(Boolean)[0] ?? "dashboard";
+  const itemKey = items.map((item) => item.id).join(",");
   const queue = useMemo(
     () => items.filter((item) => !dismissed.includes(item.id)),
     [items, dismissed],
   );
-  const queueIds = queue.map((item) => item.id).join(",");
 
-  // Global reminder: every 15 seconds, if nothing is showing.
+  // Show one tip per day after a short delay. Prefer insight for current section.
   useEffect(() => {
-    const tick = () => {
-      setVisible((current) => {
-        if (current) return current;
-        const dismissedNow = readDismissed();
-        return itemsRef.current.find((item) => !dismissedNow.includes(item.id)) ?? null;
-      });
-    };
-    const timer = window.setInterval(tick, GLOBAL_REMINDER_MS);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  // Section reminder: 10 seconds after arriving on a section with actions.
-  useEffect(() => {
+    if (shownThisMount || visible || queue.length === 0) return;
+    if (hasShownToday()) {
+      setShownThisMount(true);
+      return;
+    }
     const timer = window.setTimeout(() => {
+      if (document.visibilityState === "hidden") return;
+      if (hasShownToday()) {
+        setShownThisMount(true);
+        return;
+      }
       const dismissedNow = readDismissed();
-      const sectionItem = itemsRef.current.find(
-        (item) => item.section === section && !dismissedNow.includes(item.id),
-      );
-      if (sectionItem) setVisible(sectionItem);
-    }, SECTION_REMINDER_MS);
+      const available = items.filter((item) => !dismissedNow.includes(item.id));
+      const pick = available.find((item) => item.section === section) ?? available[0] ?? null;
+      if (!pick) return;
+      markShownToday();
+      setShownThisMount(true);
+      setVisible(pick);
+    }, INITIAL_DELAY_MS);
     return () => window.clearTimeout(timer);
-    // Re-arm when the route or the available queue changes.
-  }, [pathname, section, queueIds]);
+    // Re-arm only when the insight queue or route actually changes.
+  }, [itemKey, items, queue.length, section, shownThisMount, visible]);
 
   const dismiss = useCallback((item: ActionInsight) => {
+    markShownToday();
     setDismissed((current) => {
-      const next = Array.from(new Set([...current, item.id]));
+      const next = Array.from(new Set([...current, item.id])).slice(-100);
       try {
-        window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        window.localStorage.setItem(DISMISS_KEY, JSON.stringify(next));
       } catch {
         // storage can be unavailable; keep the in-memory dismissal
       }

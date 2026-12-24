@@ -14,10 +14,8 @@ from apps.organizations.infrastructure.dependencies import get_organization_serv
 @pytest.mark.django_db
 @pytest.mark.unit
 def test_webhook_create() -> None:
-    user = (
-        get_auth_service()
-        .register(RegisterUserDTO(email="developer@novixa.ai", password="securepass123"))
-        .user
+    user, _ = get_auth_service().register(
+        RegisterUserDTO(email="developer@novixa.ai", password="securepass123")
     )
     org = get_organization_service().create(
         user.id, CreateOrganizationDTO(name="Dev Org", slug="dev-org")
@@ -37,10 +35,8 @@ def test_webhook_create() -> None:
 @pytest.mark.django_db
 @pytest.mark.unit
 def test_api_key_create_authenticate_revoke() -> None:
-    user = (
-        get_auth_service()
-        .register(RegisterUserDTO(email="apikey@novixa.ai", password="securepass123"))
-        .user
+    user, _ = get_auth_service().register(
+        RegisterUserDTO(email="apikey@novixa.ai", password="securepass123")
     )
     org = get_organization_service().create(
         user.id, CreateOrganizationDTO(name="Key Org", slug="key-org")

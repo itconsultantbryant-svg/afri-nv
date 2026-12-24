@@ -23,7 +23,9 @@ from apps.organizations.application.dto import (
 )
 from apps.organizations.infrastructure.dependencies import get_organization_service
 from apps.organizations.interfaces.serializers.serializers import (
-    AddMemberSerializer,
+    AcceptInvitationSerializer,
+    InvitationCreateSerializer,
+    InvitationSerializer,
     MembershipSerializer,
     OrganizationSerializer,
     OrganizationUpdateSerializer,
@@ -281,16 +283,16 @@ class MembershipListCreateView(APIView):
         return Response(MembershipSerializer(members, many=True).data)
 
     @extend_schema(
-        request=AddMemberSerializer,
-        responses={201: MembershipSerializer},
+        request=InvitationCreateSerializer,
+        responses={201: InvitationSerializer},
         tags=["organizations"],
     )
     def post(self, request: Request, org_id: UUID) -> Response:
-        serializer = AddMemberSerializer(data=request.data)
+        serializer = InvitationCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         service = get_organization_service()
-        membership = service.add_member(
+        invitation = service.create_invitation(
             request.user.id,
             org_id,
             AddMemberDTO(
@@ -300,9 +302,82 @@ class MembershipListCreateView(APIView):
             ),
         )
         return Response(
-            MembershipSerializer(membership).data,
+            InvitationSerializer(invitation).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class InvitationListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        responses={200: InvitationSerializer(many=True)},
+        tags=["organizations"],
+    )
+    def get(self, request: Request, org_id: UUID) -> Response:
+        invitations = get_organization_service().list_invitations(request.user.id, org_id)
+        return Response(InvitationSerializer(invitations, many=True).data)
+
+    @extend_schema(
+        request=InvitationCreateSerializer,
+        responses={201: InvitationSerializer},
+        tags=["organizations"],
+    )
+    def post(self, request: Request, org_id: UUID) -> Response:
+        serializer = InvitationCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        invitation = get_organization_service().create_invitation(
+            request.user.id,
+            org_id,
+            AddMemberDTO(
+                email=data["email"],
+                role=data.get("role", "member"),
+                full_name=data.get("full_name", ""),
+            ),
+        )
+        return Response(
+            InvitationSerializer(invitation).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class InvitationDetailView(APIView):
+    """Public preview of an invite token (no token or org secrets leaked)."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list[type] = []
+
+    @extend_schema(responses={200: InvitationSerializer}, tags=["organizations"])
+    def get(self, request: Request, token: str) -> Response:
+        invitation = get_organization_service().get_invitation(token)
+        return Response(InvitationSerializer(invitation).data)
+
+
+class AcceptInvitationView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        request=AcceptInvitationSerializer,
+        responses={200: OrganizationSerializer},
+        tags=["organizations"],
+    )
+    def post(self, request: Request) -> Response:
+        serializer = AcceptInvitationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        org = get_organization_service().accept_invitation(
+            request.user.id, serializer.validated_data["token"]
+        )
+        return Response(OrganizationSerializer(org).data)
+
+
+class InvitationRevokeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={204: None}, tags=["organizations"])
+    def delete(self, request: Request, org_id: UUID, invitation_id: UUID) -> Response:
+        get_organization_service().revoke_invitation(request.user.id, org_id, invitation_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class MembershipDetailView(APIView):

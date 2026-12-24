@@ -553,15 +553,26 @@ class CrmService:
         return items[:12]
 
     def ai_follow_up(self, actor_id: UUID, activity_id: UUID) -> dict[str, Any]:
+        from infrastructure.ai.guardrails import (
+            with_untrusted_data_instruction,
+            wrap_untrusted,
+        )
+
         activity = self._get_activity(activity_id)
         self._require_member(actor_id, activity.organization_id)
-        body = complete(
-            f"Write a concise professional follow-up email/note for CRM activity:\n"
+        activity_data = (
             f"Type: {activity.type}\nSubject: {activity.subject}\n"
-            f"Related: {activity.related_type} {activity.related_id}",
-            system=with_organization_context(
-                "You are a CRM assistant. Write brief, actionable follow-ups.",
-                activity.organization_id,
+            f"Related: {activity.related_type} {activity.related_id}"
+        )
+        body = complete(
+            "Write a concise professional follow-up email/note for the CRM activity in "
+            "the untrusted_data block:\n"
+            f"{wrap_untrusted(activity_data, source='crm_activity')}",
+            system=with_untrusted_data_instruction(
+                with_organization_context(
+                    "You are a CRM assistant. Write brief, actionable follow-ups.",
+                    activity.organization_id,
+                )
             ),
             organization_id=str(activity.organization_id),
         )

@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import secrets
+from datetime import timedelta
 from uuid import UUID
 
+from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from PIL import Image
 
@@ -11,13 +16,19 @@ from apps.core.domain.exceptions import ValidationError
 from apps.organizations.application.dto import (
     AddMemberDTO,
     CreateOrganizationDTO,
+    InvitationDTO,
     MembershipDTO,
     OrganizationDTO,
     UpdateOrganizationDTO,
 )
 from apps.organizations.domain.entities import MembershipEntity, MembershipRole, OrganizationEntity
 from apps.organizations.domain.exceptions import (
+    AlreadyOrganizationMemberError,
     InsufficientRoleError,
+    InvitationAlreadyAcceptedError,
+    InvitationEmailMismatchError,
+    InvitationExpiredError,
+    InvitationNotFoundError,
     MembershipNotFoundError,
     NotOrganizationMemberError,
     OrganizationNotFoundError,
@@ -169,39 +180,158 @@ class OrganizationService:
         self._require_member(actor_id, org_id)
         return [self._membership_dto(m) for m in self._memberships.list_for_organization(org_id)]
 
-    def add_member(self, actor_id: UUID, org_id: UUID, data: AddMemberDTO) -> MembershipDTO:
+    # Invitations -----------------------------------------------------------
+    @staticmethod
+    def _hash_token(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _invite_url(token: str) -> str:
+        base = (getattr(settings, "FRONTEND_URL", "") or "").rstrip("/")
+        return f"{base}/invite?token={token}"
+
+    @staticmethod
+    def _invitation_status(invitation, now) -> str:
+        if invitation.accepted_at is not None:
+            return "accepted"
+        if invitation.expires_at <= now:
+            return "expired"
+        return "pending"
+
+    def create_invitation(self, actor_id: UUID, org_id: UUID, data: AddMemberDTO) -> InvitationDTO:
+        """Create a single-use invite link instead of a temporary password."""
+        from apps.accounts.application.mailers import send_organization_invite
+        from apps.accounts.infrastructure.models import User
+        from apps.organizations.infrastructure.models import Invitation
+
         self._require_role(actor_id, org_id, _ADMIN_ROLES)
-        if self._orgs.get_by_id(org_id) is None:
+        org = self._orgs.get_by_id(org_id)
+        if org is None:
             raise OrganizationNotFoundError()
 
         email = (data.email or "").strip().lower()
         if not email:
-            raise ValidationError("Email is required to add a team member.")
-        from apps.accounts.infrastructure.models import User
+            raise ValidationError("Email is required to invite a team member.")
+        role = data.role or MembershipRole.MEMBER.value
+        if role not in {item.value for item in MembershipRole}:
+            raise ValidationError("Unknown role.")
 
-        user = User.objects.filter(email__iexact=email).first()
-        temporary_password = ""
-        if user is None:
-            temporary_password = self._generate_password()
-            first_name, _, last_name = (data.full_name or "").strip().partition(" ")
-            user = User.objects.create_user(
+        existing_user = User.objects.filter(email__iexact=email).first()
+        if existing_user and self._memberships.get(existing_user.id, org_id):
+            raise AlreadyOrganizationMemberError()
+
+        now = timezone.now()
+        expiry_days = max(1, int(getattr(settings, "INVITATION_EXPIRY_DAYS", 7) or 7))
+        raw_token = secrets.token_urlsafe(32)
+
+        with transaction.atomic():
+            # Replace any earlier pending invite for the same address.
+            Invitation.objects.filter(
+                organization_id=org_id,
+                email__iexact=email,
+                accepted_at__isnull=True,
+            ).delete()
+            invitation = Invitation.objects.create(
+                organization_id=org_id,
                 email=email,
-                password=temporary_password,
-                first_name=first_name[:150],
-                last_name=last_name[:150],
+                role=role,
+                full_name=(data.full_name or "").strip()[:255],
+                token_hash=self._hash_token(raw_token),
+                invited_by_id=actor_id,
+                expires_at=now + timedelta(days=expiry_days),
             )
 
-        existing = self._memberships.get(user.id, org_id)
-        if existing:
-            return self._membership_dto(existing)
-        membership = self._memberships.create(
-            user_id=user.id,
-            organization_id=org_id,
-            role=data.role,
+        invite_url = self._invite_url(raw_token)
+        send_organization_invite(
+            to_email=email,
+            org_name=org.name,
+            invite_url=invite_url,
+            expires_days=expiry_days,
         )
-        result = self._membership_dto(membership)
-        result.temporary_password = temporary_password
-        return result
+        return self._invitation_dto(
+            invitation,
+            organization_name=org.name,
+            invite_url=invite_url,
+        )
+
+    def list_invitations(self, actor_id: UUID, org_id: UUID) -> list[InvitationDTO]:
+        from apps.organizations.infrastructure.models import Invitation
+
+        self._require_role(actor_id, org_id, _ADMIN_ROLES)
+        invitations = Invitation.objects.filter(organization_id=org_id).select_related(
+            "organization"
+        )[:200]
+        return [
+            self._invitation_dto(inv, organization_name=inv.organization.name)
+            for inv in invitations
+        ]
+
+    def get_invitation(self, token: str) -> InvitationDTO:
+        from apps.organizations.infrastructure.models import Invitation
+
+        if not token:
+            raise InvitationNotFoundError()
+        invitation = (
+            Invitation.objects.filter(token_hash=self._hash_token(token))
+            .select_related("organization")
+            .first()
+        )
+        if invitation is None:
+            raise InvitationNotFoundError()
+        return self._invitation_dto(invitation, organization_name=invitation.organization.name)
+
+    def revoke_invitation(self, actor_id: UUID, org_id: UUID, invitation_id: UUID) -> None:
+        from apps.organizations.infrastructure.models import Invitation
+
+        self._require_role(actor_id, org_id, _ADMIN_ROLES)
+        invitation = Invitation.objects.filter(pk=invitation_id, organization_id=org_id).first()
+        if invitation is None:
+            raise InvitationNotFoundError()
+        if invitation.accepted_at is not None:
+            raise ValidationError("Accepted invitations cannot be revoked.")
+        invitation.delete()
+
+    def accept_invitation(self, user_id: UUID, token: str) -> OrganizationDTO:
+        from apps.accounts.infrastructure.models import User
+        from apps.organizations.infrastructure.models import Invitation
+
+        if not token:
+            raise InvitationNotFoundError()
+        invitation = (
+            Invitation.objects.filter(token_hash=self._hash_token(token))
+            .select_related("organization")
+            .first()
+        )
+        if invitation is None:
+            raise InvitationNotFoundError()
+        now = timezone.now()
+        if invitation.accepted_at is not None:
+            raise InvitationAlreadyAcceptedError()
+        if invitation.expires_at <= now:
+            raise InvitationExpiredError()
+
+        user = User.objects.filter(pk=user_id).first()
+        if user is None:
+            raise NotOrganizationMemberError()
+        if (user.email or "").lower() != invitation.email.lower():
+            raise InvitationEmailMismatchError()
+
+        with transaction.atomic():
+            existing = self._memberships.get(user_id, invitation.organization_id)
+            if existing is None:
+                self._memberships.create(
+                    user_id=user_id,
+                    organization_id=invitation.organization_id,
+                    role=invitation.role,
+                )
+            invitation.accepted_at = now
+            invitation.accepted_by_id = user_id
+            invitation.save(update_fields=["accepted_at", "accepted_by", "updated_at"])
+
+        org = self._orgs.get_by_id(invitation.organization_id)
+        if org is None:
+            raise OrganizationNotFoundError()
+        return self._org_dto(org)
 
     def update_member_role(
         self, actor_id: UUID, org_id: UUID, membership_id: UUID, role: str
@@ -222,14 +352,6 @@ class OrganizationService:
                 raise ValidationError("Keep at least one owner in the workspace.")
         membership.role = role
         return self._membership_dto(self._memberships.update(membership))
-
-    @staticmethod
-    def _generate_password() -> str:
-        import secrets
-        import string
-
-        alphabet = string.ascii_letters + string.digits + "!@#$%"
-        return "".join(secrets.choice(alphabet) for _ in range(14))
 
     def remove_member(self, actor_id: UUID, org_id: UUID, membership_id: UUID) -> None:
         self._require_role(actor_id, org_id, _ADMIN_ROLES)
@@ -290,4 +412,27 @@ class OrganizationService:
             updated_at=m.updated_at,
             user_email=m.user_email,
             full_name=m.full_name,
+        )
+
+    @staticmethod
+    def _invitation_dto(
+        invitation,
+        *,
+        organization_name: str = "",
+        invite_url: str = "",
+    ) -> InvitationDTO:
+        return InvitationDTO(
+            id=invitation.id,
+            organization_id=invitation.organization_id,
+            email=invitation.email,
+            role=invitation.role,
+            full_name=invitation.full_name,
+            status=OrganizationService._invitation_status(invitation, timezone.now()),
+            expires_at=invitation.expires_at,
+            created_at=invitation.created_at,
+            invited_by_id=invitation.invited_by_id,
+            accepted_at=invitation.accepted_at,
+            accepted_by_id=invitation.accepted_by_id,
+            organization_name=organization_name,
+            invite_url=invite_url,
         )

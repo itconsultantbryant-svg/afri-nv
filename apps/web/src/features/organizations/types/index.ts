@@ -6,8 +6,17 @@ export type OrganizationMember = {
   email: string;
   fullName: string;
   role: "owner" | "admin" | "member";
-  /** Present only in the response that created the login. */
-  temporaryPassword?: string;
+};
+
+export type OrganizationInvitation = {
+  id: string;
+  email: string;
+  fullName: string;
+  role: "owner" | "admin" | "member";
+  status: "pending" | "accepted" | "expired";
+  expiresAt: string;
+  /** Present only in the response that created the invitation. */
+  inviteUrl?: string;
 };
 
 export type OrganizationDetail = Organization & {

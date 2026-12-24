@@ -57,11 +57,17 @@ def _topo_order(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> lis
 
 
 def _run_ai(prompt: str, context: dict[str, Any], organization_id: str | None = None) -> str:
+    from infrastructure.ai.guardrails import (
+        with_untrusted_data_instruction,
+        wrap_untrusted,
+    )
     from infrastructure.ai.llm import complete
     from infrastructure.ai.organization_context import with_organization_context
     from infrastructure.ai.quota import record_ai_usage
 
-    payload_preview = json.dumps(context, default=str)[:1500]
+    payload_preview = wrap_untrusted(
+        json.dumps(context, default=str)[:1500], source="workflow_context"
+    )
     full_prompt = (
         f"{prompt.strip() or 'Summarize the workflow input and suggest next steps.'}\n\n"
         f"Context JSON:\n{payload_preview}"
@@ -69,6 +75,7 @@ def _run_ai(prompt: str, context: dict[str, Any], organization_id: str | None = 
     system = "You are Novixa workflow AI. Reply in concise markdown."
     if organization_id:
         system = with_organization_context(system, organization_id)
+    system = with_untrusted_data_instruction(system)
     text = complete(
         full_prompt,
         system=system,

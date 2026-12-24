@@ -14,8 +14,12 @@ import { getErrorMessage } from "@/lib/api/errors";
 import { loginSchema, type LoginInput } from "@/lib/validations/auth";
 import { ROUTES } from "@/lib/constants";
 
-export function LoginForm() {
-  const login = useLogin();
+type LoginFormProps = {
+  next?: string;
+};
+
+export function LoginForm({ next }: LoginFormProps) {
+  const login = useLogin({ next });
   const {
     register,
     handleSubmit,
@@ -102,7 +106,7 @@ export function LoginForm() {
       <p className="text-muted-foreground text-center text-sm">
         Don&apos;t have an account?{" "}
         <Link
-          href={ROUTES.register}
+          href={next ? `${ROUTES.register}?next=${encodeURIComponent(next)}` : ROUTES.register}
           className="text-primary focus-visible:ring-ring font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2"
         >
           Create one

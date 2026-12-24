@@ -16,7 +16,7 @@ from apps.organizations.infrastructure.dependencies import get_organization_serv
 @pytest.mark.unit
 def test_document_summarize_job() -> None:
     auth = get_auth_service()
-    user = auth.register(RegisterUserDTO(email="docs@novixa.ai", password="securepass123")).user
+    user = auth.register(RegisterUserDTO(email="docs@novixa.ai", password="securepass123"))[0]
     org = get_organization_service().create(
         user.id, CreateOrganizationDTO(name="Docs Org", slug="docs-org")
     )

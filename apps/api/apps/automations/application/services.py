@@ -66,7 +66,28 @@ class AutomationService:
             triggered_by_id=actor_id,
             status=AutomationRunStatus.PENDING.value,
         )
+        return self._start_run(run)
 
+    def trigger_scheduled(self, workflow_id: UUID) -> AutomationRunDTO:
+        """Start a run from a schedule trigger (no interactive actor)."""
+        workflow = self._workflows.get_by_id(workflow_id)
+        if workflow is None:
+            raise WorkflowNotFoundError()
+        if workflow.status != WorkflowStatus.ACTIVE.value:
+            raise WorkflowNotTriggerableError()
+        run = self._runs.create(
+            workflow_id=workflow.id,
+            organization_id=workflow.organization_id,
+            input_payload={
+                "source": "schedule",
+                "scheduled_at": datetime.now(tz=UTC).isoformat(),
+            },
+            triggered_by_id=None,
+            status=AutomationRunStatus.PENDING.value,
+        )
+        return self._start_run(run)
+
+    def _start_run(self, run: AutomationRunEntity) -> AutomationRunDTO:
         from django.conf import settings
         from django.db import transaction
 

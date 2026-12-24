@@ -526,12 +526,54 @@ class MeetingService:
         return self._reminder_dto(reminder)
 
     def send_due_reminders(self) -> int:
+        """Deliver due meeting reminders as in-app notifications (plus email
+        for email-channel reminders). Called by the scheduler endpoint."""
+        from django.core.mail import send_mail
+
+        from apps.accounts.infrastructure.models import User
+        from apps.dashboard.infrastructure.models import Notification
+
         now = timezone.now()
-        due = MeetingReminder.objects.filter(sent_at__isnull=True, remind_at__lte=now)
+        due = MeetingReminder.objects.filter(
+            sent_at__isnull=True, remind_at__lte=now
+        ).select_related("meeting")
         count = 0
         for reminder in due:
             reminder.sent_at = now
             reminder.save(update_fields=["sent_at", "updated_at"])
+            meeting = reminder.meeting
+            if meeting.status == Meeting.Status.CANCELLED:
+                continue
+
+            starts = meeting.starts_at.strftime("%b %d, %Y %H:%M UTC")
+            title = f"Meeting reminder: {meeting.title}"
+            body = f"{meeting.title} starts {starts}."
+            if meeting.meeting_url:
+                body += f" Join: {meeting.meeting_url}"
+
+            if meeting.organizer_id:
+                Notification.objects.create(
+                    user_id=meeting.organizer_id,
+                    organization_id=meeting.organization_id,
+                    title=title,
+                    body=body,
+                    type=Notification.Type.INFO,
+                    link="/meetings",
+                )
+                if reminder.channel == MeetingReminder.Channel.EMAIL:
+                    email = (
+                        User.objects.filter(pk=meeting.organizer_id)
+                        .values_list("email", flat=True)
+                        .first()
+                    )
+                    if email:
+                        send_mail(
+                            title,
+                            body,
+                            settings.DEFAULT_FROM_EMAIL,
+                            [email],
+                            fail_silently=True,
+                        )
             count += 1
         return count
 

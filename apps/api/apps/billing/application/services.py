@@ -1677,6 +1677,108 @@ class BillingService:
                 failed += 1
         return {"charged": charged, "failed": failed, "checked_at": now.isoformat()}
 
+    _RENEWAL_BUCKETS = ((7, 6.0), (3, 2.0), (1, 0.0))
+
+    def send_renewal_reminders(self) -> dict:
+        """Notify owners/admins at 7, 3 and 1 days before a trial ends or a
+        paid period renews. Each bucket is recorded once per subscription."""
+        from apps.dashboard.infrastructure.models import Notification
+        from apps.security.infrastructure.models import AuditLog
+
+        now = timezone.now()
+        notifications = 0
+        reminded = 0
+        candidates = Subscription.objects.filter(
+            status__in=[Subscription.Status.TRIALING, Subscription.Status.ACTIVE]
+        ).select_related("plan")
+
+        for sub in candidates:
+            is_trial = sub.status == Subscription.Status.TRIALING
+            target = sub.trial_end if is_trial else sub.current_period_end
+            if target is None:
+                continue
+            days_left = (target - now).total_seconds() / 86400
+            if days_left <= 0:
+                continue
+            bucket = None
+            for days, low in self._RENEWAL_BUCKETS:
+                if low < days_left <= days:
+                    bucket = days
+                    break
+            if bucket is None:
+                continue
+
+            kind = "trial" if is_trial else "renewal"
+            dedupe_key = f"{sub.id}:{kind}:{bucket}"
+            if AuditLog.objects.filter(
+                action="billing.renewal_reminder",
+                resource_id=dedupe_key,
+            ).exists():
+                continue
+
+            recipient_ids = list(
+                Membership.objects.filter(
+                    organization_id=sub.organization_id,
+                    role__in=[MembershipRole.OWNER.value, MembershipRole.ADMIN.value],
+                    user__is_active=True,
+                )
+                .values_list("user_id", flat=True)
+                .distinct()
+            )
+            if not recipient_ids:
+                continue
+
+            day_label = "1 day" if bucket == 1 else f"{bucket} days"
+            due_label = target.strftime("%b %d, %Y")
+            if is_trial:
+                title = f"Your free trial ends in {day_label}"
+                body = (
+                    f"Your {sub.plan.name} trial ends on {due_label}. "
+                    "Choose a plan to keep your workspace active."
+                )
+                notification_type = Notification.Type.WARNING
+            else:
+                title = f"Your {sub.plan.name} plan renews in {day_label}"
+                body = (
+                    f"Your subscription renews on {due_label}. "
+                    "Make sure your payment method is up to date."
+                )
+                notification_type = Notification.Type.INFO
+
+            Notification.objects.bulk_create(
+                [
+                    Notification(
+                        user_id=user_id,
+                        organization_id=sub.organization_id,
+                        title=title,
+                        body=body,
+                        type=notification_type,
+                        link="/billing",
+                    )
+                    for user_id in recipient_ids
+                ]
+            )
+            AuditLog.objects.create(
+                action="billing.renewal_reminder",
+                organization_id=sub.organization_id,
+                resource_type="subscription",
+                resource_id=dedupe_key,
+                metadata={
+                    "subscription_id": str(sub.id),
+                    "kind": kind,
+                    "days": bucket,
+                    "recipients": len(recipient_ids),
+                },
+            )
+            notifications += len(recipient_ids)
+            reminded += 1
+
+        return {
+            "subscriptions": reminded,
+            "notifications": notifications,
+            "checked_at": now.isoformat(),
+        }
+
     @staticmethod
     def _invoice_dto(i: Invoice) -> InvoiceDTO:
         return InvoiceDTO(

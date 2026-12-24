@@ -41,6 +41,9 @@ apps/web/next-env.d.ts
 # Django
 apps/api/staticfiles/
 apps/api/media/
+apps/api/backups/
+*.dump
+*.dump.sha256
 apps/api/*.sqlite3
 apps/api/.coverage
 apps/api/htmlcov/

@@ -16,7 +16,7 @@ type InviteFormProps = {
 
 export function InviteForm({ organizationId }: InviteFormProps) {
   const invite = useInviteMember(organizationId);
-  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+  const [created, setCreated] = useState<{ email: string; inviteUrl: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const {
     register,
@@ -34,13 +34,13 @@ export function InviteForm({ organizationId }: InviteFormProps) {
 
   function onSubmit(values: InviteMemberInput) {
     invite.mutate(values, {
-      onSuccess: (member) => {
+      onSuccess: (invitation) => {
         reset({ email: "", fullName: "", role: "member" });
-        if (member.temporaryPassword) {
+        if (invitation.inviteUrl) {
           setCopied(false);
           setCreated({
-            email: member.email || values.email,
-            password: member.temporaryPassword,
+            email: invitation.email || values.email,
+            inviteUrl: invitation.inviteUrl,
           });
         } else {
           setCreated(null);
@@ -101,10 +101,10 @@ export function InviteForm({ organizationId }: InviteFormProps) {
               {invite.isPending ? (
                 <>
                   <Loader2 className="animate-spin" aria-hidden />
-                  Adding…
+                  Sending…
                 </>
               ) : (
-                "Add staff"
+                "Send invite"
               )}
             </Button>
           </div>
@@ -112,19 +112,22 @@ export function InviteForm({ organizationId }: InviteFormProps) {
       </form>
 
       {created ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="font-semibold">Login created for {created.email}</p>
-          <p className="mt-1 text-xs">Share this temporary password securely:</p>
-          <div className="mt-1 flex items-center gap-2">
-            <code className="flex-1 rounded bg-white px-2 py-1 font-mono text-xs">
-              {created.password}
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+          <p className="font-semibold">Invite link created for {created.email}</p>
+          <p className="mt-1 text-xs">
+            Share this single-use link (valid for 7 days). They can sign in or create an account
+            with {created.email}, then accept the invitation:
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <code className="flex-1 truncate rounded bg-white px-2 py-1 font-mono text-xs">
+              {created.inviteUrl}
             </code>
             <Button
               type="button"
               size="sm"
               variant="outline"
               onClick={async () => {
-                await navigator.clipboard.writeText(created.password);
+                await navigator.clipboard.writeText(created.inviteUrl);
                 setCopied(true);
               }}
             >
@@ -133,7 +136,7 @@ export function InviteForm({ organizationId }: InviteFormProps) {
             </Button>
           </div>
           <p className="mt-2 text-xs">
-            They sign in at the normal login page and can change the password in Settings.
+            The link is single-use and only works for this email address.
           </p>
         </div>
       ) : null}

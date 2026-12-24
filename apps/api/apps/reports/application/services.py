@@ -16,7 +16,7 @@ from apps.organizations.domain.repositories import AbstractMembershipRepository
 from apps.reports.application.dto import ReportDTO
 from apps.reports.domain.entities import REPORT_TEMPLATES
 from apps.reports.domain.exceptions import InvalidReportTypeError, ReportNotFoundError
-from apps.reports.infrastructure.models import Report
+from apps.reports.infrastructure.models import Report, ReportSchedule
 from infrastructure.ai.llm import complete
 from infrastructure.ai.organization_context import with_organization_context
 
@@ -121,6 +121,145 @@ class ReportService:
             report.content = {"error": str(exc)[:2000]}
             report.save(update_fields=["status", "content", "updated_at"])
         return self._report_dto(report)
+
+    @staticmethod
+    def _schedule_is_due(schedule: ReportSchedule, now) -> bool:
+        last = schedule.last_run_at
+        if last is None:
+            return True
+        last_local = timezone.localtime(last)
+        now_local = timezone.localtime(now)
+        period = schedule.period
+        if period == ReportSchedule.Period.DAILY:
+            return last_local.date() < now_local.date()
+        if period == ReportSchedule.Period.WEEKLY:
+            return (now_local - last_local) >= timedelta(days=7)
+        if period == ReportSchedule.Period.MONTHLY:
+            return (last_local.year, last_local.month) != (now_local.year, now_local.month)
+        if period == ReportSchedule.Period.QUARTERLY:
+            return (last_local.year, (last_local.month - 1) // 3) != (
+                now_local.year,
+                (now_local.month - 1) // 3,
+            )
+        if period == ReportSchedule.Period.ANNUAL:
+            return last_local.year != now_local.year
+        return False
+
+    @staticmethod
+    def _schedule_window(period: str, today: date) -> tuple[date, date]:
+        """Reporting window for the most recently completed period."""
+        if period == ReportSchedule.Period.DAILY:
+            day = today - timedelta(days=1)
+            return day, day
+        if period == ReportSchedule.Period.WEEKLY:
+            return today - timedelta(days=7), today - timedelta(days=1)
+        if period == ReportSchedule.Period.MONTHLY:
+            end = today.replace(day=1) - timedelta(days=1)
+            return end.replace(day=1), end
+        if period == ReportSchedule.Period.QUARTERLY:
+            current_q = (today.month - 1) // 3
+            prev_q = current_q - 1
+            year = today.year
+            if prev_q < 0:
+                prev_q = 3
+                year -= 1
+            start_month = prev_q * 3 + 1
+            end_month = prev_q * 3 + 3
+            start = date(year, start_month, 1)
+            end = (
+                date(year, end_month + 1, 1) - timedelta(days=1)
+                if end_month < 12
+                else date(year, 12, 31)
+            )
+            return start, end
+        # annual
+        year = today.year - 1
+        return date(year, 1, 1), date(year, 12, 31)
+
+    def run_due_schedules(self, *, limit: int = 20) -> dict:
+        """Generate reports for active schedules whose period has elapsed."""
+        from apps.dashboard.infrastructure.models import Notification
+        from apps.organizations.domain.entities import MembershipRole
+        from apps.organizations.infrastructure.models import Membership
+
+        now = timezone.now()
+        today = timezone.localtime(now).date()
+        schedules = ReportSchedule.objects.filter(is_active=True).order_by("created_at")[:200]
+        generated = 0
+        skipped = 0
+        failed = 0
+
+        for schedule in schedules:
+            if not self._schedule_is_due(schedule, now):
+                continue
+            if generated + failed >= limit:
+                break
+
+            memberships = Membership.objects.filter(
+                organization_id=schedule.organization_id
+            ).order_by("created_at")
+            actor_row = memberships.filter(role=MembershipRole.OWNER.value).first()
+            if actor_row is None:
+                actor_row = memberships.first()
+            if actor_row is None:
+                skipped += 1
+                continue
+
+            period_start, period_end = self._schedule_window(schedule.period, today)
+            title = (
+                f"{schedule.get_period_display()} "
+                f"{schedule.report_type.replace('_', ' ').title()} Report"
+            )
+            try:
+                report = self.generate(
+                    actor_row.user_id,
+                    schedule.organization_id,
+                    report_type=schedule.report_type,
+                    title=title,
+                    period_start=period_start,
+                    period_end=period_end,
+                )
+            except Exception:
+                logger.exception("report_schedule_failed", extra={"schedule_id": str(schedule.id)})
+                failed += 1
+                continue
+
+            schedule.last_run_at = now
+            schedule.save(update_fields=["last_run_at", "updated_at"])
+            generated += 1
+
+            recipient_ids = list(
+                memberships.filter(
+                    role__in=[MembershipRole.OWNER.value, MembershipRole.ADMIN.value],
+                    user__is_active=True,
+                )
+                .values_list("user_id", flat=True)
+                .distinct()
+            )
+            if recipient_ids:
+                Notification.objects.bulk_create(
+                    [
+                        Notification(
+                            user_id=user_id,
+                            organization_id=schedule.organization_id,
+                            title=f"Scheduled report ready: {report.title}",
+                            body=(
+                                f"Your {schedule.get_period_display().lower()} "
+                                f"{schedule.report_type} report for "
+                                f"{period_start} to {period_end} is ready."
+                            ),
+                            type=(
+                                Notification.Type.SUCCESS
+                                if report.status == Report.Status.READY
+                                else Notification.Type.WARNING
+                            ),
+                            link="/reports",
+                        )
+                        for user_id in recipient_ids
+                    ]
+                )
+
+        return {"generated": generated, "skipped": skipped, "failed": failed}
 
     def _enqueue_generate(self, report_id: UUID) -> None:
         from infrastructure.celery.tasks import process_report_generation

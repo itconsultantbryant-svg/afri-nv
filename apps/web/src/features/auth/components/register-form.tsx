@@ -17,10 +17,11 @@ import { ROUTES } from "@/lib/constants";
 
 type RegisterFormProps = {
   plan?: PublicPlan;
+  next?: string;
 };
 
-export function RegisterForm({ plan }: RegisterFormProps) {
-  const registerMutation = useRegister();
+export function RegisterForm({ plan, next }: RegisterFormProps) {
+  const registerMutation = useRegister({ next });
   const {
     register,
     handleSubmit,
@@ -185,7 +186,7 @@ export function RegisterForm({ plan }: RegisterFormProps) {
       <p className="text-muted-foreground text-center text-sm">
         Already have an account?{" "}
         <Link
-          href={ROUTES.login}
+          href={next ? `${ROUTES.login}?next=${encodeURIComponent(next)}` : ROUTES.login}
           className="text-primary focus-visible:ring-ring font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2"
         >
           Sign in

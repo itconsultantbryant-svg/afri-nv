@@ -9,6 +9,7 @@ from apps.developer.interfaces.api.urls import api_key_urlpatterns, webhook_urlp
 
 urlpatterns = [
     path("health/", include("apps.core.interfaces.api.urls")),
+    path("internal/", include("apps.core.interfaces.api.internal_urls")),
     path("auth/", include("apps.accounts.interfaces.api.urls")),
     path("organizations/", include("apps.organizations.interfaces.api.urls")),
     path("workflows/", include("apps.workflows.interfaces.api.urls")),

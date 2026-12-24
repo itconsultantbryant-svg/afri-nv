@@ -3,7 +3,8 @@ import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/errors";
 import { unwrapList } from "@/lib/api/org";
 import { toSameOriginAssetUrl } from "@/lib/constants";
-import type { Organization, OrganizationMember, PaginatedResponse } from "@/types/api";
+import type { OrganizationInvitation, OrganizationMember } from "@/features/organizations/types";
+import type { Organization, PaginatedResponse } from "@/types/api";
 
 function notAvailable(feature: string, error: unknown): never {
   if (error instanceof ApiError && error.status === 404) {
@@ -104,10 +105,27 @@ export function normalizeMembership(raw: Record<string, unknown>): OrganizationM
   return {
     id: String(raw.id ?? ""),
     userId: String(raw.user_id ?? raw.userId ?? ""),
-    email: pickString(raw, "user_email", "email") || undefined,
+    email: pickString(raw, "user_email", "email"),
     fullName,
     role: (role === "owner" || role === "admin" ? role : "member") as OrganizationMember["role"],
-    temporaryPassword: pickString(raw, "temporary_password", "temporaryPassword") || undefined,
+  };
+}
+
+export function normalizeInvitation(raw: Record<string, unknown>): OrganizationInvitation {
+  const role = pickString(raw, "role") || "member";
+  const rawStatus = pickString(raw, "status") || "pending";
+  return {
+    id: String(raw.id ?? ""),
+    email: pickString(raw, "email"),
+    fullName: pickString(raw, "full_name", "fullName"),
+    role: (role === "owner" || role === "admin"
+      ? role
+      : "member") as OrganizationInvitation["role"],
+    status: (rawStatus === "accepted" || rawStatus === "expired"
+      ? rawStatus
+      : "pending") as OrganizationInvitation["status"],
+    expiresAt: pickString(raw, "expires_at", "expiresAt"),
+    inviteUrl: pickString(raw, "invite_url", "inviteUrl") || undefined,
   };
 }
 
@@ -156,20 +174,32 @@ export async function fetchMemberships(organizationId: string): Promise<Organiza
 export async function inviteMemberRequest(
   organizationId: string,
   payload: { email: string; role: string; fullName?: string },
-): Promise<OrganizationMember> {
+): Promise<OrganizationInvitation> {
   try {
     const raw = await api.post<Record<string, unknown>>(
-      API_ENDPOINTS.organizations.memberships(organizationId),
+      API_ENDPOINTS.organizations.invites(organizationId),
       {
         email: payload.email,
         role: payload.role === "viewer" ? "member" : payload.role,
         full_name: payload.fullName ?? "",
       },
     );
-    return normalizeMembership(raw);
+    return normalizeInvitation(raw);
   } catch (error) {
-    notAvailable("Team members", error);
+    notAvailable("Team invitations", error);
   }
+}
+
+export async function fetchInvitationDetail(
+  token: string,
+): Promise<OrganizationInvitation & { organizationName?: string }> {
+  const raw = await api.get<Record<string, unknown>>(
+    API_ENDPOINTS.organizations.inviteDetail(token),
+  );
+  return {
+    ...normalizeInvitation(raw),
+    organizationName: pickString(raw, "organization_name", "organizationName") || undefined,
+  };
 }
 
 export async function removeMembershipRequest(
@@ -201,7 +231,7 @@ export async function updateMembershipRequest(
 
 export async function acceptInviteRequest(token: string): Promise<Organization | null> {
   try {
-    const raw = await api.post<Record<string, unknown>>("/organizations/invites/accept/", {
+    const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.organizations.acceptInvite, {
       token,
     });
     if (raw && typeof raw === "object" && ("id" in raw || "organization" in raw)) {

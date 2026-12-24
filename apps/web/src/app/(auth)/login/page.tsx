@@ -7,7 +7,12 @@ export const metadata: Metadata = {
   description: "Sign in to your Novixa account",
 };
 
-export default function LoginPage() {
+type LoginPageProps = {
+  searchParams: Promise<{ next?: string }>;
+};
+
+export default async function LoginPage({ searchParams }: LoginPageProps) {
+  const { next } = await searchParams;
   return (
     <AuthCard>
       <div className="space-y-6">
@@ -15,7 +20,7 @@ export default function LoginPage() {
           <h1 className="font-display text-2xl font-semibold tracking-tight">Welcome back</h1>
           <p className="text-muted-foreground text-sm">Sign in to continue to your workspace.</p>
         </div>
-        <LoginForm />
+        <LoginForm next={next} />
       </div>
     </AuthCard>
   );

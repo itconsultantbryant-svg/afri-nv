@@ -252,15 +252,27 @@ class EmailService:
                 f"{original.get('body', '')[:4000]}"
             )
         instructions = (data.get("instructions") or "").strip()
+        from infrastructure.ai.guardrails import (
+            with_untrusted_data_instruction,
+            wrap_untrusted,
+        )
+
+        context_block = (
+            wrap_untrusted(context, source="email_message", max_chars=4000)
+            if context
+            else "(no message selected)"
+        )
         prompt = (
             "Draft an email response. Return only the email body (no subject line, "
             "no markdown fences).\n\n"
-            f"Context:\n{context or '(no message selected)'}\n\n"
+            f"Context:\n{context_block}\n\n"
             f"Instructions: {instructions or 'Be professional, concise, and helpful.'}"
         )
         body = complete(
             prompt,
-            system="You write clear, professional business email. Plain text only.",
+            system=with_untrusted_data_instruction(
+                "You write clear, professional business email. Plain text only."
+            ),
             organization_id=str(organization_id),
             max_tokens=700,
         )

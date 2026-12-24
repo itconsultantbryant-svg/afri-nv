@@ -113,11 +113,9 @@ export function useInviteMember(organizationId: string | null) {
       }
       return inviteMemberRequest(organizationId, values);
     },
-    onSuccess: (member) => {
+    onSuccess: (invitation) => {
       toast.success(
-        member.temporaryPassword
-          ? `${member.fullName} added. Share the temporary password shown below.`
-          : `${member.fullName} added to the workspace`,
+        `Invitation created for ${invitation.email}. Share the invite link to let them join.`,
       );
     },
     onError: (error) => {

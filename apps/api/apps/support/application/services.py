@@ -151,15 +151,25 @@ class SupportService:
     def ai_reply(self, actor_id: UUID, ticket_id: UUID, *, post: bool = True) -> dict:
         ticket = self._get_ticket(ticket_id)
         self._require_member(actor_id, ticket.organization_id)
+        from infrastructure.ai.guardrails import (
+            with_untrusted_data_instruction,
+            wrap_untrusted,
+        )
+
         history = list(TicketMessage.objects.filter(ticket=ticket).order_by("created_at")[:20])
         transcript = "\n".join(f"{m.sender_type}: {m.body}" for m in history)
-        draft = complete(
+        external_content = (
             f"Ticket: {ticket.subject}\nDescription: {ticket.description}\n\n"
-            f"Conversation:\n{transcript or '(empty)'}\n\n"
-            "Draft a helpful support reply.",
-            system=with_organization_context(
-                "You are a professional customer support agent for Novixa.",
-                ticket.organization_id,
+            f"Conversation:\n{transcript or '(empty)'}"
+        )
+        draft = complete(
+            f"{wrap_untrusted(external_content, source='support_ticket', max_chars=8000)}\n\n"
+            "Draft a helpful support reply for the team to review.",
+            system=with_untrusted_data_instruction(
+                with_organization_context(
+                    "You are a professional customer support agent for Novixa.",
+                    ticket.organization_id,
+                )
             ),
             organization_id=str(ticket.organization_id),
         )
