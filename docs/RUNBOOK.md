@@ -11,8 +11,13 @@ Vercel serverless functions do not run Celery workers or beat. Scheduled work is
 triggered by one authenticated endpoint, configured in `apps/api/vercel.json`:
 
 ```json
-{ "crons": [{ "path": "/api/v1/internal/cron/", "schedule": "0 * * * *" }] }
+{ "crons": [{ "path": "/api/v1/internal/cron/", "schedule": "0 6 * * *" }] }
 ```
+
+Vercel Hobby accounts reject sub-daily cron expressions, so the checked-in
+schedule runs daily at 06:00 UTC. For hourly/denser cadence, trigger the endpoint
+from an external scheduler (the jobs are idempotent) or upgrade the Vercel plan
+and switch the schedule to `0 * * * *`.
 
 Set `CRON_SECRET` in the API project's Vercel environment variables (Production
 and Preview). The endpoint returns `503` when the secret is unset and `401` on a
@@ -39,10 +44,8 @@ curl -X POST -H "Authorization: Bearer $CRON_SECRET" \
   "https://novixa-api.vercel.app/api/v1/internal/cron/?job=workflow_schedules"
 ```
 
-If the Vercel plan rejects an hourly cron, change the `crons` entry to a daily
-schedule (`0 6 * * *`) and trigger the endpoint from an external scheduler more
-frequently. The workflow/report/reminder jobs are idempotent, so extra calls are
-safe.
+The workflow/report/reminder jobs are idempotent, so extra calls from an
+external scheduler are safe.
 
 ## 2. Database backups
 
