@@ -52,10 +52,15 @@ external scheduler are safe.
 Backups are real PostgreSQL custom-format dumps created with `pg_dump`
 (`--format=custom --compress=6 --no-owner --no-acl`) and a SHA-256 sidecar.
 
-Requirements: PostgreSQL client tools (`pg_dump`, `pg_restore`) and access to the
-production `DATABASE_URL`. The Vercel serverless runtime does not ship `pg_dump`
-and has an ephemeral filesystem, so run backups from a trusted workstation or CI
-runner:
+Requirements: PostgreSQL client tools (`pg_dump`, `pg_restore`) whose major
+version is **at least the server's major version** (Neon currently reports
+PostgreSQL 18.7, so use PostgreSQL 18 client tools; older clients fail with
+`server version mismatch`), and access to the production `DATABASE_URL`. If the
+client binaries are not on `PATH`, point `PG_DUMP_BIN` and `PG_RESTORE_BIN` at
+them (for example the `postgresql@18` package on macOS, or
+`postgresql-client-18` on Debian/Ubuntu CI runners). The Vercel serverless
+runtime does not ship `pg_dump` and has an ephemeral filesystem, so run backups
+from a trusted workstation or CI runner:
 
 ```bash
 cd apps/api
