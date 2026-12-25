@@ -1,7 +1,10 @@
 "use client";
 
+import { useState } from "react";
+
 import { BadgeCheck, CreditCard, Smartphone } from "lucide-react";
 import { PlanCard } from "@/features/marketing/components/plan-card";
+import type { PlanInterval } from "@/config/plans";
 import {
   enabledPaymentLabels,
   resolvePlans,
@@ -21,7 +24,8 @@ export function PricingSection({
   compact = false,
 }: PricingSectionProps) {
   const { data: catalog } = usePublicCatalog();
-  const plans = resolvePlans(catalog);
+  const [interval, setInterval] = useState<PlanInterval>("month");
+  const plans = resolvePlans(catalog, interval);
   const trial = resolveTrial(catalog);
   const paymentLabels = enabledPaymentLabels(catalog);
 
@@ -36,7 +40,8 @@ export function PricingSection({
             </h2>
             <p className="text-muted-foreground mt-4 text-balance text-base leading-relaxed">
               Every plan starts with a {trial.days}-day trial, then continues on the plan you
-              choose. Prices are in USD and billed monthly.
+              choose. Prices are in USD and billed monthly or yearly — annual plans include two
+              months free.
               {trial.verified && trial.noCard
                 ? " No card required to start."
                 : " Payment details and renewal terms are confirmed before any charge."}
@@ -44,7 +49,31 @@ export function PricingSection({
           </div>
         ) : null}
 
-        <div className={`mt-10 grid gap-5 ${compact ? "sm:grid-cols-3" : "lg:grid-cols-3"}`}>
+        <div className="mt-8 flex justify-center">
+          <div
+            role="group"
+            aria-label="Billing interval"
+            className="border-border bg-muted/60 inline-flex rounded-full border p-1"
+          >
+            {(["month", "year"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={interval === option}
+                onClick={() => setInterval(option)}
+                className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${
+                  interval === option
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {option === "month" ? "Monthly" : "Yearly · 2 months free"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className={`mt-8 grid gap-5 ${compact ? "sm:grid-cols-3" : "lg:grid-cols-3"}`}>
           {plans.map((plan) => (
             <PlanCard key={plan.code} plan={plan} trial={trial} compact={compact} />
           ))}

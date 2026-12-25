@@ -4,83 +4,72 @@ from __future__ import annotations
 
 from apps.organizations.domain.entities import MembershipRole
 
-# Permission → minimum roles that may perform the action.
+_OWNER = MembershipRole.OWNER
+_ADMIN = MembershipRole.ADMIN
+_MEMBER = MembershipRole.MEMBER
+_ACCOUNTANT = MembershipRole.ACCOUNTANT
+_APPROVER = MembershipRole.APPROVER
+_VIEWER = MembershipRole.VIEWER
+
+# Everyone who can read workspace data (read-only roles included).
+_READ_ALL = frozenset({_OWNER, _ADMIN, _MEMBER, _ACCOUNTANT, _APPROVER, _VIEWER})
+# Roles that may write general operational modules.
+_OPERATE = frozenset({_OWNER, _ADMIN, _MEMBER})
+_ADMINS = frozenset({_OWNER, _ADMIN})
+_APPROVERS = frozenset({_OWNER, _ADMIN, _APPROVER})
+_FINANCE_WRITERS = frozenset({_OWNER, _ADMIN, _MEMBER, _ACCOUNTANT})
+
+# Permission → roles that may perform the action.
 PERMISSIONS: dict[str, frozenset[str]] = {
-    "organization.read": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "organization.update": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "organization.delete": frozenset({MembershipRole.OWNER}),
-    "members.read": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}),
-    "members.create": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "members.delete": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "invites.create": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "invites.read": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "invites.delete": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "workflows.create": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "workflows.read": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "workflows.update": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "workflows.delete": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "automations.create": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "automations.read": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "automations.run": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "documents.create": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "documents.read": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "documents.delete": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "assistant.use": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}),
-    "dashboard.read": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "knowledge.create": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "knowledge.read": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "knowledge.delete": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "crm.create": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}),
-    "crm.read": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}),
-    "crm.update": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}),
-    "crm.delete": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "support.create": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "support.read": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}),
-    "support.update": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "marketing.create": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "marketing.read": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "reports.create": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "reports.read": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}),
-    "meetings.create": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "meetings.read": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}),
-    "agents.use": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}),
-    "billing.read": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}),
-    "billing.manage": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "analytics.read": frozenset(
-        {MembershipRole.OWNER, MembershipRole.ADMIN, MembershipRole.MEMBER}
-    ),
-    "security.read": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
-    "developer.manage": frozenset({MembershipRole.OWNER, MembershipRole.ADMIN}),
+    "organization.read": _READ_ALL,
+    "organization.update": _ADMINS,
+    "organization.delete": frozenset({_OWNER}),
+    "members.read": _READ_ALL,
+    "members.create": _ADMINS,
+    "members.delete": _ADMINS,
+    "invites.create": _ADMINS,
+    "invites.read": _ADMINS,
+    "invites.delete": _ADMINS,
+    "workflows.create": _ADMINS,
+    "workflows.read": _READ_ALL,
+    "workflows.update": _ADMINS,
+    "workflows.delete": _ADMINS,
+    "automations.create": _ADMINS,
+    "automations.read": _READ_ALL,
+    "automations.run": _OPERATE,
+    "documents.create": _OPERATE,
+    "documents.read": _READ_ALL,
+    "documents.delete": _ADMINS,
+    "assistant.use": _APPROVERS | {_MEMBER, _ACCOUNTANT},
+    "dashboard.read": _READ_ALL,
+    "knowledge.create": _OPERATE,
+    "knowledge.read": _READ_ALL,
+    "knowledge.delete": _ADMINS,
+    "crm.create": _OPERATE,
+    "crm.read": _READ_ALL,
+    "crm.update": _OPERATE,
+    "crm.delete": _ADMINS,
+    "support.create": _OPERATE,
+    "support.read": _READ_ALL,
+    "support.update": _OPERATE,
+    "marketing.create": _OPERATE,
+    "marketing.read": _READ_ALL,
+    "reports.create": _OPERATE,
+    "reports.read": _READ_ALL,
+    "meetings.create": _OPERATE,
+    "meetings.read": _READ_ALL,
+    "agents.use": _OPERATE | {_ACCOUNTANT, _APPROVER},
+    # Finance: viewers read, accountants/writes keep maker-checker approvals,
+    # only owner/admin/approver may approve a maker-checker request.
+    "finance.read": _READ_ALL,
+    "finance.write": _FINANCE_WRITERS,
+    "finance.approve": _APPROVERS,
+    "finance.settings": _ADMINS,
+    "billing.read": _READ_ALL,
+    "billing.manage": _ADMINS,
+    "analytics.read": _READ_ALL,
+    "security.read": _ADMINS,
+    "developer.manage": _ADMINS,
 }
 
 

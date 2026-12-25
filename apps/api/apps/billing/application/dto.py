@@ -37,6 +37,12 @@ class SubscriptionDTO:
     auto_charge: bool = True
     trial_days_left: int = 0
     is_trial_expired: bool = False
+    plan_name: str = ""
+    plan_interval: str = "month"
+    amount_cents: int = 0
+    grace_period_ends_at: datetime | None = None
+    renewal_attempts: int = 0
+    last_renewal_error: str = ""
 
 
 @dataclass(slots=True)

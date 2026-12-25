@@ -10,12 +10,13 @@ from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.organizations.application.dto import (
     AddMemberDTO,
     CreateOrganizationDTO,
@@ -64,8 +65,19 @@ def _bootstrap_payload(user_id: UUID, org_id: UUID | None = None) -> dict:
         and subscription.trial_end
         and subscription.trial_end > now
     )
+    grace_active = bool(
+        subscription
+        and subscription.status == Subscription.Status.PAST_DUE
+        and subscription.grace_period_ends_at
+        and subscription.grace_period_ends_at > now
+    )
     entitlement_active = bool(
-        subscription and (subscription.status == Subscription.Status.ACTIVE or trial_active)
+        subscription
+        and (
+            subscription.status == Subscription.Status.ACTIVE
+            or trial_active
+            or grace_active
+        )
     )
     cardless_trial_ready = bool(
         trial_active and not getattr(settings, "TRIAL_REQUIRES_CARD", False)
@@ -78,9 +90,10 @@ def _bootstrap_payload(user_id: UUID, org_id: UUID | None = None) -> dict:
             and (
                 (subscription.payment_method == "card" and subscription.auto_charge)
                 or (
-                    subscription.status == Subscription.Status.ACTIVE
+                    (subscription.status == Subscription.Status.ACTIVE or grace_active)
                     and subscription.payment_method in {"mtn_momo", "orange_money"}
                 )
+                or (grace_active and subscription.payment_method)
             )
         )
     )
@@ -104,6 +117,7 @@ def _bootstrap_payload(user_id: UUID, org_id: UUID | None = None) -> dict:
         "organization": OrganizationSerializer(org).data,
         "subscription_status": subscription.status if subscription else "none",
         "trial_end": subscription.trial_end if subscription else None,
+        "grace_period_ends_at": subscription.grace_period_ends_at if subscription else None,
         "payment_method_ready": payment_ready,
         "entitlement_active": entitlement_active,
         "profile_complete": profile_complete,
@@ -112,7 +126,7 @@ def _bootstrap_payload(user_id: UUID, org_id: UUID | None = None) -> dict:
 
 
 class OrganizationBootstrapView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["organizations"])
     def get(self, request: Request) -> Response:
@@ -125,7 +139,7 @@ class OrganizationBootstrapView(APIView):
 
 
 class CompleteOnboardingView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["organizations"])
     def post(self, request: Request, org_id: UUID) -> Response:
@@ -160,7 +174,7 @@ class CompleteOnboardingView(APIView):
 
 
 class OrganizationListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(responses={200: OrganizationSerializer(many=True)}, tags=["organizations"])
     def get(self, request: Request) -> Response:
@@ -195,7 +209,7 @@ class OrganizationListCreateView(APIView):
 
 
 class OrganizationDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     @extend_schema(responses={200: OrganizationSerializer}, tags=["organizations"])
@@ -274,7 +288,7 @@ class OrganizationLogoView(APIView):
 
 
 class MembershipListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(responses={200: MembershipSerializer(many=True)}, tags=["organizations"])
     def get(self, request: Request, org_id: UUID) -> Response:
@@ -308,7 +322,7 @@ class MembershipListCreateView(APIView):
 
 
 class InvitationListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(
         responses={200: InvitationSerializer(many=True)},
@@ -355,7 +369,7 @@ class InvitationDetailView(APIView):
 
 
 class AcceptInvitationView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(
         request=AcceptInvitationSerializer,
@@ -372,7 +386,7 @@ class AcceptInvitationView(APIView):
 
 
 class InvitationRevokeView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(responses={204: None}, tags=["organizations"])
     def delete(self, request: Request, org_id: UUID, invitation_id: UUID) -> Response:
@@ -381,7 +395,7 @@ class InvitationRevokeView(APIView):
 
 
 class MembershipDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(
         request=UpdateMemberRoleSerializer,

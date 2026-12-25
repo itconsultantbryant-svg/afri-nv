@@ -6,12 +6,13 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.marketing.application.setup_service import SetupRequestService
 from apps.marketing.infrastructure.dependencies import get_marketing_service
 from apps.marketing.interfaces.serializers.serializers import (
@@ -38,7 +39,7 @@ def _org(request: Request) -> UUID:
 
 
 class AssetListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["marketing"])
     def get(self, request: Request) -> Response:
@@ -56,7 +57,7 @@ class AssetListCreateView(APIView):
 
 
 class AssetDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["marketing"])
     def get(self, request: Request, asset_id: UUID) -> Response:
@@ -80,7 +81,7 @@ class AssetDetailView(APIView):
 
 
 class AssetImproveView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["marketing"])
     def post(self, request: Request, asset_id: UUID) -> Response:
@@ -89,7 +90,7 @@ class AssetImproveView(APIView):
 
 
 class GenerateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=GenerateSerializer, tags=["marketing"])
     def post(self, request: Request) -> Response:
@@ -108,7 +109,7 @@ class GenerateView(APIView):
 
 
 class CampaignListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["marketing"])
     def get(self, request: Request) -> Response:
@@ -126,7 +127,7 @@ class CampaignListCreateView(APIView):
 
 
 class CampaignDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["marketing"])
     def get(self, request: Request, campaign_id: UUID) -> Response:
@@ -152,7 +153,7 @@ class CampaignDetailView(APIView):
 
 
 class SocialConnectionListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["marketing"])
     def get(self, request: Request) -> Response:
@@ -169,7 +170,7 @@ class SocialConnectionListCreateView(APIView):
 
 
 class SocialConnectionDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["marketing"])
     def delete(self, request: Request, connection_id: UUID) -> Response:
@@ -178,7 +179,7 @@ class SocialConnectionDetailView(APIView):
 
 
 class FacebookAdListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["marketing"])
     def get(self, request: Request) -> Response:
@@ -193,7 +194,7 @@ class FacebookAdListCreateView(APIView):
 
 
 class FacebookAdMetricsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["marketing"])
     def post(self, request: Request, ad_id: UUID) -> Response:
@@ -201,7 +202,7 @@ class FacebookAdMetricsView(APIView):
 
 
 class SocialPostListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["marketing"])
     def get(self, request: Request) -> Response:

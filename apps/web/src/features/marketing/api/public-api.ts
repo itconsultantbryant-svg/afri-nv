@@ -1,9 +1,9 @@
 import { API_URL } from "@/lib/constants";
-import type { PlanCode } from "@/config/plans";
+import type { PublicPlanCode } from "@/config/plans";
 
 export type PublicCatalogPlan = {
   id?: string;
-  code: PlanCode | string;
+  code: PublicPlanCode | string;
   name: string;
   amount_cents: number;
   currency: string;

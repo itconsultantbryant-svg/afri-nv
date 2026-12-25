@@ -56,6 +56,11 @@ class Subscription(BaseModel):
     payment_method_ref = models.CharField(max_length=128, blank=True, default="")
     auto_charge = models.BooleanField(default=True)
     last_charged_at = models.DateTimeField(null=True, blank=True)
+    # Dunning state: past_due subscriptions stay entitled until this deadline.
+    grace_period_ends_at = models.DateTimeField(null=True, blank=True)
+    renewal_attempts = models.PositiveIntegerField(default=0)
+    last_renewal_error = models.TextField(blank=True, default="")
+    last_renewal_attempt_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "billing_subscription"
@@ -230,6 +235,10 @@ class PaymentIntent(BaseModel):
         ORANGE_MONEY = "orange_money", "Orange Money"
         CARD = "card", "Card"
 
+    class Purpose(models.TextChoices):
+        CHECKOUT = "checkout", "Checkout"
+        RENEWAL = "renewal", "Renewal"
+
     class Status(models.TextChoices):
         QUEUED = "queued", "Queued"
         SUBMITTING = "submitting", "Submitting"
@@ -261,6 +270,9 @@ class PaymentIntent(BaseModel):
         related_name="payment_intents",
     )
     provider = models.CharField(max_length=32, default="winlib")
+    purpose = models.CharField(
+        max_length=16, choices=Purpose.choices, default=Purpose.CHECKOUT
+    )
     method = models.CharField(max_length=32, choices=Method.choices)
     status = models.CharField(
         max_length=32, choices=Status.choices, default=Status.QUEUED, db_index=True

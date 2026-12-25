@@ -4,7 +4,6 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -26,6 +25,7 @@ from apps.agents.interfaces.serializers.serializers import (
     TaskWriteSerializer,
 )
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 
 
 def _require_org(request: Request) -> UUID:
@@ -105,7 +105,7 @@ def _goal_payload(goal: Goal) -> dict:
 
 
 class AgentCatalogView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def get(self, request: Request) -> Response:
@@ -113,7 +113,7 @@ class AgentCatalogView(APIView):
 
 
 class AIEmployeeCatalogView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def get(self, request: Request) -> Response:
@@ -121,7 +121,7 @@ class AIEmployeeCatalogView(APIView):
 
 
 class AgentListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def get(self, request: Request) -> Response:
@@ -140,7 +140,7 @@ class AgentListCreateView(APIView):
 
 
 class AgentDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def get(self, request: Request, agent_id: UUID) -> Response:
@@ -159,7 +159,7 @@ class AgentDetailView(APIView):
 
 
 class AgentRunView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=AgentRunWriteSerializer, tags=["agents"])
     def post(self, request: Request, agent_id: UUID) -> Response:
@@ -175,7 +175,7 @@ class AgentRunView(APIView):
 
 
 class AgentRunsListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def get(self, request: Request, agent_id: UUID) -> Response:
@@ -187,7 +187,7 @@ class AgentRunsListView(APIView):
 
 
 class EmployeeListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def get(self, request: Request) -> Response:
@@ -210,7 +210,7 @@ class EmployeeListCreateView(APIView):
 
 
 class EmployeeSeedView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=CommandSerializer, tags=["agents"])
     def post(self, request: Request) -> Response:
@@ -223,7 +223,7 @@ class EmployeeSeedView(APIView):
 
 
 class EmployeeDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def get(self, request: Request, employee_id: UUID) -> Response:
@@ -246,7 +246,7 @@ class EmployeeDetailView(APIView):
 
 
 class TaskListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def get(self, request: Request) -> Response:
@@ -269,7 +269,7 @@ class TaskListCreateView(APIView):
 
 
 class TaskDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def get(self, request: Request, task_id: UUID) -> Response:
@@ -287,7 +287,7 @@ class TaskDetailView(APIView):
 
 
 class TaskExecuteView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def post(self, request: Request, task_id: UUID) -> Response:
@@ -296,7 +296,7 @@ class TaskExecuteView(APIView):
 
 
 class TaskApproveView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def post(self, request: Request, task_id: UUID, decision: str) -> Response:
@@ -310,7 +310,7 @@ class TaskApproveView(APIView):
 
 
 class CommandView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=CommandSerializer, tags=["agents"])
     def post(self, request: Request) -> Response:
@@ -332,7 +332,7 @@ class CommandView(APIView):
 
 
 class GoalListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def get(self, request: Request) -> Response:
@@ -354,7 +354,7 @@ class GoalListCreateView(APIView):
 
 
 class GoalDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=GoalUpdateSerializer, tags=["agents"])
     def patch(self, request: Request, goal_id: UUID) -> Response:
@@ -370,7 +370,7 @@ class GoalDetailView(APIView):
 
 
 class PerformanceView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["agents"])
     def get(self, request: Request) -> Response:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from rest_framework.permissions import BasePermission, IsAuthenticated  # noqa: F401
+from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.views import APIView
 
@@ -44,3 +44,63 @@ class HasOrgRole(BasePermission):
         if membership is None:
             return False
         return role_has_permission(membership.role, permission)
+
+
+class OrgRolePermission(IsAuthenticated):
+    """Authenticated access plus organisation role guard for write requests.
+
+    Reads are available to every member role (owner/admin/member/accountant/
+    approver/viewer). Mutations are allowed for owner/admin/member; the
+    finance-specialist roles are scoped to the finance module (approver can
+    only decide approvals there, enforced in the finance service), and viewers
+    are read-only. Auth/profile/notification endpoints remain usable by all.
+    """
+
+    message = "Your role does not allow this action."
+
+    _EXEMPT_MODULES = {"accounts", "core", "platform_admin"}
+    _EXEMPT_PATH_PARTS = ("/auth/", "/notifications/", "/health/")
+
+    @staticmethod
+    def _org_id(request: Request, view: APIView):
+        for key in ("org_id", "organization_id"):
+            value = view.kwargs.get(key)
+            if value:
+                return value
+        value = request.query_params.get("organization_id")
+        if not value and hasattr(request.data, "get"):
+            value = request.data.get("organization_id")
+        return value
+
+    def has_permission(self, request: Request, view: APIView) -> bool:
+        if not super().has_permission(request, view):
+            return False
+        if request.method in SAFE_METHODS:
+            return True
+        module = (view.__class__.__module__ or "").split(".")
+        app_module = module[1] if len(module) > 1 and module[0] == "apps" else ""
+        if app_module in self._EXEMPT_MODULES:
+            return True
+        path = request.path or ""
+        if any(part in path for part in self._EXEMPT_PATH_PARTS):
+            return True
+        org_id = self._org_id(request, view)
+        if not org_id:
+            # Endpoints without an explicit org scope resolve membership in
+            # their service layer; leave those to the service checks.
+            return True
+        membership = (
+            Membership.objects.filter(user_id=request.user.id, organization_id=org_id)
+            .only("role")
+            .first()
+        )
+        if membership is None:
+            return False
+        role = membership.role
+        if role in {Membership.Role.OWNER, Membership.Role.ADMIN, Membership.Role.MEMBER}:
+            return True
+        if role == Membership.Role.VIEWER:
+            return False
+        if role in {Membership.Role.ACCOUNTANT, Membership.Role.APPROVER}:
+            return app_module == "finance"
+        return False

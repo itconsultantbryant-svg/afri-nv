@@ -3,6 +3,8 @@ export type BillingPlan = {
   name: string;
   description?: string;
   priceMonthly: number;
+  amountCents?: number;
+  interval?: "month" | "year";
   currency?: string;
   features: string[];
   highlighted?: boolean;
@@ -25,6 +27,11 @@ export type Subscription = {
   cardLast4?: string;
   cardBrand?: string;
   autoCharge?: boolean;
+  planInterval?: "month" | "year";
+  amountCents?: number;
+  gracePeriodEndsAt?: string | null;
+  renewalAttempts?: number;
+  lastRenewalError?: string;
 };
 
 export type Invoice = {

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Check, ShieldCheck, Sparkles } from "lucide-react";
 import { AuthCard } from "@/features/auth/components/auth-card";
 import { RegisterForm } from "@/features/auth/components/register-form";
-import { DEFAULT_TRIAL, findPublicPlan, formatPlanPrice, PUBLIC_PLANS } from "@/config/plans";
+import { ALL_PUBLIC_PLANS, DEFAULT_TRIAL, findPublicPlan, formatPlanPrice } from "@/config/plans";
 import { ROUTES } from "@/lib/constants";
 
 export const metadata: Metadata = {
@@ -40,7 +40,7 @@ export default async function RegisterPage({ searchParams }: PageProps) {
               <span className="text-4xl font-bold tracking-tight">
                 {formatPlanPrice(plan.amountCents)}
               </span>
-              <span className="text-muted-foreground text-sm">/ month</span>
+              <span className="text-muted-foreground text-sm">/ {plan.interval === "year" ? "year" : "month"}</span>
             </p>
             <ul className="text-foreground mt-5 space-y-2.5 text-sm">
               {plan.features.map((feature) => (
@@ -53,12 +53,12 @@ export default async function RegisterPage({ searchParams }: PageProps) {
           </>
         ) : (
           <ul className="text-foreground mt-5 space-y-2.5 text-sm">
-            {PUBLIC_PLANS.map((item) => (
+            {ALL_PUBLIC_PLANS.map((item) => (
               <li key={item.code} className="flex items-start gap-2">
                 <Check className="text-primary mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                 <span>
                   <strong className="text-foreground font-medium">{item.name}</strong> —{" "}
-                  {formatPlanPrice(item.amountCents)}/mo
+                  {formatPlanPrice(item.amountCents)}/{item.interval === "year" ? "yr" : "mo"}
                 </span>
               </li>
             ))}

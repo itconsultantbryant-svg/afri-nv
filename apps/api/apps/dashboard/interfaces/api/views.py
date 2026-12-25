@@ -5,11 +5,11 @@ from __future__ import annotations
 from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.permissions import OrgRolePermission
 from apps.dashboard.domain.exceptions import OrganizationRequiredError
 from apps.dashboard.infrastructure.dependencies import get_dashboard_service
 from apps.dashboard.interfaces.serializers.serializers import (
@@ -21,7 +21,7 @@ from apps.dashboard.interfaces.serializers.serializers import (
 
 
 class OverviewView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["dashboard"])
     def get(self, request: Request) -> Response:
@@ -34,7 +34,7 @@ class OverviewView(APIView):
 
 
 class ActivityView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["dashboard"])
     def get(self, request: Request) -> Response:
@@ -47,7 +47,7 @@ class ActivityView(APIView):
 
 
 class UsageView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["dashboard"])
     def get(self, request: Request) -> Response:
@@ -68,7 +68,7 @@ class UsageView(APIView):
 class ActionInsightsView(APIView):
     """Real, actionable workspace insights for the proactive assistant."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["dashboard"])
     def get(self, request: Request) -> Response:
@@ -85,7 +85,7 @@ class ActionInsightsView(APIView):
 
 
 class NotificationListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["notifications"])
     def get(self, request: Request) -> Response:
@@ -95,7 +95,7 @@ class NotificationListView(APIView):
 
 
 class NotificationReadView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["notifications"])
     def post(self, request: Request, notification_id: UUID) -> Response:
@@ -105,7 +105,7 @@ class NotificationReadView(APIView):
 
 
 class NotificationReadAllView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["notifications"])
     def post(self, request: Request) -> Response:

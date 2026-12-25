@@ -6,7 +6,7 @@ from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -33,6 +33,7 @@ from apps.accounts.interfaces.serializers.serializers import (
 from apps.billing.infrastructure.dependencies import get_billing_service
 from apps.billing.interfaces.serializers.serializers import PlanSerializer
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.organizations.infrastructure.dependencies import get_organization_service
 from apps.organizations.interfaces.serializers.serializers import OrganizationSerializer
 
@@ -277,7 +278,7 @@ class RefreshView(APIView):
 
 
 class MeView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(responses={200: UserSerializer}, tags=["auth"])
     def get(self, request: Request) -> Response:
@@ -306,7 +307,7 @@ class MeView(APIView):
 
 
 class ChangePasswordView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=ChangePasswordSerializer, tags=["auth"])
     def post(self, request: Request) -> Response:
@@ -324,7 +325,7 @@ class ChangePasswordView(APIView):
 
 
 class AvatarUploadView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     @extend_schema(responses={200: UserSerializer}, tags=["auth"])
@@ -340,7 +341,7 @@ class AvatarUploadView(APIView):
 
 
 class TwoFactorSetupView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["auth"])
     def post(self, request: Request) -> Response:
@@ -363,7 +364,7 @@ class TwoFactorSetupView(APIView):
 
 
 class TwoFactorConfirmView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["auth"])
     def post(self, request: Request) -> Response:
@@ -393,7 +394,7 @@ class TwoFactorConfirmView(APIView):
 
 
 class TwoFactorDisableView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["auth"])
     def post(self, request: Request) -> Response:
@@ -428,7 +429,7 @@ class TwoFactorDisableView(APIView):
 
 
 class SessionListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["auth"])
     def get(self, request: Request) -> Response:
@@ -451,7 +452,7 @@ class SessionListView(APIView):
 
 
 class SessionRevokeView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["auth"])
     def delete(self, request: Request, session_id: str) -> Response:

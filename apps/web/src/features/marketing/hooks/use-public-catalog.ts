@@ -1,7 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { PUBLIC_PLANS, type PublicPlan } from "@/config/plans";
+import {
+  plansForInterval,
+  type PlanInterval,
+  type PublicPlan,
+} from "@/config/plans";
 import { fetchPublicCatalog, type PublicCatalog } from "@/features/marketing/api/public-api";
 
 export const publicCatalogKey = ["public", "catalog"] as const;
@@ -24,9 +28,13 @@ export function usePublicCatalog() {
  * Prefer live catalog pricing and entitlements; keep curated copy as fallback.
  * Falls back to the canonical config while the request is in flight.
  */
-export function resolvePlans(catalog?: PublicCatalog): PublicPlan[] {
-  if (!catalog?.plans?.length) return [...PUBLIC_PLANS];
-  return PUBLIC_PLANS.map((plan) => {
+export function resolvePlans(
+  catalog?: PublicCatalog,
+  interval: PlanInterval = "month",
+): PublicPlan[] {
+  const canonical = plansForInterval(interval);
+  if (!catalog?.plans?.length) return [...canonical];
+  return canonical.map((plan) => {
     const remote = catalog.plans.find((item) => item.code === plan.code);
     if (!remote) return plan;
     const features = (remote.features ?? {}) as Record<string, unknown>;
@@ -38,6 +46,10 @@ export function resolvePlans(catalog?: PublicCatalog): PublicPlan[] {
       ...plan,
       name: remote.name || plan.name,
       amountCents: remote.amount_cents,
+      priceMonthly:
+        plan.interval === "year"
+          ? Math.round(remote.amount_cents / 12) / 100
+          : remote.amount_cents / 100,
       tagline: remote.tagline || plan.tagline,
       seats,
       features: highlights.length > 0 ? highlights : plan.features,

@@ -18,6 +18,7 @@ import {
 } from "@/features/auth/api/auth-api";
 import { SecuritySettings } from "@/features/auth/components/security-settings";
 import { AiUsageSection } from "@/features/settings/components/ai-usage-section";
+import { FinanceControls } from "@/features/settings/components/finance-controls";
 import { InviteForm } from "@/features/organizations/components/invite-form";
 import { MembersList } from "@/features/organizations/components/members-list";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
@@ -84,6 +85,8 @@ export function SettingsPanel() {
             <MembersList organizationId={organization.id} />
           </section>
         ) : null}
+
+        {organization?.id ? <FinanceControls organizationId={organization.id} /> : null}
 
         <SecuritySettings />
 

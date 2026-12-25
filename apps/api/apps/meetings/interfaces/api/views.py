@@ -6,12 +6,13 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.meetings.infrastructure.dependencies import get_meeting_service
 from apps.meetings.interfaces.serializers.serializers import (
     BookingLinkSerializer,
@@ -43,7 +44,7 @@ def _require_org(request: Request) -> UUID:
 
 
 class MeetingListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["meetings"])
     def get(self, request: Request) -> Response:
@@ -71,7 +72,7 @@ class MeetingListCreateView(APIView):
 
 
 class MeetingDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["meetings"])
     def get(self, request: Request, meeting_id: UUID) -> Response:
@@ -94,7 +95,7 @@ class MeetingDetailView(APIView):
 
 
 class MeetingCreateLinkView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["meetings"])
     def post(self, request: Request, meeting_id: UUID) -> Response:
@@ -103,7 +104,7 @@ class MeetingCreateLinkView(APIView):
 
 
 class CalendarConnectionListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["meetings"])
     def get(self, request: Request) -> Response:
@@ -123,7 +124,7 @@ class CalendarConnectionListCreateView(APIView):
 
 
 class CalendarConnectView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=CalendarConnectSerializer, tags=["meetings"])
     def post(self, request: Request, provider: str) -> Response:
@@ -136,7 +137,7 @@ class CalendarConnectView(APIView):
 
 
 class CalendarCallbackView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=CalendarCallbackSerializer, tags=["meetings"])
     def post(self, request: Request) -> Response:
@@ -147,7 +148,7 @@ class CalendarCallbackView(APIView):
 
 
 class CalendarEventView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=CalendarEventSerializer, tags=["meetings"])
     def post(self, request: Request) -> Response:
@@ -160,7 +161,7 @@ class CalendarEventView(APIView):
 
 
 class BookingLinkListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["meetings"])
     def get(self, request: Request) -> Response:
@@ -178,7 +179,7 @@ class BookingLinkListCreateView(APIView):
 
 
 class BookingLinkDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["meetings"])
     def get(self, request: Request, link_id: UUID) -> Response:
@@ -218,7 +219,7 @@ class PublicBookingView(APIView):
 
 
 class ReminderListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["meetings"])
     def get(self, request: Request, meeting_id: UUID) -> Response:

@@ -6,12 +6,12 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.security.infrastructure.dependencies import get_security_service
 
 
@@ -23,7 +23,7 @@ def _org(request: Request) -> UUID:
 
 
 class AuditLogListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["security"])
     def get(self, request: Request) -> Response:
@@ -31,7 +31,7 @@ class AuditLogListView(APIView):
 
 
 class BackupTriggerView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["security"])
     def get(self, request: Request) -> Response:
@@ -46,7 +46,7 @@ class BackupTriggerView(APIView):
 
 
 class SecurityStatusView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["security"])
     def get(self, request: Request) -> Response:

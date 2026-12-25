@@ -33,6 +33,12 @@ class SubscriptionSerializer(serializers.Serializer):
     auto_charge = serializers.BooleanField(required=False)
     trial_days_left = serializers.IntegerField(required=False)
     is_trial_expired = serializers.BooleanField(required=False)
+    plan_name = serializers.CharField(required=False, allow_blank=True)
+    plan_interval = serializers.CharField(required=False, allow_blank=True)
+    amount_cents = serializers.IntegerField(required=False)
+    grace_period_ends_at = serializers.DateTimeField(required=False, allow_null=True)
+    renewal_attempts = serializers.IntegerField(required=False)
+    last_renewal_error = serializers.CharField(required=False, allow_blank=True)
 
 
 class CheckoutSerializer(serializers.Serializer):

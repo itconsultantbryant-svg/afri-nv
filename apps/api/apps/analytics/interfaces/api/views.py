@@ -5,7 +5,7 @@ from uuid import UUID
 from django.conf import settings
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -14,6 +14,7 @@ from apps.analytics.infrastructure.dependencies import get_analytics_service
 from apps.analytics.interfaces.serializers.serializers import PublicEventCreateSerializer
 from apps.analytics.models import PublicEvent
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 
 _BLOCKED_METADATA_KEYS = ("email", "phone", "name", "token", "reference", "message")
 
@@ -69,7 +70,7 @@ class PublicEventCreateView(APIView):
 
 
 class OverviewView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["analytics"])
     def get(self, request: Request) -> Response:
@@ -77,7 +78,7 @@ class OverviewView(APIView):
 
 
 class RevenueView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["analytics"])
     def get(self, request: Request) -> Response:
@@ -87,7 +88,7 @@ class RevenueView(APIView):
 
 
 class MrrView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["analytics"])
     def get(self, request: Request) -> Response:
@@ -95,7 +96,7 @@ class MrrView(APIView):
 
 
 class ArrView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["analytics"])
     def get(self, request: Request) -> Response:
@@ -103,7 +104,7 @@ class ArrView(APIView):
 
 
 class RetentionView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["analytics"])
     def get(self, request: Request) -> Response:
@@ -111,7 +112,7 @@ class RetentionView(APIView):
 
 
 class ChurnView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["analytics"])
     def get(self, request: Request) -> Response:
@@ -119,7 +120,7 @@ class ChurnView(APIView):
 
 
 class AiUsageView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["analytics"])
     def get(self, request: Request) -> Response:
@@ -127,7 +128,7 @@ class AiUsageView(APIView):
 
 
 class PerformanceView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["analytics"])
     def get(self, request: Request) -> Response:
@@ -135,7 +136,7 @@ class PerformanceView(APIView):
 
 
 class SatisfactionView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["analytics"])
     def get(self, request: Request) -> Response:

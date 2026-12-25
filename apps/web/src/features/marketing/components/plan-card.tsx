@@ -39,10 +39,16 @@ export function PlanCard({ plan, trial, compact = false }: PlanCardProps) {
         <span className="text-4xl font-bold tracking-tight">
           {formatPlanPrice(plan.amountCents)}
         </span>
-        <span className="text-muted-foreground text-sm">/ month</span>
+        <span className="text-muted-foreground text-sm">
+          / {plan.interval === "year" ? "year" : "month"}
+        </span>
       </p>
       <p className="text-muted-foreground mt-1 text-xs">
-        USD · billed monthly · {trial.days}-day trial, then paid access
+        USD · billed {plan.interval === "year" ? "yearly" : "monthly"}
+        {plan.interval === "year"
+          ? ` · ${formatPlanPrice(Math.round((plan.amountCents / 12)))}/mo equivalent`
+          : ""}{" "}
+        · {trial.days}-day trial, then paid access
         {trial.verified && trial.noCard ? " · no card required" : ""}
       </p>
 

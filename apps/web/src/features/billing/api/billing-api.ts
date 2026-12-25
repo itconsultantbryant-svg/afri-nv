@@ -2,7 +2,7 @@ import { api, getAccessToken } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { pickIso, pickNumber, pickString, unwrapList, withOrg } from "@/lib/api/org";
 import { API_URL, isDemoMode } from "@/lib/constants";
-import { DEFAULT_TRIAL, LEGACY_PLAN_CODES, PUBLIC_PLANS } from "@/config/plans";
+import { ALL_PUBLIC_PLANS, DEFAULT_TRIAL, LEGACY_PLAN_CODES } from "@/config/plans";
 import type {
   AttachCardInput,
   BillingPlan,
@@ -22,11 +22,13 @@ import type {
 } from "@/features/billing/types";
 
 // Demo mode mirrors the canonical catalog so local screens never show stale prices.
-const demoPlans: BillingPlan[] = PUBLIC_PLANS.map((plan) => ({
+const demoPlans: BillingPlan[] = ALL_PUBLIC_PLANS.map((plan) => ({
   id: plan.code,
   name: plan.name,
   description: plan.tagline,
   priceMonthly: plan.priceMonthly,
+  amountCents: plan.amountCents,
+  interval: plan.interval,
   currency: "USD",
   features: plan.features,
   highlighted: plan.highlighted,
@@ -50,16 +52,24 @@ function mapPlanFeatures(raw: Record<string, unknown>): string[] {
 }
 
 function mapPlan(raw: Record<string, unknown>): BillingPlan {
-  const amountCents = pickNumber(raw, "amount_cents", "amountCents");
-  const priceMonthly =
-    amountCents > 0
-      ? amountCents / 100
-      : pickNumber(raw, "priceMonthly", "price_monthly", "amount");
-  const code = pickString(raw, "code", "plan_code", "id") || "plan";
   const featureRecord =
     raw.features && typeof raw.features === "object" && !Array.isArray(raw.features)
       ? (raw.features as Record<string, unknown>)
       : {};
+  const rawInterval = pickString(raw, "interval") || String(featureRecord.interval ?? "");
+  const interval: "month" | "year" = rawInterval === "year" ? "year" : "month";
+  const rawAmount = pickNumber(raw, "amount_cents", "amountCents");
+  const amountCents =
+    rawAmount > 0
+      ? rawAmount
+      : Math.round(pickNumber(raw, "priceMonthly", "price_monthly", "amount") * 100);
+  const priceMonthly =
+    amountCents > 0
+      ? interval === "year"
+        ? Math.round(amountCents / 12) / 100
+        : amountCents / 100
+      : pickNumber(raw, "priceMonthly", "price_monthly", "amount");
+  const code = pickString(raw, "code", "plan_code", "id") || "plan";
   const tagline = typeof featureRecord.tagline === "string" ? featureRecord.tagline : undefined;
   const highlighted =
     Boolean(raw.highlighted ?? raw.recommended) || Boolean(featureRecord.highlighted);
@@ -68,6 +78,8 @@ function mapPlan(raw: Record<string, unknown>): BillingPlan {
     name: pickString(raw, "name") || "Plan",
     description: pickString(raw, "description") || tagline,
     priceMonthly,
+    amountCents,
+    interval,
     currency: pickString(raw, "currency") || "USD",
     features: mapPlanFeatures(raw),
     highlighted,
@@ -99,6 +111,11 @@ function mapSubscription(raw: Record<string, unknown>): Subscription {
     cardLast4: pickString(raw, "cardLast4", "card_last4") || undefined,
     cardBrand: pickString(raw, "cardBrand", "card_brand") || undefined,
     autoCharge: Boolean(raw.autoCharge ?? raw.auto_charge ?? true),
+    planInterval: pickString(raw, "plan_interval", "planInterval") === "year" ? "year" : "month",
+    amountCents: pickNumber(raw, "amount_cents", "amountCents") || undefined,
+    gracePeriodEndsAt: pickString(raw, "grace_period_ends_at", "gracePeriodEndsAt") || null,
+    renewalAttempts: pickNumber(raw, "renewal_attempts", "renewalAttempts") || 0,
+    lastRenewalError: pickString(raw, "last_renewal_error", "lastRenewalError") || undefined,
   };
 }
 

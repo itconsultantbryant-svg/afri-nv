@@ -25,11 +25,19 @@ export type User = {
   updatedAt: string;
 };
 
+export type OrganizationRole =
+  | "owner"
+  | "admin"
+  | "member"
+  | "accountant"
+  | "approver"
+  | "viewer";
+
 export type Organization = {
   id: string;
   name: string;
   slug: string;
-  role?: "owner" | "admin" | "member";
+  role?: OrganizationRole;
   createdAt: string;
   description?: string;
   industry?: string;

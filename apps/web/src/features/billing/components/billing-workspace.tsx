@@ -184,12 +184,14 @@ export function BillingWorkspace() {
 
   const usdAmountLabel = useMemo(() => {
     if (!selectedPlan) return "";
-    return formatMoney(Math.round(selectedPlan.priceMonthly * 100));
+    return formatMoney(
+      selectedPlan.amountCents ?? Math.round(selectedPlan.priceMonthly * 100),
+    );
   }, [selectedPlan]);
 
   const onlineAmountLabel = useMemo(() => {
     if (!onlinePlan) return "";
-    return formatMoney(Math.round(onlinePlan.priceMonthly * 100));
+    return formatMoney(onlinePlan.amountCents ?? Math.round(onlinePlan.priceMonthly * 100));
   }, [onlinePlan]);
 
   const openRequests = manualPayments.filter(
@@ -316,7 +318,17 @@ export function BillingWorkspace() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-xl font-semibold">{subscription.planName}</p>
-                <Badge variant="success">{subscription.status}</Badge>
+                <Badge
+                  variant={
+                    subscription.status === "past_due"
+                      ? "warning"
+                      : subscription.status === "active"
+                        ? "success"
+                        : "secondary"
+                  }
+                >
+                  {subscription.status.replaceAll("_", " ")}
+                </Badge>
                 {subscription.status === "trialing" ? (
                   <Badge variant={subscription.isTrialExpired ? "destructive" : "secondary"}>
                     {subscription.isTrialExpired
@@ -330,7 +342,17 @@ export function BillingWorkspace() {
                   ? subscription.isTrialExpired
                     ? `Trial ended ${formatDate(subscription.trialEnd, "PP")} · choose a plan to continue`
                     : `Trial until ${formatDate(subscription.trialEnd, "PP")} · then choose a plan`
-                  : `Renews ${formatDate(subscription.currentPeriodEnd, "PP")}`}
+                  : subscription.status === "past_due" && subscription.gracePeriodEndsAt
+                    ? `Payment past due · access continues through ${formatDate(subscription.gracePeriodEndsAt, "PP")} · update payment to keep access`
+                    : `Renews ${formatDate(subscription.currentPeriodEnd, "PP")}`}
+                {subscription.planInterval === "year"
+                  ? " · billed yearly"
+                  : subscription.planInterval === "month"
+                    ? " · billed monthly"
+                    : ""}
+                {subscription.lastRenewalError
+                  ? ` · ${subscription.lastRenewalError}`
+                  : ""}
                 {` · ${subscription.seats} seats`}
                 {subscription.cancelAtPeriodEnd ? " · Cancels at period end" : ""}
               </p>
@@ -346,13 +368,13 @@ export function BillingWorkspace() {
       <section className="mb-8">
         <h2 className="font-display mb-4 text-lg font-semibold">Packages</h2>
         {plansLoading ? (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4" aria-busy>
-            {Array.from({ length: 4 }).map((_, i) => (
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-busy>
+            {Array.from({ length: 6 }).map((_, i) => (
               <Skeleton key={i} className="h-56 rounded-xl" />
             ))}
           </div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {plans.map((plan) => {
               const current = subscription?.planId === plan.id;
               return (
@@ -370,13 +392,25 @@ export function BillingWorkspace() {
                   <p className="text-2xl font-semibold tracking-tight">
                     {plan.id === "enterprise"
                       ? "Custom"
-                      : formatMoney(Math.round(plan.priceMonthly * 100))}
+                      : formatMoney(plan.amountCents ?? Math.round(plan.priceMonthly * 100))}
                     {plan.id !== "enterprise" ? (
-                      <span className="text-muted-foreground text-sm font-normal">/mo</span>
+                      <span className="text-muted-foreground text-sm font-normal">
+                        /{plan.interval === "year" ? "yr" : "mo"}
+                      </span>
                     ) : null}
                   </p>
                   {plan.id !== "enterprise" ? (
-                    <p className="text-muted-foreground text-sm">USD only</p>
+                    <p className="text-muted-foreground text-sm">
+                      USD only
+                      {plan.interval === "year"
+                        ? ` · ${formatMoney(Math.round(plan.priceMonthly * 100))}/mo equivalent · 2 months free`
+                        : ""}
+                    </p>
+                  ) : null}
+                  {plan.interval === "year" ? (
+                    <p className="text-primary mt-1 text-xs font-medium">
+                      Annual billing · billed once per year
+                    </p>
                   ) : null}
                   <p className="text-muted-foreground mt-2 text-sm">{plan.description}</p>
                   <ul className="mt-4 flex-1 space-y-1.5 text-sm">

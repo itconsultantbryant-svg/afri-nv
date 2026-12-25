@@ -6,12 +6,12 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.finance.infrastructure.dependencies import get_finance_service
 from apps.finance.interfaces.serializers.serializers import (
     AccountSerializer,
@@ -31,6 +31,7 @@ from apps.finance.interfaces.serializers.serializers import (
     ExpenseSerializer,
     ExpenseWriteSerializer,
     FinanceAuditLogSerializer,
+    FinanceSettingsUpdateSerializer,
     FinancialPeriodSerializer,
     IncomeSerializer,
     IncomeWriteSerializer,
@@ -84,7 +85,7 @@ def _without_org(data: dict) -> dict:
 
 
 class FinanceSummaryView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -97,8 +98,28 @@ class FinanceSummaryView(APIView):
         return Response(data)
 
 
+class FinanceSettingsView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["finance"])
+    def get(self, request: Request) -> Response:
+        return Response(
+            get_finance_service().get_finance_settings(request.user.id, _org(request))
+        )
+
+    @extend_schema(request=FinanceSettingsUpdateSerializer, tags=["finance"])
+    def patch(self, request: Request) -> Response:
+        serializer = FinanceSettingsUpdateSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            get_finance_service().update_finance_settings(
+                request.user.id, _org(request), dict(serializer.validated_data)
+            )
+        )
+
+
 class AccountListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -116,7 +137,7 @@ class AccountListCreateView(APIView):
 
 
 class AccountDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def patch(self, request: Request, account_id: UUID) -> Response:
@@ -127,7 +148,7 @@ class AccountDetailView(APIView):
 
 
 class PeriodListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -145,7 +166,7 @@ class PeriodListCreateView(APIView):
 
 
 class PeriodCloseView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def post(self, request: Request, period_id: UUID) -> Response:
@@ -154,7 +175,7 @@ class PeriodCloseView(APIView):
 
 
 class JournalEntryListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -174,7 +195,7 @@ class JournalEntryListCreateView(APIView):
 
 
 class JournalEntryDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request, entry_id: UUID) -> Response:
@@ -183,7 +204,7 @@ class JournalEntryDetailView(APIView):
 
 
 class JournalEntryReverseView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def post(self, request: Request, entry_id: UUID) -> Response:
@@ -194,7 +215,7 @@ class JournalEntryReverseView(APIView):
 
 
 class IncomeListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -212,7 +233,7 @@ class IncomeListCreateView(APIView):
 
 
 class IncomeDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request, income_id: UUID) -> Response:
@@ -237,7 +258,7 @@ class IncomeDetailView(APIView):
 
 
 class ExpenseListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -257,7 +278,7 @@ class ExpenseListCreateView(APIView):
 
 
 class ExpenseDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request, expense_id: UUID) -> Response:
@@ -281,7 +302,7 @@ class ExpenseDetailView(APIView):
 
 
 class BudgetListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -299,7 +320,7 @@ class BudgetListCreateView(APIView):
 
 
 class BudgetDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request, budget_id: UUID) -> Response:
@@ -316,7 +337,7 @@ class BudgetDetailView(APIView):
 
 
 class InvoiceListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -334,7 +355,7 @@ class InvoiceListCreateView(APIView):
 
 
 class InvoiceSendView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def post(self, request: Request, invoice_id: UUID) -> Response:
@@ -343,7 +364,7 @@ class InvoiceSendView(APIView):
 
 
 class InvoicePaymentView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=InvoicePaymentWriteSerializer, tags=["finance"])
     def post(self, request: Request, invoice_id: UUID) -> Response:
@@ -356,7 +377,7 @@ class InvoicePaymentView(APIView):
 
 
 class VendorListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -374,7 +395,7 @@ class VendorListCreateView(APIView):
 
 
 class VendorDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def patch(self, request: Request, vendor_id: UUID) -> Response:
@@ -385,7 +406,7 @@ class VendorDetailView(APIView):
 
 
 class BillListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -403,7 +424,7 @@ class BillListCreateView(APIView):
 
 
 class BillApproveView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def post(self, request: Request, bill_id: UUID) -> Response:
@@ -418,7 +439,7 @@ class BillApproveView(APIView):
 
 
 class BillPaymentView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=BillPaymentWriteSerializer, tags=["finance"])
     def post(self, request: Request, bill_id: UUID) -> Response:
@@ -431,7 +452,7 @@ class BillPaymentView(APIView):
 
 
 class PettyCashListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -449,7 +470,7 @@ class PettyCashListCreateView(APIView):
 
 
 class PettyCashVoucherListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -468,7 +489,7 @@ class PettyCashVoucherListCreateView(APIView):
 
 
 class PettyCashDisburseView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def post(self, request: Request, voucher_id: UUID) -> Response:
@@ -477,7 +498,7 @@ class PettyCashDisburseView(APIView):
 
 
 class PettyCashReplenishView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def post(self, request: Request, account_id: UUID) -> Response:
@@ -488,7 +509,7 @@ class PettyCashReplenishView(APIView):
 
 
 class BankAccountListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -506,7 +527,7 @@ class BankAccountListCreateView(APIView):
 
 
 class BankTransactionListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -528,7 +549,7 @@ class BankTransactionListCreateView(APIView):
 
 
 class ReconciliationListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -548,7 +569,7 @@ class ReconciliationListCreateView(APIView):
 
 
 class ReconciliationSuggestView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request, reconciliation_id: UUID) -> Response:
@@ -558,7 +579,7 @@ class ReconciliationSuggestView(APIView):
 
 
 class ReconciliationCompleteView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def post(self, request: Request, reconciliation_id: UUID) -> Response:
@@ -569,7 +590,7 @@ class ReconciliationCompleteView(APIView):
 
 
 class BankTransactionMatchView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=MatchWriteSerializer, tags=["finance"])
     def post(self, request: Request, transaction_id: UUID) -> Response:
@@ -582,7 +603,7 @@ class BankTransactionMatchView(APIView):
 
 
 class TaxRateListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -600,7 +621,7 @@ class TaxRateListCreateView(APIView):
 
 
 class ApprovalListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -611,7 +632,7 @@ class ApprovalListView(APIView):
 
 
 class ApprovalDecisionView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=ApprovalDecisionSerializer, tags=["finance"])
     def post(self, request: Request, approval_id: UUID, decision: str) -> Response:
@@ -628,7 +649,7 @@ class ApprovalDecisionView(APIView):
 
 
 class AuditLogListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -637,7 +658,7 @@ class AuditLogListView(APIView):
 
 
 class TrialBalanceView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -651,7 +672,7 @@ class TrialBalanceView(APIView):
 
 
 class IncomeStatementView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -665,7 +686,7 @@ class IncomeStatementView(APIView):
 
 
 class BalanceSheetView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -676,7 +697,7 @@ class BalanceSheetView(APIView):
 
 
 class CashFlowView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
@@ -690,7 +711,7 @@ class CashFlowView(APIView):
 
 
 class FinanceAiSnapshotView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:

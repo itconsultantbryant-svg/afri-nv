@@ -61,6 +61,9 @@ export function MembersList({ organizationId }: MembersListProps) {
                 className="border-input bg-background h-8 rounded-md border px-2 text-xs"
               >
                 <option value="member">Member</option>
+                <option value="accountant">Accountant</option>
+                <option value="approver">Approver</option>
+                <option value="viewer">Viewer</option>
                 <option value="admin">Admin</option>
               </select>
             )}

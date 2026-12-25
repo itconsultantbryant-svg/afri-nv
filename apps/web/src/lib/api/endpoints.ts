@@ -202,6 +202,7 @@ export const API_ENDPOINTS = {
   },
   finance: {
     summary: "/finance/summary/",
+    settings: "/finance/settings/",
     snapshot: "/finance/ai/snapshot/",
     accounts: "/finance/accounts/",
     account: (id: string) => `/finance/accounts/${id}/`,

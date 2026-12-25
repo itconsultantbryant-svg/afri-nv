@@ -6,12 +6,12 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.crm.infrastructure.dependencies import get_crm_service
 from apps.crm.interfaces.serializers.serializers import (
     ActivitySerializer,
@@ -66,7 +66,7 @@ def _with_org_from_query(request: Request) -> dict:
 
 
 class CompanyListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request) -> Response:
@@ -84,7 +84,7 @@ class CompanyListCreateView(APIView):
 
 
 class CompanyDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request, company_id: UUID) -> Response:
@@ -107,7 +107,7 @@ class CompanyDetailView(APIView):
 
 
 class ContactListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request) -> Response:
@@ -125,7 +125,7 @@ class ContactListCreateView(APIView):
 
 
 class ContactDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request, contact_id: UUID) -> Response:
@@ -149,7 +149,7 @@ class ContactDetailView(APIView):
 
 
 class LeadListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request) -> Response:
@@ -167,7 +167,7 @@ class LeadListCreateView(APIView):
 
 
 class LeadDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request, lead_id: UUID) -> Response:
@@ -187,7 +187,7 @@ class LeadDetailView(APIView):
 
 
 class LeadConvertView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def post(self, request: Request, lead_id: UUID) -> Response:
@@ -196,7 +196,7 @@ class LeadConvertView(APIView):
 
 
 class OpportunityListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request) -> Response:
@@ -214,7 +214,7 @@ class OpportunityListCreateView(APIView):
 
 
 class OpportunityDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request, opportunity_id: UUID) -> Response:
@@ -240,7 +240,7 @@ class OpportunityDetailView(APIView):
 
 
 class PipelineView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request) -> Response:
@@ -254,7 +254,7 @@ class PipelineView(APIView):
 
 
 class NoteListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request) -> Response:
@@ -272,7 +272,7 @@ class NoteListCreateView(APIView):
 
 
 class NoteDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request, note_id: UUID) -> Response:
@@ -292,7 +292,7 @@ class NoteDetailView(APIView):
 
 
 class ActivityListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request) -> Response:
@@ -310,7 +310,7 @@ class ActivityListCreateView(APIView):
 
 
 class ActivityDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request, activity_id: UUID) -> Response:
@@ -334,7 +334,7 @@ class ActivityDetailView(APIView):
 
 
 class ActivityAiFollowUpView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def post(self, request: Request, activity_id: UUID) -> Response:
@@ -350,7 +350,7 @@ class ActivityAiFollowUpView(APIView):
 
 
 class CallListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request) -> Response:
@@ -368,7 +368,7 @@ class CallListCreateView(APIView):
 
 
 class FeedbackListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request) -> Response:
@@ -391,7 +391,7 @@ class FeedbackListCreateView(APIView):
 
 
 class FeedbackDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request, feedback_id: UUID) -> Response:
@@ -414,7 +414,7 @@ class FeedbackDetailView(APIView):
 
 
 class ClientInsightsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request, contact_id: UUID) -> Response:
@@ -438,7 +438,7 @@ class ClientInsightsView(APIView):
 
 
 class RecommendationsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["crm"])
     def get(self, request: Request) -> Response:

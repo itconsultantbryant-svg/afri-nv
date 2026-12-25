@@ -6,7 +6,6 @@ from uuid import UUID
 
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -17,10 +16,11 @@ from apps.automations.interfaces.serializers.serializers import (
     AutomationRunSerializer,
     TriggerAutomationSerializer,
 )
+from apps.core.permissions import OrgRolePermission
 
 
 class AutomationRunListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(
         parameters=[
@@ -64,7 +64,7 @@ class AutomationRunListView(APIView):
 
 
 class AutomationTriggerView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(
         request=TriggerAutomationSerializer,
@@ -87,7 +87,7 @@ class AutomationTriggerView(APIView):
 
 
 class AutomationRunDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(responses={200: AutomationRunSerializer}, tags=["automations"])
     def get(self, request: Request, run_id: UUID) -> Response:

@@ -5,12 +5,12 @@ from __future__ import annotations
 from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.email.infrastructure.dependencies import get_email_service
 from apps.email.interfaces.api.serializers import (
     GmailCallbackSerializer,
@@ -28,7 +28,7 @@ def _org(request: Request) -> UUID:
 
 
 class GmailConnectView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=GmailOrgSerializer, tags=["email"])
     def post(self, request: Request) -> Response:
@@ -42,7 +42,7 @@ class GmailConnectView(APIView):
 
 
 class GmailCallbackView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=GmailCallbackSerializer, tags=["email"])
     def post(self, request: Request) -> Response:
@@ -57,7 +57,7 @@ class GmailCallbackView(APIView):
 
 
 class GmailStatusView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["email"])
     def get(self, request: Request) -> Response:
@@ -65,7 +65,7 @@ class GmailStatusView(APIView):
 
 
 class GmailMessageListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["email"])
     def get(self, request: Request) -> Response:
@@ -74,7 +74,7 @@ class GmailMessageListView(APIView):
 
 
 class GmailMessageDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["email"])
     def get(self, request: Request, message_id: str) -> Response:
@@ -82,7 +82,7 @@ class GmailMessageDetailView(APIView):
 
 
 class GmailSendView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=GmailSendSerializer, tags=["email"])
     def post(self, request: Request) -> Response:
@@ -94,7 +94,7 @@ class GmailSendView(APIView):
 
 
 class GmailAiDraftView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=GmailDraftSerializer, tags=["email"])
     def post(self, request: Request) -> Response:

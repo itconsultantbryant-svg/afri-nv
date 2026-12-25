@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from django.conf import settings
@@ -43,8 +43,8 @@ logger = logging.getLogger(__name__)
 
 # Seeding writes to Neon on every catalog/plan read unless it is guarded. The
 # flags below keep reads on the hot path side-effect free on warm instances.
-_PLANS_SEEDED_CACHE_KEY = "billing:plans_seeded:v4"
-_PUBLIC_CATALOG_CACHE_KEY = "billing:public_catalog:v4"
+_PLANS_SEEDED_CACHE_KEY = "billing:plans_seeded:v5"
+_PUBLIC_CATALOG_CACHE_KEY = "billing:public_catalog:v5"
 _PUBLIC_CATALOG_TTL = 300
 
 
@@ -78,9 +78,11 @@ DEFAULT_PLANS = [
         "code": "solo",
         "name": "Solo",
         "amount_cents": 1900,
+        "interval": "month",
         "trial_days": 14,
         "features": {
             "public": True,
+            "interval": "month",
             "seats": 1,
             "ai_tokens": 200000,
             "ai_tokens_daily": 20000,
@@ -95,13 +97,40 @@ DEFAULT_PLANS = [
         },
     },
     {
+        "code": "solo_annual",
+        "name": "Solo Annual",
+        "amount_cents": 19000,
+        "interval": "year",
+        "trial_days": 14,
+        "features": {
+            "public": True,
+            "annual": True,
+            "interval": "year",
+            "base_plan": "solo",
+            "seats": 1,
+            "ai_tokens": 200000,
+            "ai_tokens_daily": 20000,
+            "unlimited_trial": True,
+            "tagline": "Solo billed yearly — two months free.",
+            "highlights": [
+                "1 workspace seat",
+                "AI Assistant + knowledge base",
+                "Workflow Studio and automations",
+                "Email support",
+                "2 months free vs monthly",
+            ],
+        },
+    },
+    {
         "code": "business",
         "name": "Business",
         "amount_cents": 4900,
+        "interval": "month",
         "trial_days": 14,
         "features": {
             "public": True,
             "highlighted": True,
+            "interval": "month",
             "seats": 10,
             "ai_tokens": 1000000,
             "ai_tokens_daily": 100000,
@@ -116,12 +145,40 @@ DEFAULT_PLANS = [
         },
     },
     {
-        "code": "agency",
-        "name": "Agency",
-        "amount_cents": 9900,
+        "code": "business_annual",
+        "name": "Business Annual",
+        "amount_cents": 49000,
+        "interval": "year",
         "trial_days": 14,
         "features": {
             "public": True,
+            "highlighted": True,
+            "annual": True,
+            "interval": "year",
+            "base_plan": "business",
+            "seats": 10,
+            "ai_tokens": 1000000,
+            "ai_tokens_daily": 100000,
+            "unlimited_trial": True,
+            "tagline": "Business billed yearly — two months free.",
+            "highlights": [
+                "Up to 10 seats",
+                "CRM, Support inbox, and Marketing Studio",
+                "Shared knowledge and automations",
+                "Priority email support",
+                "2 months free vs monthly",
+            ],
+        },
+    },
+    {
+        "code": "agency",
+        "name": "Agency",
+        "amount_cents": 9900,
+        "interval": "month",
+        "trial_days": 14,
+        "features": {
+            "public": True,
+            "interval": "month",
             "seats": 25,
             "ai_tokens": 3000000,
             "ai_tokens_daily": 300000,
@@ -136,9 +193,35 @@ DEFAULT_PLANS = [
         },
     },
     {
+        "code": "agency_annual",
+        "name": "Agency Annual",
+        "amount_cents": 99000,
+        "interval": "year",
+        "trial_days": 14,
+        "features": {
+            "public": True,
+            "annual": True,
+            "interval": "year",
+            "base_plan": "agency",
+            "seats": 25,
+            "ai_tokens": 3000000,
+            "ai_tokens_daily": 300000,
+            "unlimited_trial": True,
+            "tagline": "Agency billed yearly — two months free.",
+            "highlights": [
+                "Up to 25 seats",
+                "Unlimited workspaces and organizations",
+                "AI agents for client operations",
+                "Assisted onboarding and priority support",
+                "2 months free vs monthly",
+            ],
+        },
+    },
+    {
         "code": "starter",
         "name": "Starter (legacy)",
         "amount_cents": 2900,
+        "interval": "month",
         "trial_days": 14,
         "features": {
             "public": False,
@@ -152,6 +235,7 @@ DEFAULT_PLANS = [
         "code": "pro",
         "name": "Pro (legacy)",
         "amount_cents": 9900,
+        "interval": "month",
         "trial_days": 14,
         "features": {
             "public": False,
@@ -165,6 +249,7 @@ DEFAULT_PLANS = [
         "code": "business_legacy",
         "name": "Business (legacy)",
         "amount_cents": 29900,
+        "interval": "month",
         "trial_days": 14,
         "features": {
             "public": False,
@@ -194,6 +279,9 @@ class BillingService:
         # Verify with one cheap read instead of trusting a cache flag alone:
         # a warm per-instance cache must never mask an empty/rolled-back DB.
         expected = {item["code"]: item["amount_cents"] for item in DEFAULT_PLANS}
+        expected_intervals = {
+            item["code"]: item.get("interval", Plan.Interval.MONTH) for item in DEFAULT_PLANS
+        }
         trial_days = max(int(getattr(settings, "TRIAL_DAYS", 30) or 0), 1)
         if len(expected) == len(DEFAULT_PLANS):
             existing = dict(
@@ -201,6 +289,9 @@ class BillingService:
             )
             existing_trials = dict(
                 Plan.objects.filter(code__in=expected).values_list("code", "trial_days")
+            )
+            existing_intervals = dict(
+                Plan.objects.filter(code__in=expected).values_list("code", "interval")
             )
             legacy_exists = Plan.objects.filter(code="business", amount_cents=29900).exists()
             existing_ai = {
@@ -217,6 +308,10 @@ class BillingService:
             if (
                 not legacy_exists
                 and all(existing.get(code) == amount for code, amount in expected.items())
+                and all(
+                    existing_intervals.get(code) == interval
+                    for code, interval in expected_intervals.items()
+                )
                 and all(existing_trials.get(code) == trial_days for code in expected)
                 and all(existing_ai.get(code) == value for code, value in expected_ai.items())
             ):
@@ -248,7 +343,7 @@ class BillingService:
                     "name": item["name"],
                     "amount_cents": item["amount_cents"],
                     "currency": "usd",
-                    "interval": Plan.Interval.MONTH,
+                    "interval": item.get("interval", Plan.Interval.MONTH),
                     "trial_days": trial_days
                     if features.get("public")
                     else int(item.get("trial_days", trial_days)),
@@ -475,7 +570,7 @@ class BillingService:
             ),
             dodo_subscription_id=session.id,
             current_period_start=now,
-            current_period_end=now + timedelta(days=30),
+            current_period_end=self._period_end_for_plan(plan, now),
             trial_end=now + timedelta(days=trial_days) if trial_days else None,
             payment_method="card" if checkout_confirmed else "",
             payment_method_ref=session.id if checkout_confirmed else "",
@@ -697,6 +792,455 @@ class BillingService:
         event.save(update_fields=["processed_at", "updated_at"])
         return {"received": True, "event_id": str(event.id)}
 
+    # ── Renewal / grace helpers ───────────────────────────────
+
+    @staticmethod
+    def _period_end_for_plan(plan: Plan, start) -> datetime:
+        if plan.interval == Plan.Interval.YEAR:
+            return start + timedelta(days=365)
+        return start + timedelta(days=30)
+
+    @staticmethod
+    def _grace_days() -> int:
+        try:
+            return max(int(getattr(settings, "BILLING_GRACE_PERIOD_DAYS", 7)), 0)
+        except (TypeError, ValueError):
+            return 7
+
+    def _notify_org_admins(
+        self,
+        sub: Subscription,
+        *,
+        title: str,
+        body: str,
+        notification_type: str = "info",
+        dedupe_key: str = "",
+    ) -> int:
+        from apps.dashboard.infrastructure.models import Notification
+        from apps.security.infrastructure.models import AuditLog
+
+        if dedupe_key and AuditLog.objects.filter(
+            action="billing.renewal_notice", resource_id=dedupe_key[:64]
+        ).exists():
+            return 0
+        recipient_ids = list(
+            Membership.objects.filter(
+                organization_id=sub.organization_id,
+                role__in=[MembershipRole.OWNER.value, MembershipRole.ADMIN.value],
+                user__is_active=True,
+            )
+            .values_list("user_id", flat=True)
+            .distinct()
+        )
+        if not recipient_ids:
+            return 0
+        Notification.objects.bulk_create(
+            [
+                Notification(
+                    user_id=user_id,
+                    organization_id=sub.organization_id,
+                    title=title[:255],
+                    body=body,
+                    type=notification_type,
+                    link="/billing",
+                )
+                for user_id in recipient_ids
+            ]
+        )
+        if dedupe_key:
+            AuditLog.objects.create(
+                action="billing.renewal_notice",
+                organization_id=sub.organization_id,
+                resource_type="subscription",
+                resource_id=dedupe_key[:64],
+                metadata={"subscription_id": str(sub.id), "title": title[:255]},
+            )
+        return len(recipient_ids)
+
+    def _mark_past_due(
+        self,
+        sub: Subscription,
+        *,
+        now,
+        reason: str,
+        notify: bool = True,
+        increment_attempt: bool = False,
+    ) -> bool:
+        """Move a subscription to past_due inside the configured grace period."""
+        previous_status = sub.status
+        if sub.grace_period_ends_at is None or (
+            sub.grace_period_ends_at < now and previous_status != Subscription.Status.PAST_DUE
+        ):
+            sub.grace_period_ends_at = now + timedelta(days=self._grace_days())
+        sub.status = Subscription.Status.PAST_DUE
+        sub.last_renewal_error = reason[:1000]
+        update_fields = [
+            "status",
+            "grace_period_ends_at",
+            "last_renewal_error",
+            "updated_at",
+        ]
+        if increment_attempt:
+            sub.renewal_attempts = (sub.renewal_attempts or 0) + 1
+            sub.last_renewal_attempt_at = now
+            update_fields.extend(["renewal_attempts", "last_renewal_attempt_at"])
+        sub.save(update_fields=update_fields)
+        if notify and previous_status != Subscription.Status.PAST_DUE:
+            period_key = (
+                sub.current_period_end.strftime("%Y%m%d") if sub.current_period_end else "na"
+            )
+            grace_date = (
+                sub.grace_period_ends_at.strftime("%b %d, %Y")
+                if sub.grace_period_ends_at
+                else "soon"
+            )
+            self._notify_org_admins(
+                sub,
+                title=f"{sub.plan.name} renewal needs attention",
+                body=(
+                    f"{reason} You keep access until {grace_date}. "
+                    "Update your payment or choose a plan in Billing."
+                ),
+                notification_type="warning",
+                dedupe_key=f"pastdue:{sub.id.hex[:16]}:{period_key}",
+            )
+            return True
+        return False
+
+    def _renewal_reference(self, sub: Subscription) -> str:
+        period_key = (
+            sub.current_period_end.strftime("%Y%m%dT%H%M")
+            if sub.current_period_end
+            else "none"
+        )
+        return f"NOVIXA-REN-{sub.id.hex[:10].upper()}-{period_key}"
+
+    def renew_due_subscriptions(self) -> dict:
+        """Process due renewals honestly without simulating provider charges.
+
+        - Pending Winlib renewal intents are refreshed; successes extend the
+          paid period and issue documents.
+        - Auto-charge subscriptions attempt a real Winlib collection and move
+          to past_due with a grace window until payment is confirmed.
+        - Manual/non-auto subscriptions move to past_due with a notification.
+        - past_due subscriptions whose grace window has elapsed are cancelled.
+        """
+        now = timezone.now()
+        summary = {
+            "checked": 0,
+            "renewed": 0,
+            "payment_pending": 0,
+            "past_due": 0,
+            "cancelled": 0,
+            "notifications": 0,
+        }
+        pending_statuses = {
+            PaymentIntent.Status.QUEUED,
+            PaymentIntent.Status.SUBMITTING,
+            PaymentIntent.Status.PENDING,
+            PaymentIntent.Status.REQUIRES_ACTION,
+            PaymentIntent.Status.UNKNOWN,
+        }
+        provider_map = {
+            PaymentIntent.Method.MTN_MOMO: "mtn",
+            PaymentIntent.Method.ORANGE_MONEY: "orange",
+            PaymentIntent.Method.CARD: "stripe",
+        }
+
+        # 1) Refresh renewal payment intents that are still open.
+        open_intents = PaymentIntent.objects.filter(
+            purpose=PaymentIntent.Purpose.RENEWAL,
+            status__in=pending_statuses | {PaymentIntent.Status.SUCCEEDED},
+        ).select_related("plan", "subscription", "subscription__plan")
+        for intent in open_intents:
+            if intent.status == PaymentIntent.Status.SUCCEEDED:
+                # Webhooks normally activate immediately; if a success was
+                # recorded without activation (crash/retry), finish it here.
+                if intent.invoice_id is None:
+                    self._activate_payment_intent(intent.id)
+                    summary["renewed"] += 1
+                continue
+            summary["checked"] += 1
+            if intent.provider_payment_id and self._winlib.is_configured:
+                try:
+                    payment = self._winlib.get_payment(intent.provider_payment_id)
+                except WinlibError as exc:
+                    logger.warning(
+                        "Winlib renewal status refresh failed",
+                        extra={"intent_id": str(intent.id), "error": str(exc)[:200]},
+                    )
+                    payment = None
+                if payment is not None:
+                    intent.status = self._intent_status(payment.status)
+                    intent.provider_payload = payment.raw
+                    if payment.client_secret or payment.publishable_key:
+                        intent.checkout_data = {
+                            "client_secret": payment.client_secret,
+                            "publishable_key": payment.publishable_key,
+                        }
+                    intent.save(
+                        update_fields=[
+                            "status",
+                            "provider_payload",
+                            "checkout_data",
+                            "updated_at",
+                        ]
+                    )
+            if intent.status == PaymentIntent.Status.SUCCEEDED:
+                self._activate_payment_intent(intent.id)
+                summary["renewed"] += 1
+            elif intent.status == PaymentIntent.Status.FAILED:
+                sub = intent.subscription
+                if sub is not None and sub.status != Subscription.Status.CANCELLED:
+                    self._mark_past_due(
+                        sub,
+                        now=now,
+                        reason=(
+                            f"Renewal payment for {intent.plan.name} failed. "
+                            "Update your payment method or complete checkout."
+                        ),
+                        notify=True,
+                        increment_attempt=False,
+                    )
+
+        # 2) Active subscriptions whose paid period has ended.
+        due = (
+            Subscription.objects.filter(
+                status=Subscription.Status.ACTIVE,
+                current_period_end__isnull=False,
+                current_period_end__lte=now,
+            )
+            .select_related("plan")
+            .order_by("current_period_end")
+        )
+        for sub in due:
+            summary["checked"] += 1
+            if sub.cancel_at_period_end:
+                sub.status = Subscription.Status.CANCELLED
+                sub.grace_period_ends_at = None
+                sub.last_renewal_error = ""
+                sub.save(
+                    update_fields=["status", "grace_period_ends_at", "last_renewal_error", "updated_at"]
+                )
+                self._notify_org_admins(
+                    sub,
+                    title=f"{sub.plan.name} subscription cancelled",
+                    body=(
+                        "Your subscription was cancelled at the end of the billing period "
+                        "as requested. Choose a plan to reactivate."
+                    ),
+                    notification_type="info",
+                    dedupe_key=f"cancelled:{sub.id.hex[:16]}:{now.strftime('%Y%m%d')}",
+                )
+                summary["cancelled"] += 1
+                continue
+
+            if not sub.auto_charge:
+                self._mark_past_due(
+                    sub,
+                    now=now,
+                    reason=(
+                        "Your plan period ended and automatic renewal is off. "
+                        "Complete checkout to renew."
+                    ),
+                    notify=True,
+                    increment_attempt=True,
+                )
+                summary["past_due"] += 1
+                continue
+
+            method_enum = None
+            try:
+                method_enum = PaymentIntent.Method(sub.payment_method)
+            except ValueError:
+                method_enum = None
+            if method_enum is None or not self._winlib.is_configured:
+                self._mark_past_due(
+                    sub,
+                    now=now,
+                    reason=(
+                        "Automatic renewal needs a saved payment method and an available "
+                        "Winlib connection. Complete checkout to renew."
+                    ),
+                    notify=True,
+                    increment_attempt=True,
+                )
+                summary["past_due"] += 1
+                continue
+
+            previous = (
+                PaymentIntent.objects.filter(
+                    organization_id=sub.organization_id,
+                    method=method_enum,
+                    status=PaymentIntent.Status.SUCCEEDED,
+                )
+                .order_by("-paid_at", "-created_at")
+                .first()
+            )
+            phone = previous.payer_phone if previous else ""
+            if (
+                method_enum
+                in {PaymentIntent.Method.MTN_MOMO, PaymentIntent.Method.ORANGE_MONEY}
+                and not phone.strip()
+            ):
+                self._mark_past_due(
+                    sub,
+                    now=now,
+                    reason=(
+                        "No mobile money number is on file for renewal. "
+                        "Complete checkout to renew."
+                    ),
+                    notify=True,
+                    increment_attempt=True,
+                )
+                summary["past_due"] += 1
+                continue
+
+            reference = self._renewal_reference(sub)
+            intent = PaymentIntent.objects.filter(reference=reference).first()
+            if intent is None:
+                intent = PaymentIntent.objects.create(
+                    organization_id=sub.organization_id,
+                    plan=sub.plan,
+                    subscription=sub,
+                    purpose=PaymentIntent.Purpose.RENEWAL,
+                    method=method_enum,
+                    amount_cents=sub.plan.amount_cents,
+                    currency="USD",
+                    reference=reference,
+                    payer_phone=phone,
+                )
+                try:
+                    payment = self._winlib.create_payment(
+                        provider=provider_map[method_enum],
+                        amount_cents=intent.amount_cents,
+                        currency=intent.currency,
+                        external_id=intent.reference,
+                        phone=phone,
+                        idempotency_key=intent.reference,
+                    )
+                except WinlibError as exc:
+                    intent.status = PaymentIntent.Status.FAILED
+                    intent.provider_payload = {"error": str(exc)[:500]}
+                    intent.save(update_fields=["status", "provider_payload", "updated_at"])
+                    logger.warning(
+                        "Winlib renewal payment could not be created",
+                        extra={"subscription_id": str(sub.id), "error": str(exc)[:200]},
+                    )
+                    self._mark_past_due(
+                        sub,
+                        now=now,
+                        reason=(
+                            "Could not start your Winlib renewal payment. "
+                            "Complete checkout to renew."
+                        ),
+                        notify=True,
+                        increment_attempt=True,
+                    )
+                    summary["past_due"] += 1
+                    continue
+                intent.provider_payment_id = payment.id
+                intent.status = self._intent_status(payment.status)
+                intent.provider_payload = payment.raw
+                if payment.client_secret or payment.publishable_key:
+                    intent.checkout_data = {
+                        "client_secret": payment.client_secret,
+                        "publishable_key": payment.publishable_key,
+                    }
+                intent.save(
+                    update_fields=[
+                        "provider_payment_id",
+                        "status",
+                        "provider_payload",
+                        "checkout_data",
+                        "updated_at",
+                    ]
+                )
+                if intent.status == PaymentIntent.Status.SUCCEEDED:
+                    self._activate_payment_intent(intent.id)
+                    summary["renewed"] += 1
+                    continue
+                if intent.status == PaymentIntent.Status.FAILED:
+                    self._mark_past_due(
+                        sub,
+                        now=now,
+                        reason=(
+                            "Your Winlib renewal payment failed. "
+                            "Update your payment method or complete checkout."
+                        ),
+                        notify=True,
+                        increment_attempt=True,
+                    )
+                    summary["past_due"] += 1
+                    continue
+                self._mark_past_due(
+                    sub,
+                    now=now,
+                    reason=(
+                        "Renewal payment is awaiting confirmation. Approve the "
+                        "mobile-money/card prompt or complete checkout."
+                    ),
+                    notify=True,
+                    increment_attempt=True,
+                )
+                summary["payment_pending"] += 1
+                continue
+
+            if intent.status in pending_statuses:
+                self._mark_past_due(
+                    sub,
+                    now=now,
+                    reason=(
+                        "Renewal payment is still awaiting confirmation. Approve the "
+                        "mobile-money/card prompt or complete checkout."
+                    ),
+                    notify=False,
+                    increment_attempt=False,
+                )
+                summary["payment_pending"] += 1
+            elif intent.status == PaymentIntent.Status.FAILED:
+                self._mark_past_due(
+                    sub,
+                    now=now,
+                    reason=(
+                        "Your Winlib renewal payment failed. "
+                        "Update your payment method or complete checkout."
+                    ),
+                    notify=False,
+                    increment_attempt=False,
+                )
+                summary["past_due"] += 1
+            elif intent.status == PaymentIntent.Status.SUCCEEDED:
+                self._activate_payment_intent(intent.id)
+                summary["renewed"] += 1
+
+        # 3) Grace windows that have ended are cancelled.
+        expired = Subscription.objects.filter(
+            status=Subscription.Status.PAST_DUE,
+            grace_period_ends_at__isnull=False,
+            grace_period_ends_at__lte=now,
+        ).select_related("plan")
+        for sub in expired:
+            ended = sub.grace_period_ends_at
+            sub.status = Subscription.Status.CANCELLED
+            sub.save(update_fields=["status", "updated_at"])
+            self._notify_org_admins(
+                sub,
+                title=f"{sub.plan.name} subscription cancelled after grace period",
+                body=(
+                    "The renewal grace period ended without payment, so the workspace "
+                    "subscription was cancelled. Choose a plan to reactivate."
+                ),
+                notification_type="error",
+                dedupe_key=(
+                    f"graceend:{sub.id.hex[:16]}:{ended.strftime('%Y%m%d') if ended else 'na'}"
+                ),
+            )
+            summary["cancelled"] += 1
+
+        summary["checked_at"] = now.isoformat()
+        return summary
+
     def _intent_status(self, value: str) -> str:
         try:
             return PaymentIntent.Status(str(value or "").strip().lower()).value
@@ -715,6 +1259,8 @@ class BillingService:
                 return intent
             now = timezone.now()
             plan = intent.plan
+            period_end = self._period_end_for_plan(plan, now)
+            is_renewal = intent.purpose == PaymentIntent.Purpose.RENEWAL
             open_subs = (
                 Subscription.objects.filter(organization_id=intent.organization_id)
                 .exclude(status=Subscription.Status.CANCELLED)
@@ -728,7 +1274,7 @@ class BillingService:
                     plan=plan,
                     status=Subscription.Status.ACTIVE,
                     current_period_start=now,
-                    current_period_end=now + timedelta(days=30),
+                    current_period_end=period_end,
                     payment_method=intent.method,
                     payment_method_ref=intent.provider_payment_id or intent.reference,
                     auto_charge=False,
@@ -738,13 +1284,18 @@ class BillingService:
                 sub.plan = plan
                 sub.status = Subscription.Status.ACTIVE
                 sub.current_period_start = now
-                sub.current_period_end = now + timedelta(days=30)
+                sub.current_period_end = period_end
                 sub.cancel_at_period_end = False
                 sub.trial_end = None
                 sub.payment_method = intent.method
                 sub.payment_method_ref = intent.provider_payment_id or intent.reference
-                sub.auto_charge = False
+                # Renewals preserve auto-charge preference; one-off checkouts
+                # remain manual until the customer enables auto-charge.
+                sub.auto_charge = sub.auto_charge if is_renewal else False
                 sub.last_charged_at = now
+                sub.grace_period_ends_at = None
+                sub.renewal_attempts = 0
+                sub.last_renewal_error = ""
                 sub.save(
                     update_fields=[
                         "plan",
@@ -757,6 +1308,9 @@ class BillingService:
                         "payment_method_ref",
                         "auto_charge",
                         "last_charged_at",
+                        "grace_period_ends_at",
+                        "renewal_attempts",
+                        "last_renewal_error",
                         "updated_at",
                     ]
                 )
@@ -958,7 +1512,7 @@ class BillingService:
                     plan_id=plan.id,
                     status=Subscription.Status.ACTIVE,
                     current_period_start=now,
-                    current_period_end=now + timedelta(days=30),
+                    current_period_end=self._period_end_for_plan(plan, now),
                     payment_method="coupon",
                     payment_method_ref=f"coupon:{locked.code}",
                     auto_charge=False,
@@ -968,13 +1522,16 @@ class BillingService:
                 sub.plan_id = plan.id
                 sub.status = Subscription.Status.ACTIVE
                 sub.current_period_start = now
-                sub.current_period_end = now + timedelta(days=30)
+                sub.current_period_end = self._period_end_for_plan(plan, now)
                 sub.cancel_at_period_end = False
                 sub.trial_end = None
                 sub.payment_method = "coupon"
                 sub.payment_method_ref = f"coupon:{locked.code}"
                 sub.auto_charge = False
                 sub.last_charged_at = now
+                sub.grace_period_ends_at = None
+                sub.renewal_attempts = 0
+                sub.last_renewal_error = ""
                 sub.save(
                     update_fields=[
                         "plan",
@@ -987,6 +1544,9 @@ class BillingService:
                         "payment_method_ref",
                         "auto_charge",
                         "last_charged_at",
+                        "grace_period_ends_at",
+                        "renewal_attempts",
+                        "last_renewal_error",
                         "updated_at",
                     ]
                 )
@@ -1365,7 +1925,7 @@ class BillingService:
             status=Subscription.Status.ACTIVE,
             dodo_subscription_id="",
             current_period_start=now,
-            current_period_end=now + timedelta(days=30),
+            current_period_end=self._period_end_for_plan(req.plan, now),
             trial_end=None,
             payment_method=req.provider,
             payment_method_ref=req.transaction_id,
@@ -1501,10 +2061,13 @@ class BillingService:
         """
         return {
             "solo": Organization.Plan.STARTER,
+            "solo_annual": Organization.Plan.STARTER,
             "starter": Organization.Plan.STARTER,
             "business": Organization.Plan.PRO,
+            "business_annual": Organization.Plan.PRO,
             "pro": Organization.Plan.PRO,
             "agency": Organization.Plan.ENTERPRISE,
+            "agency_annual": Organization.Plan.ENTERPRISE,
             "business_legacy": Organization.Plan.ENTERPRISE,
         }.get(plan_code, Organization.Plan.FREE)
 
@@ -1548,6 +2111,12 @@ class BillingService:
             trial_days_left=trial_days_left,
             is_trial_expired=is_trial_expired,
             created_at=s.created_at,
+            plan_name=s.plan.name,
+            plan_interval=s.plan.interval,
+            amount_cents=s.plan.amount_cents,
+            grace_period_ends_at=s.grace_period_ends_at,
+            renewal_attempts=s.renewal_attempts,
+            last_renewal_error=s.last_renewal_error,
         )
 
     def attach_card(
@@ -1590,7 +2159,7 @@ class BillingService:
                 status=Subscription.Status.TRIALING if trial_days else Subscription.Status.ACTIVE,
                 dodo_subscription_id=f"card_{uuid4().hex[:12]}",
                 current_period_start=now,
-                current_period_end=now + timedelta(days=30),
+                current_period_end=self._period_end_for_plan(plan, now),
                 trial_end=now + timedelta(days=trial_days) if trial_days else None,
                 payment_method="card",
                 auto_charge=True,
@@ -1657,13 +2226,19 @@ class BillingService:
                 sub.status = Subscription.Status.ACTIVE
                 sub.last_charged_at = now
                 sub.current_period_start = now
-                sub.current_period_end = now + timedelta(days=30)
+                sub.current_period_end = self._period_end_for_plan(sub.plan, now)
+                sub.grace_period_ends_at = None
+                sub.renewal_attempts = 0
+                sub.last_renewal_error = ""
                 sub.save(
                     update_fields=[
                         "status",
                         "last_charged_at",
                         "current_period_start",
                         "current_period_end",
+                        "grace_period_ends_at",
+                        "renewal_attempts",
+                        "last_renewal_error",
                         "updated_at",
                     ]
                 )
@@ -1671,9 +2246,16 @@ class BillingService:
                     plan=self._organization_plan(sub.plan.code)
                 )
                 charged += 1
-            except Exception:
-                sub.status = Subscription.Status.PAST_DUE
-                sub.save(update_fields=["status", "updated_at"])
+            except Exception as exc:
+                self._mark_past_due(
+                    sub,
+                    now=now,
+                    reason="Trial-ending payment failed. Update your payment method.",
+                    notify=True,
+                    increment_attempt=True,
+                )
+                sub.last_renewal_error = str(exc)[:1000]
+                sub.save(update_fields=["last_renewal_error", "updated_at"])
                 failed += 1
         return {"charged": charged, "failed": failed, "checked_at": now.isoformat()}
 

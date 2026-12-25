@@ -7,11 +7,11 @@ from django.utils import timezone
 from django.utils.text import slugify
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import PermissionDeniedError, ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.exports.application.exporters import render_export
 from apps.exports.application.images import render_asset
 from apps.organizations.infrastructure.models import Membership
@@ -61,7 +61,7 @@ class AiImageSerializer(serializers.Serializer):
 
 
 class ExportFileView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=ExportSerializer, tags=["exports"])
     def post(self, request: Request) -> HttpResponse:
@@ -88,7 +88,7 @@ class ExportFileView(APIView):
 class ExportImageView(APIView):
     """Render a flyer/postcard/brochure/square as a PNG in real time."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=ImageExportSerializer, tags=["exports"])
     def post(self, request: Request) -> HttpResponse:
@@ -115,7 +115,7 @@ class ExportImageView(APIView):
 class ExportAiImageView(APIView):
     """Generate an AI image through OpenRouter (paid image models)."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=AiImageSerializer, tags=["exports"])
     def post(self, request: Request) -> HttpResponse:

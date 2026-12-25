@@ -5,7 +5,7 @@ from uuid import UUID
 from django.http import HttpResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -31,6 +31,7 @@ from apps.billing.interfaces.serializers.serializers import (
     UsageSerializer,
 )
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.organizations.infrastructure.models import Membership
 
 
@@ -42,7 +43,7 @@ def _require_org(request: Request) -> UUID:
 
 
 class PlanListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["billing"])
     def get(self, request: Request) -> Response:
@@ -63,7 +64,7 @@ class PublicCatalogView(APIView):
 
 
 class StartTrialView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=StartTrialSerializer, tags=["billing"])
     def post(self, request: Request) -> Response:
@@ -81,7 +82,7 @@ class StartTrialView(APIView):
 
 
 class SubscriptionView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["billing"])
     def get(self, request: Request) -> Response:
@@ -92,7 +93,7 @@ class SubscriptionView(APIView):
 
 
 class CheckoutView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=CheckoutSerializer, tags=["billing"])
     def post(self, request: Request) -> Response:
@@ -109,7 +110,7 @@ class CheckoutView(APIView):
 
 
 class AttachCardView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=AttachCardSerializer, tags=["billing"])
     def post(self, request: Request) -> Response:
@@ -128,7 +129,7 @@ class AttachCardView(APIView):
 
 
 class PortalView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=PortalSerializer, tags=["billing"])
     def post(self, request: Request) -> Response:
@@ -142,7 +143,7 @@ class PortalView(APIView):
 
 
 class InvoiceListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["billing"])
     def get(self, request: Request) -> Response:
@@ -151,7 +152,7 @@ class InvoiceListView(APIView):
 
 
 class InvoiceDocumentView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["billing"])
     def get(self, request: Request, invoice_id: UUID, kind: str) -> HttpResponse:
@@ -186,7 +187,7 @@ class InvoiceDocumentView(APIView):
 
 
 class CouponValidateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=CouponValidateSerializer, tags=["billing"])
     def post(self, request: Request) -> Response:
@@ -196,7 +197,7 @@ class CouponValidateView(APIView):
 
 
 class CouponRedeemView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=CouponRedeemSerializer, tags=["billing"])
     def post(self, request: Request) -> Response:
@@ -211,7 +212,7 @@ class CouponRedeemView(APIView):
 
 
 class RefundView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=RefundSerializer, tags=["billing"])
     def post(self, request: Request) -> Response:
@@ -229,7 +230,7 @@ class RefundView(APIView):
 
 
 class UsageView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["billing"])
     def get(self, request: Request) -> Response:
@@ -238,7 +239,7 @@ class UsageView(APIView):
 
 
 class UsageLimitsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["billing"])
     def get(self, request: Request) -> Response:
@@ -305,7 +306,7 @@ class WinlibWebhookView(APIView):
 
 
 class OnlinePaymentCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=OnlinePaymentCreateSerializer, tags=["billing"])
     def post(self, request: Request) -> Response:
@@ -323,7 +324,7 @@ class OnlinePaymentCreateView(APIView):
 
 
 class OnlinePaymentStatusView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["billing"])
     def get(self, request: Request, intent_id: UUID) -> Response:
@@ -335,7 +336,7 @@ class OnlinePaymentStatusView(APIView):
 
 
 class ManualPaymentInstructionsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["billing"])
     def get(self, request: Request) -> Response:
@@ -343,7 +344,7 @@ class ManualPaymentInstructionsView(APIView):
 
 
 class ManualPaymentListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["billing"])
     def get(self, request: Request) -> Response:
@@ -370,7 +371,7 @@ class ManualPaymentListCreateView(APIView):
 
 
 class ManualPaymentSubmitView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=ManualPaymentSubmitSerializer, tags=["billing"])
     def post(self, request: Request, request_id: UUID) -> Response:

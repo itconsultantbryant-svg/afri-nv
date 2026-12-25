@@ -54,6 +54,13 @@ from apps.finance.infrastructure.models import (
 from apps.organizations.domain.exceptions import NotOrganizationMemberError
 from apps.organizations.domain.repositories import AbstractMembershipRepository
 
+# Finance roles: writers can record transactions (maker-checker still gates
+# sensitive entries), approvers can decide approval requests, and every member
+# role (including viewer) can read finance records.
+_FINANCE_WRITER_ROLES = frozenset({"owner", "admin", "member", "accountant"})
+_FINANCE_APPROVER_ROLES = frozenset({"owner", "admin", "approver"})
+DEFAULT_ADMIN_AUTO_APPROVE_LIMIT = Decimal("1000.00")
+
 
 def _money(value: Any) -> Decimal:
     try:
@@ -98,6 +105,20 @@ class FinanceService:
             raise InsufficientPermissionError()
         return role
 
+    def _require_editor(self, user_id: UUID, organization_id: UUID) -> str:
+        """Roles allowed to record/update finance data (not viewers/approvers)."""
+        role = self._require_member(user_id, organization_id)
+        if role not in _FINANCE_WRITER_ROLES:
+            raise InsufficientPermissionError()
+        return role
+
+    def _require_approver(self, user_id: UUID, organization_id: UUID) -> str:
+        """Only owner/admin/approver can decide maker-checker requests."""
+        role = self._require_member(user_id, organization_id)
+        if role not in _FINANCE_APPROVER_ROLES:
+            raise InsufficientPermissionError()
+        return role
+
     def _is_admin(self, user_id: UUID, organization_id: UUID) -> bool:
         try:
             return self._require_member(user_id, organization_id) in {"owner", "admin"}
@@ -113,7 +134,18 @@ class FinanceService:
         return dict(context.get("finance") or {})
 
     def _maker_checker(self, organization_id: UUID) -> bool:
-        return bool(self._finance_settings(organization_id).get("maker_checker", False))
+        # Maker-checker is enabled by default; an organisation can turn it off
+        # explicitly in finance settings.
+        return bool(self._finance_settings(organization_id).get("maker_checker", True))
+
+    def _admin_auto_approve_limit(self, organization_id: UUID) -> Decimal:
+        raw = self._finance_settings(organization_id).get("admin_auto_approve_limit")
+        if raw is None or raw == "":
+            return DEFAULT_ADMIN_AUTO_APPROVE_LIMIT
+        try:
+            return max(Decimal(str(raw)), Decimal("0"))
+        except (InvalidOperation, TypeError, ValueError):
+            return Decimal("0")
 
     def _audit(
         self,
@@ -135,6 +167,59 @@ class FinanceService:
             before=before or {},
             after=after or {},
         )
+
+    # ── Finance settings ───────────────────────────────────────
+
+    def get_finance_settings(self, actor_id: UUID, organization_id: UUID) -> dict:
+        self._require_member(actor_id, organization_id)
+        settings = self._finance_settings(organization_id)
+        return {
+            "maker_checker": bool(settings.get("maker_checker", True)),
+            "admin_auto_approve_limit": str(self._admin_auto_approve_limit(organization_id)),
+            "default_maker_checker": True,
+            "default_admin_auto_approve_limit": str(DEFAULT_ADMIN_AUTO_APPROVE_LIMIT),
+        }
+
+    def update_finance_settings(
+        self, actor_id: UUID, organization_id: UUID, data: dict
+    ) -> dict:
+        from apps.organizations.infrastructure.models import Organization
+
+        self._require_admin(actor_id, organization_id)
+        org = Organization.objects.filter(pk=organization_id).first()
+        if org is None:
+            raise FinanceNotFoundError("Organization not found.")
+        before = self.get_finance_settings(actor_id, organization_id)
+        context = dict(org.business_context or {})
+        finance = dict(context.get("finance") or {})
+        if "maker_checker" in data:
+            finance["maker_checker"] = bool(data["maker_checker"])
+        if "admin_auto_approve_limit" in data:
+            raw = data["admin_auto_approve_limit"]
+            if raw is None:
+                finance.pop("admin_auto_approve_limit", None)
+            else:
+                try:
+                    limit = Decimal(str(raw))
+                except (InvalidOperation, TypeError, ValueError) as exc:
+                    raise ValueError("Auto-approval limit must be a valid amount.") from exc
+                if limit < 0:
+                    raise ValueError("Auto-approval limit cannot be negative.")
+                finance["admin_auto_approve_limit"] = str(limit.quantize(Decimal("0.01")))
+        context["finance"] = finance
+        org.business_context = context
+        org.save(update_fields=["business_context", "updated_at"])
+        after = self.get_finance_settings(actor_id, organization_id)
+        self._audit(
+            organization_id=organization_id,
+            actor_id=actor_id,
+            action="finance.settings_updated",
+            entity_type="organization",
+            entity_id=organization_id,
+            before=before,
+            after=after,
+        )
+        return after
 
     # ── Chart of accounts ──────────────────────────────────────
 
@@ -163,7 +248,7 @@ class FinanceService:
         return list(Account.objects.filter(organization_id=organization_id))
 
     def create_account(self, actor_id: UUID, organization_id: UUID, data: dict) -> Account:
-        self._require_admin(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         account = Account.objects.create(
             organization_id=organization_id,
             code=str(data["code"]).strip(),
@@ -188,7 +273,7 @@ class FinanceService:
     def update_account(
         self, actor_id: UUID, organization_id: UUID, account_id: UUID, data: dict
     ) -> Account:
-        self._require_admin(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         account = self._get_account(organization_id, account_id)
         for key in ("name", "subtype", "description", "is_cash", "is_active", "currency"):
             if key in data:
@@ -384,7 +469,7 @@ class FinanceService:
     def create_journal_entry(
         self, actor_id: UUID, organization_id: UUID, data: dict, *, post: bool = True
     ) -> JournalEntry:
-        self._require_admin(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         entry_date = _parse_date(data.get("date"))
         lines = []
         for line in data.get("lines") or []:
@@ -421,7 +506,7 @@ class FinanceService:
     def reverse_journal_entry(
         self, actor_id: UUID, organization_id: UUID, entry_id: UUID, data: dict
     ) -> JournalEntry:
-        self._require_admin(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         original = self.get_journal_entry(actor_id, organization_id, entry_id)
         if original.status != JournalEntry.Status.POSTED:
             raise ImmutableEntryError("Only posted entries can be reversed.")
@@ -466,7 +551,7 @@ class FinanceService:
         return list(FinancialPeriod.objects.filter(organization_id=organization_id))
 
     def create_period(self, actor_id: UUID, organization_id: UUID, data: dict) -> FinancialPeriod:
-        self._require_admin(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         return FinancialPeriod.objects.create(
             organization_id=organization_id,
             name=data["name"],
@@ -477,7 +562,7 @@ class FinanceService:
     def close_period(
         self, actor_id: UUID, organization_id: UUID, period_id: UUID
     ) -> FinancialPeriod:
-        self._require_admin(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         period = FinancialPeriod.objects.filter(
             pk=period_id, organization_id=organization_id
         ).first()
@@ -500,16 +585,14 @@ class FinanceService:
 
     def _approval_needed(self, actor_id: UUID, organization_id: UUID, amount: Decimal) -> bool:
         role = self._require_member(actor_id, organization_id)
+        if not self._maker_checker(organization_id):
+            return False
         if role in {"owner", "admin"}:
-            if not self._maker_checker(organization_id):
-                return False
-            limit = self._finance_settings(organization_id).get("admin_auto_approve_limit")
-            if limit is None:
-                return True
-            try:
-                return amount > Decimal(str(limit))
-            except InvalidOperation:
-                return True
+            # Auto-approval is only allowed up to the configured limit
+            # (default $1,000); larger entries need a second approver.
+            return amount > self._admin_auto_approve_limit(organization_id)
+        # Accountants, members, approvers and viewers never auto-approve
+        # financial records they created.
         return True
 
     def _request_approval(
@@ -555,7 +638,7 @@ class FinanceService:
 
     @transaction.atomic
     def create_income(self, actor_id: UUID, organization_id: UUID, data: dict) -> Income:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         self.ensure_accounts(organization_id)
         category = data.get("category") or "other_income"
         amount = _money(data.get("amount"))
@@ -659,7 +742,7 @@ class FinanceService:
     def update_income(
         self, actor_id: UUID, organization_id: UUID, income_id: UUID, data: dict
     ) -> Income:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         income = Income.objects.filter(
             pk=income_id, organization_id=organization_id, is_deleted=False
         ).first()
@@ -690,7 +773,7 @@ class FinanceService:
         return income
 
     def delete_income(self, actor_id: UUID, organization_id: UUID, income_id: UUID) -> None:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         income = Income.objects.filter(
             pk=income_id, organization_id=organization_id, is_deleted=False
         ).first()
@@ -733,7 +816,7 @@ class FinanceService:
         *,
         require_approval_override: bool | None = None,
     ) -> Expense:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         self.ensure_accounts(organization_id)
         category = data.get("category") or "operational"
         amount = _money(data.get("amount"))
@@ -841,7 +924,7 @@ class FinanceService:
     def update_expense(
         self, actor_id: UUID, organization_id: UUID, expense_id: UUID, data: dict
     ) -> Expense:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         expense = Expense.objects.filter(
             pk=expense_id, organization_id=organization_id, is_deleted=False
         ).first()
@@ -875,7 +958,7 @@ class FinanceService:
         return expense
 
     def delete_expense(self, actor_id: UUID, organization_id: UUID, expense_id: UUID) -> None:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         expense = Expense.objects.filter(
             pk=expense_id, organization_id=organization_id, is_deleted=False
         ).first()
@@ -910,7 +993,7 @@ class FinanceService:
         *,
         require_approval_override: bool | None = None,
     ) -> Budget:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         self.ensure_accounts(organization_id)
         start = _parse_date(data["start_date"])
         end = _parse_date(data["end_date"])
@@ -985,7 +1068,7 @@ class FinanceService:
     def update_budget(
         self, actor_id: UUID, organization_id: UUID, budget_id: UUID, data: dict
     ) -> Budget:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         budget = Budget.objects.filter(pk=budget_id, organization_id=organization_id).first()
         if budget is None:
             raise FinanceNotFoundError("Budget not found.")
@@ -1093,7 +1176,7 @@ class FinanceService:
 
     @transaction.atomic
     def create_invoice(self, actor_id: UUID, organization_id: UUID, data: dict) -> Invoice:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         number = data.get("number") or self._next_number(Invoice, organization_id, "number", "INV")
         issue = _parse_date(data.get("issue_date"))
         due = _parse_date(data.get("due_date"), default=issue + timedelta(days=30))
@@ -1153,7 +1236,7 @@ class FinanceService:
 
     @transaction.atomic
     def send_invoice(self, actor_id: UUID, organization_id: UUID, invoice_id: UUID) -> Invoice:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         invoice = self._get_invoice(organization_id, invoice_id)
         if invoice.status not in {Invoice.Status.DRAFT, Invoice.Status.SENT}:
             raise ValueError("Only draft or sent invoices can be issued.")
@@ -1209,7 +1292,7 @@ class FinanceService:
     def add_invoice_payment(
         self, actor_id: UUID, organization_id: UUID, invoice_id: UUID, data: dict
     ) -> Payment:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         invoice = self._get_invoice(organization_id, invoice_id)
         if invoice.status == Invoice.Status.VOID:
             raise ValueError("Void invoices cannot receive payments.")
@@ -1283,7 +1366,7 @@ class FinanceService:
         return list(Vendor.objects.filter(organization_id=organization_id))
 
     def create_vendor(self, actor_id: UUID, organization_id: UUID, data: dict) -> Vendor:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         return Vendor.objects.create(
             organization_id=organization_id,
             name=data["name"],
@@ -1297,7 +1380,7 @@ class FinanceService:
     def update_vendor(
         self, actor_id: UUID, organization_id: UUID, vendor_id: UUID, data: dict
     ) -> Vendor:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         vendor = Vendor.objects.filter(pk=vendor_id, organization_id=organization_id).first()
         if vendor is None:
             raise FinanceNotFoundError("Vendor not found.")
@@ -1317,7 +1400,7 @@ class FinanceService:
 
     @transaction.atomic
     def create_bill(self, actor_id: UUID, organization_id: UUID, data: dict) -> Bill:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         vendor = Vendor.objects.filter(
             pk=data["vendor_id"], organization_id=organization_id
         ).first()
@@ -1360,6 +1443,14 @@ class FinanceService:
 
     @transaction.atomic
     def approve_bill(self, actor_id: UUID, organization_id: UUID, bill: Bill) -> Bill:
+        self._require_approver(actor_id, organization_id)
+        if ApprovalRequest.objects.filter(
+            organization_id=organization_id,
+            entity_type="bill",
+            entity_id=bill.id,
+            status=ApprovalRequest.Status.PENDING,
+        ).exists():
+            raise ValueError("This bill is awaiting maker-checker approval in the approvals queue.")
         if bill.status not in {Bill.Status.DRAFT, Bill.Status.APPROVED}:
             return bill
         if bill.journal_entry_id is None:
@@ -1397,7 +1488,7 @@ class FinanceService:
     def add_bill_payment(
         self, actor_id: UUID, organization_id: UUID, bill_id: UUID, data: dict
     ) -> BillPayment:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         bill = (
             Bill.objects.filter(pk=bill_id, organization_id=organization_id, is_deleted=False)
             .prefetch_related("payments")
@@ -1479,7 +1570,7 @@ class FinanceService:
     def create_petty_cash(
         self, actor_id: UUID, organization_id: UUID, data: dict
     ) -> PettyCashAccount:
-        self._require_admin(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         amount = _money(data.get("float_amount"))
         if amount <= 0:
             raise ValueError("Float amount must be greater than zero.")
@@ -1502,7 +1593,7 @@ class FinanceService:
         return account
 
     def create_voucher(self, actor_id: UUID, organization_id: UUID, data: dict) -> PettyCashVoucher:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         account = PettyCashAccount.objects.filter(
             pk=data["account_id"], organization_id=organization_id
         ).first()
@@ -1542,6 +1633,7 @@ class FinanceService:
     def approve_voucher(
         self, actor_id: UUID, organization_id: UUID, voucher: PettyCashVoucher
     ) -> PettyCashVoucher:
+        self._require_approver(actor_id, organization_id)
         if voucher.status not in {
             PettyCashVoucher.Status.PENDING,
             PettyCashVoucher.Status.APPROVED,
@@ -1557,7 +1649,7 @@ class FinanceService:
     def disburse_voucher(
         self, actor_id: UUID, organization_id: UUID, voucher_id: UUID
     ) -> PettyCashVoucher:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         voucher = (
             PettyCashVoucher.objects.filter(pk=voucher_id, organization_id=organization_id)
             .select_related("account")
@@ -1609,7 +1701,7 @@ class FinanceService:
     def replenish_petty_cash(
         self, actor_id: UUID, organization_id: UUID, account_id: UUID, data: dict
     ) -> PettyCashAccount:
-        self._require_admin(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         account = PettyCashAccount.objects.filter(
             pk=account_id, organization_id=organization_id
         ).first()
@@ -1654,7 +1746,7 @@ class FinanceService:
         return list(BankAccount.objects.filter(organization_id=organization_id))
 
     def create_bank_account(self, actor_id: UUID, organization_id: UUID, data: dict) -> BankAccount:
-        self._require_admin(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         self.ensure_accounts(organization_id)
         gl_account = None
         if data.get("gl_account_id"):
@@ -1675,7 +1767,7 @@ class FinanceService:
     def import_bank_transactions(
         self, actor_id: UUID, organization_id: UUID, data: dict
     ) -> list[BankTransaction]:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         account = BankAccount.objects.filter(
             pk=data["bank_account_id"], organization_id=organization_id
         ).first()
@@ -1726,7 +1818,7 @@ class FinanceService:
     def create_reconciliation(
         self, actor_id: UUID, organization_id: UUID, data: dict
     ) -> Reconciliation:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         account = BankAccount.objects.filter(
             pk=data["bank_account_id"], organization_id=organization_id
         ).first()
@@ -1797,7 +1889,7 @@ class FinanceService:
     def match_transaction(
         self, actor_id: UUID, organization_id: UUID, transaction_id: UUID, data: dict
     ) -> BankTransaction:
-        self._require_member(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         txn = BankTransaction.objects.filter(
             pk=transaction_id, organization_id=organization_id
         ).first()
@@ -1818,7 +1910,7 @@ class FinanceService:
     def complete_reconciliation(
         self, actor_id: UUID, organization_id: UUID, reconciliation_id: UUID
     ) -> Reconciliation:
-        self._require_admin(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         reconciliation = Reconciliation.objects.filter(
             pk=reconciliation_id, organization_id=organization_id
         ).first()
@@ -1854,7 +1946,7 @@ class FinanceService:
         return list(TaxRate.objects.filter(organization_id=organization_id))
 
     def create_tax_rate(self, actor_id: UUID, organization_id: UUID, data: dict) -> TaxRate:
-        self._require_admin(actor_id, organization_id)
+        self._require_editor(actor_id, organization_id)
         return TaxRate.objects.create(
             organization_id=organization_id,
             name=data["name"],
@@ -1875,7 +1967,6 @@ class FinanceService:
             qs = qs.filter(status=status)
         return list(qs)
 
-    @transaction.atomic
     def decide_approval(
         self,
         actor_id: UUID,
@@ -1884,36 +1975,67 @@ class FinanceService:
         approve: bool,
         notes: str = "",
     ) -> ApprovalRequest:
-        self._require_admin(actor_id, organization_id)
-        request = ApprovalRequest.objects.filter(
-            pk=approval_id, organization_id=organization_id
-        ).first()
-        if request is None:
-            raise FinanceNotFoundError("Approval request not found.")
-        if request.status != ApprovalRequest.Status.PENDING:
-            raise ValueError("This request has already been decided.")
-        if self._maker_checker(organization_id) and request.requested_by_id == actor_id:
-            raise MakerCheckerError()
-        request.status = (
-            ApprovalRequest.Status.APPROVED if approve else ApprovalRequest.Status.REJECTED
-        )
-        request.decided_by_id = actor_id
-        request.decided_at = timezone.now()
-        request.decision_notes = notes
-        request.save()
+        try:
+            self._require_approver(actor_id, organization_id)
+        except InsufficientPermissionError:
+            self._audit(
+                organization_id=organization_id,
+                actor_id=actor_id,
+                action="approval.denied",
+                entity_type="approval_request",
+                entity_id=approval_id,
+                after={"reason": "insufficient_role", "approve": approve},
+            )
+            raise
+        try:
+            with transaction.atomic():
+                request = (
+                    ApprovalRequest.objects.select_for_update()
+                    .filter(pk=approval_id, organization_id=organization_id)
+                    .first()
+                )
+                if request is None:
+                    raise FinanceNotFoundError("Approval request not found.")
+                if request.status != ApprovalRequest.Status.PENDING:
+                    raise ValueError("This request has already been decided.")
+                if self._maker_checker(organization_id) and request.requested_by_id == actor_id:
+                    raise MakerCheckerError()
+                request.status = (
+                    ApprovalRequest.Status.APPROVED
+                    if approve
+                    else ApprovalRequest.Status.REJECTED
+                )
+                request.decided_by_id = actor_id
+                request.decided_at = timezone.now()
+                request.decision_notes = notes
+                request.save()
 
-        if approve:
-            self._apply_approval(request, actor_id)
-        else:
-            self._reject_entity(request)
-        self._audit(
-            organization_id=organization_id,
-            actor_id=actor_id,
-            action="approval.approved" if approve else "approval.rejected",
-            entity_type=request.entity_type,
-            entity_id=request.entity_id,
-        )
-        return request
+                if approve:
+                    self._apply_approval(request, actor_id)
+                else:
+                    self._reject_entity(request)
+                self._audit(
+                    organization_id=organization_id,
+                    actor_id=actor_id,
+                    action="approval.approved" if approve else "approval.rejected",
+                    entity_type=request.entity_type,
+                    entity_id=request.entity_id,
+                )
+                return request
+        except MakerCheckerError:
+            # Record the blocked self-approval attempt outside the rolled-back
+            # decision transaction so it remains in the audit trail.
+            self._audit(
+                organization_id=organization_id,
+                actor_id=actor_id,
+                action="approval.self_approval_blocked",
+                entity_type="approval_request",
+                entity_id=approval_id,
+                after={"approve": approve}
+                if "approve" in locals()
+                else {},
+            )
+            raise
 
     def _apply_approval(self, request: ApprovalRequest, actor_id: UUID) -> None:
         if request.entity_type == "income":

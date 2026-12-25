@@ -7,12 +7,12 @@ from uuid import UUID
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.knowledge.application.dto import CreateConversationDTO, SendKnowledgeMessageDTO
 from apps.knowledge.infrastructure.dependencies import get_knowledge_service
 from apps.knowledge.interfaces.serializers.serializers import (
@@ -27,7 +27,7 @@ from apps.knowledge.interfaces.serializers.serializers import (
 
 
 class DocumentListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     @extend_schema(
@@ -67,7 +67,7 @@ class DocumentListCreateView(APIView):
 
 
 class DocumentDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["knowledge"])
     def get(self, request: Request, document_id: UUID) -> Response:
@@ -81,7 +81,7 @@ class DocumentDetailView(APIView):
 
 
 class DocumentReprocessView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["knowledge"])
     def post(self, request: Request, document_id: UUID) -> Response:
@@ -90,7 +90,7 @@ class DocumentReprocessView(APIView):
 
 
 class DocumentChunksView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["knowledge"])
     def get(self, request: Request, document_id: UUID) -> Response:
@@ -99,7 +99,7 @@ class DocumentChunksView(APIView):
 
 
 class ConversationListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["knowledge"])
     def get(self, request: Request) -> Response:
@@ -128,7 +128,7 @@ class ConversationListCreateView(APIView):
 
 
 class ConversationMessagesView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["knowledge"])
     def get(self, request: Request, conversation_id: UUID) -> Response:

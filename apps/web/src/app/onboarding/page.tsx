@@ -19,7 +19,7 @@ import {
   resolveTrial,
   usePublicCatalog,
 } from "@/features/marketing/hooks/use-public-catalog";
-import { formatPlanPrice, type PublicPlan } from "@/config/plans";
+import { formatPlanPrice, type PlanInterval, type PublicPlan } from "@/config/plans";
 import { trackPublicEvent } from "@/lib/public-analytics";
 import type { MobileMoneyProvider } from "@/features/billing/types";
 import {
@@ -51,11 +51,14 @@ function OnboardingFlow() {
   const organization = useAuthStore((state) => state.organization);
   const setOrganization = useAuthStore((state) => state.setOrganization);
   const { data: catalog, isLoading: plansLoading } = usePublicCatalog();
-  const publicPlans = useMemo(() => resolvePlans(catalog), [catalog]);
+  const requestedPlan = search.get("plan");
+  const [interval, setInterval] = useState<PlanInterval>(
+    requestedPlan?.endsWith("_annual") ? "year" : "month",
+  );
+  const publicPlans = useMemo(() => resolvePlans(catalog, interval), [catalog, interval]);
   const trial = useMemo(() => resolveTrial(catalog), [catalog]);
   const checkout = useCheckout();
   const trialMutation = useStartTrial();
-  const requestedPlan = search.get("plan");
   const [startingPlan, setStartingPlan] = useState<string | null>(null);
   const { data: instructions } = useManualPaymentInstructions();
   const createManualPayment = useCreateManualPayment();
@@ -262,6 +265,23 @@ function OnboardingFlow() {
               </p>
             </div>
           </div>
+          <div className="border-border bg-muted/60 mb-5 inline-flex rounded-full border p-1">
+            {(["month", "year"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={interval === option}
+                onClick={() => setInterval(option)}
+                className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${
+                  interval === option
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {option === "month" ? "Monthly" : "Yearly · 2 months free"}
+              </button>
+            ))}
+          </div>
           {plansLoading ? (
             <div className="flex justify-center py-12">
               <Loader2 className="h-6 w-6 animate-spin" />
@@ -290,7 +310,14 @@ function OnboardingFlow() {
                     </div>
                     <p className="mt-2 text-2xl font-bold">
                       {formatPlanPrice(plan.amountCents)}
-                      <span className="text-muted-foreground text-sm font-normal">/month</span>
+                      <span className="text-muted-foreground text-sm font-normal">
+                        /{plan.interval === "year" ? "year" : "month"}
+                      </span>
+                    </p>
+                    <p className="text-muted-foreground mt-1 text-xs">
+                      {plan.interval === "year"
+                        ? `${formatPlanPrice(Math.round(plan.amountCents / 12))}/mo equivalent · billed yearly`
+                        : "Billed monthly · cancel before renewal"}
                     </p>
                     <p className="text-muted-foreground mt-2 min-h-10 text-sm">{plan.tagline}</p>
                     <ul className="text-muted-foreground my-4 space-y-1 text-sm">
@@ -478,7 +505,11 @@ function OnboardingFlow() {
           </DialogHeader>
           <div className="space-y-4 py-2">
             <p className="text-sm">
-              Amount due: <strong>${mobilePlan?.priceMonthly.toFixed(2)} USD</strong>
+              Amount due:{" "}
+              <strong>
+                ${((mobilePlan?.amountCents ?? 0) / 100).toFixed(2)} USD
+              </strong>
+              {mobilePlan?.interval === "year" ? " (annual plan)" : " (monthly plan)"}
             </p>
             <div className="flex gap-2">
               <Button

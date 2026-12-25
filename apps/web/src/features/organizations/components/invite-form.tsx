@@ -87,12 +87,16 @@ export function InviteForm({ organizationId }: InviteFormProps) {
               className="border-input bg-background ring-offset-background focus-visible:ring-ring flex h-10 w-full rounded-md border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2"
               {...register("role")}
             >
-              <option value="member">Member</option>
-              <option value="admin">Admin</option>
+              <option value="member">Member — operations</option>
+              <option value="accountant">Accountant — finance records</option>
+              <option value="approver">Approver — maker-checker decisions</option>
+              <option value="viewer">Viewer — read-only</option>
+              <option value="admin">Admin — full workspace</option>
             </select>
             <p className="text-muted-foreground text-xs">
-              Admins manage staff, billing, and approvals. Members work in the modules assigned by
-              their role.
+              Admins manage staff, billing, and settings. Members work across modules. Accountants
+              record finance data, Approvers decide maker-checker requests, and Viewers can only
+              read workspace data.
             </p>
           </div>
 

@@ -6,12 +6,12 @@ from uuid import UUID
 
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.automations.infrastructure.dependencies import get_automation_service
+from apps.core.permissions import OrgRolePermission
 from apps.workflows.application.dto import CreateWorkflowDTO, UpdateWorkflowDTO
 from apps.workflows.domain.node_types import list_node_types
 from apps.workflows.infrastructure.dependencies import get_workflow_service
@@ -23,7 +23,7 @@ from apps.workflows.interfaces.serializers.serializers import (
 
 
 class WorkflowListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(
         parameters=[
@@ -77,7 +77,7 @@ class WorkflowListCreateView(APIView):
 
 
 class WorkflowDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(responses={200: WorkflowSerializer}, tags=["workflows"])
     def get(self, request: Request, workflow_id: UUID) -> Response:
@@ -109,7 +109,7 @@ class WorkflowDetailView(APIView):
 
 
 class WorkflowNodeTypesView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["workflows"])
     def get(self, request: Request) -> Response:
@@ -117,7 +117,7 @@ class WorkflowNodeTypesView(APIView):
 
 
 class WorkflowValidateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["workflows"])
     def post(self, request: Request, workflow_id: UUID) -> Response:
@@ -131,7 +131,7 @@ class WorkflowValidateView(APIView):
 
 
 class WorkflowPublishView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["workflows"])
     def post(self, request: Request, workflow_id: UUID) -> Response:
@@ -146,7 +146,7 @@ class WorkflowPublishView(APIView):
 
 
 class WorkflowRunView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["workflows"])
     def post(self, request: Request, workflow_id: UUID) -> Response:
@@ -162,7 +162,7 @@ class WorkflowRunView(APIView):
 
 
 class WorkflowRunsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["workflows"])
     def get(self, request: Request, workflow_id: UUID) -> Response:

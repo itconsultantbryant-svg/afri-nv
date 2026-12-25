@@ -6,12 +6,12 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.support.infrastructure.dependencies import get_support_service
 from apps.support.interfaces.serializers.serializers import (
     AiReplySerializer,
@@ -36,7 +36,7 @@ def _org(request: Request) -> UUID:
 
 
 class ChannelListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["support"])
     def get(self, request: Request) -> Response:
@@ -54,7 +54,7 @@ class ChannelListCreateView(APIView):
 
 
 class ChannelDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["support"])
     def get(self, request: Request, channel_id: UUID) -> Response:
@@ -78,7 +78,7 @@ class ChannelDetailView(APIView):
 
 
 class TicketListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["support"])
     def get(self, request: Request) -> Response:
@@ -96,7 +96,7 @@ class TicketListCreateView(APIView):
 
 
 class TicketDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["support"])
     def get(self, request: Request, ticket_id: UUID) -> Response:
@@ -120,7 +120,7 @@ class TicketDetailView(APIView):
 
 
 class TicketMessagesView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["support"])
     def get(self, request: Request, ticket_id: UUID) -> Response:
@@ -138,7 +138,7 @@ class TicketMessagesView(APIView):
 
 
 class TicketAiReplyView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=AiReplySerializer, tags=["support"])
     def post(self, request: Request, ticket_id: UUID) -> Response:
@@ -161,7 +161,7 @@ class TicketAiReplyView(APIView):
 
 
 class TicketAssignView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=AssignSerializer, tags=["support"])
     def post(self, request: Request, ticket_id: UUID) -> Response:
@@ -174,7 +174,7 @@ class TicketAssignView(APIView):
 
 
 class SupportStatsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["support"])
     def get(self, request: Request) -> Response:

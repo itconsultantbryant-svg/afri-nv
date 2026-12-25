@@ -70,11 +70,12 @@ export const NOVIXA_SERVICES: NovixaService[] = [
   },
   {
     id: "invoices",
-    title: "Invoices & Payment Tracking",
-    summary: "Create a clear path from accepted proposal to invoice and recorded payment.",
-    href: ROUTES.billing,
+    title: "Invoices & Receivables",
+    summary:
+      "Issue client invoices, record payments received outside Novixa, and track what you are owed.",
+    href: ROUTES.invoices,
     icon: Receipt,
-    highlight: "Get paid",
+    highlight: "Track receivables",
   },
 ];
 

@@ -532,6 +532,8 @@ OTP_SEND_WINDOW_SECONDS = env.int("OTP_SEND_WINDOW_SECONDS", default=900)
 # site only says "No card required" when the billing flow can start cardless.
 TRIAL_DAYS = env.int("TRIAL_DAYS", default=30)
 TRIAL_REQUIRES_CARD = env.bool("TRIAL_REQUIRES_CARD", default=False)
+# Days a past-due subscription keeps access while renewal payment is resolved.
+BILLING_GRACE_PERIOD_DAYS = env.int("BILLING_GRACE_PERIOD_DAYS", default=7)
 
 # Team invitation links (hashed tokens, single use, email-bound).
 INVITATION_EXPIRY_DAYS = env.int("INVITATION_EXPIRY_DAYS", default=7)

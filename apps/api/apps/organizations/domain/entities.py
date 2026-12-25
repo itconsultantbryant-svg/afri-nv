@@ -12,6 +12,9 @@ class MembershipRole(StrEnum):
     OWNER = "owner"
     ADMIN = "admin"
     MEMBER = "member"
+    ACCOUNTANT = "accountant"
+    APPROVER = "approver"
+    VIEWER = "viewer"
 
 
 class Plan(StrEnum):

@@ -6,7 +6,6 @@ from uuid import UUID
 
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -19,10 +18,11 @@ from apps.ai_engine.interfaces.serializers.serializers import (
     SearchHitSerializer,
     SearchQuerySerializer,
 )
+from apps.core.permissions import OrgRolePermission
 
 
 class DocumentListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(
         parameters=[
@@ -76,7 +76,7 @@ class DocumentListCreateView(APIView):
 
 
 class DocumentDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(responses={200: DocumentSerializer}, tags=["ai"])
     def get(self, request: Request, document_id: UUID) -> Response:
@@ -92,7 +92,7 @@ class DocumentDetailView(APIView):
 
 
 class DocumentSearchView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(
         request=SearchQuerySerializer,

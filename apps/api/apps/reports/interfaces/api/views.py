@@ -6,12 +6,12 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.reports.infrastructure.dependencies import get_report_service
 from apps.reports.interfaces.serializers.serializers import (
     GenerateReportSerializer,
@@ -28,7 +28,7 @@ def _org(request: Request) -> UUID:
 
 
 class ReportListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["reports"])
     def get(self, request: Request) -> Response:
@@ -52,7 +52,7 @@ class ReportListCreateView(APIView):
 
 
 class ReportDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["reports"])
     def get(self, request: Request, report_id: UUID) -> Response:
@@ -61,7 +61,7 @@ class ReportDetailView(APIView):
 
 
 class GenerateReportView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=GenerateReportSerializer, tags=["reports"])
     def post(self, request: Request) -> Response:
@@ -80,7 +80,7 @@ class GenerateReportView(APIView):
 
 
 class ReportTemplatesView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["reports"])
     def get(self, request: Request) -> Response:

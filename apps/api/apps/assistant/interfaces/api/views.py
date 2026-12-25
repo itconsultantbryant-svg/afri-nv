@@ -7,7 +7,7 @@ from uuid import UUID
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -28,6 +28,7 @@ from apps.assistant.interfaces.serializers.serializers import (
     UploadResultSerializer,
 )
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 
 
 class ModelInfoView(APIView):
@@ -55,7 +56,7 @@ class ModelInfoView(APIView):
 
 
 class ConversationListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["assistant"])
     def get(self, request: Request) -> Response:
@@ -86,7 +87,7 @@ class ConversationListCreateView(APIView):
 
 
 class ConversationDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["assistant"])
     def get(self, request: Request, conversation_id: UUID) -> Response:
@@ -114,7 +115,7 @@ class ConversationDetailView(APIView):
 
 
 class MessageListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["assistant"])
     def get(self, request: Request, conversation_id: UUID) -> Response:
@@ -149,7 +150,7 @@ class MessageListCreateView(APIView):
 class MessageStreamView(APIView):
     """Non-streaming fallback — returns the full reply like POST messages/."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(request=SendMessageSerializer, tags=["assistant"])
     def post(self, request: Request, conversation_id: UUID) -> Response:
@@ -177,7 +178,7 @@ class MessageStreamView(APIView):
 
 
 class UploadView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
     parser_classes = [MultiPartParser, FormParser]
 
     @extend_schema(tags=["assistant"])

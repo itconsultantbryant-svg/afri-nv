@@ -6,12 +6,12 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.domain.exceptions import ValidationError
+from apps.core.permissions import OrgRolePermission
 from apps.developer.infrastructure.dependencies import get_developer_service
 from apps.developer.interfaces.serializers.serializers import (
     ApiKeyWriteSerializer,
@@ -28,7 +28,7 @@ def _org(request: Request) -> UUID:
 
 
 class WebhookListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["webhooks"])
     def get(self, request: Request) -> Response:
@@ -45,7 +45,7 @@ class WebhookListCreateView(APIView):
 
 
 class WebhookDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["webhooks"])
     def get(self, request: Request, endpoint_id: UUID) -> Response:
@@ -68,7 +68,7 @@ class WebhookDetailView(APIView):
 
 
 class ApiKeyListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["api-keys"])
     def get(self, request: Request) -> Response:
@@ -85,7 +85,7 @@ class ApiKeyListCreateView(APIView):
 
 
 class ApiKeyDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OrgRolePermission]
 
     @extend_schema(tags=["api-keys"])
     def delete(self, request: Request, key_id: UUID) -> Response:

@@ -30,6 +30,7 @@ the rest):
 | --------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `charge_expired_trials`     | Auto-charges saved cards when a trial ends (provider-dependent).                                     |
 | `billing_renewal_reminders` | In-app reminder to owners/admins at 7, 3 and 1 days before trial end or renewal; deduped per bucket. |
+| `billing_renewals`          | Renews due subscriptions (real Winlib renewal intents when possible), moves failures/manual plans to `past_due` with grace, and cancels after grace expiry. |
 | `meeting_reminders`         | Delivers due meeting reminders as notifications (and email for email-channel reminders).             |
 | `report_schedules`          | Generates reports for due report schedules and notifies owners/admins.                               |
 | `workflow_schedules`        | Starts active workflows with a due `schedule` trigger node.                                          |
@@ -204,11 +205,33 @@ that includes third-party text, wrap it with `wrap_untrusted` and append
      browser with the matching email, and confirm the workspace appears.
    - `node scripts/uptime-check.mjs`
 
-## 7. Known limitations / pending approvals
+## 7. RBAC, maker-checker & billing operations
 
-- RBAC role additions (Accountant/Approver/Viewer), maker-checker default
-  enablement, annual plans/grace period, Winlib renewals, pricing changes and the
-  "Get paid" reversal are deferred pending explicit product-owner confirmation.
+- Organisation roles: `owner`, `admin`, `member`, `accountant`, `approver`,
+  `viewer`. Accountant records finance data, Approver decides maker-checker
+  requests, Viewer is read-only; only owners/admins manage staff and billing.
+- Maker-checker is **enabled by default**. Owners/admins can auto-approve up to
+  the configured USD limit (default `1000.00`); accountants/members always queue.
+  Approvers (or a different owner/admin) decide requests in Approvals; self
+  approval is blocked and audited.
+- Finance controls live in **Settings → Finance controls** (`GET/PATCH
+  /api/v1/finance/settings/?organization_id=...`). Only owner/admin can change
+  them; changes are written to the finance audit log.
+- Annual plans: `solo_annual` ($190/yr), `business_annual` ($490/yr),
+  `agency_annual` ($990/yr), interval `year` (10× monthly, two months free).
+- Grace period is configured with `BILLING_GRACE_PERIOD_DAYS` (default `7`).
+  `billing_renewals` should run at least daily (the checked-in Vercel cron runs
+  all jobs daily; an external scheduler can call `?job=billing_renewals` more
+  often). `past_due` subscriptions remain entitled until `grace_period_ends_at`.
+- Deploy migrations `organizations.0009_membership_roles` and
+  `billing.0009_subscription_grace_renewals` before serving the new API code.
+
+## 8. Known limitations / pending approvals
+
+- Winlib renewal collections depend on the provider allowing stored-method or
+  repeat mobile-money collection; when prerequisites are missing the job moves
+  the subscription to `past_due` with a grace window instead of faking a charge.
+  Pending renewals are refreshed each job run and activate on confirmed payment.
 - Google Calendar/Gmail OAuth consent is still in Testing mode; add test users or
   complete verification (Calendar ~1–4 weeks; Gmail restricted scopes require
   CASA). Zoom is removed from the product scope; meetings use Google Meet.

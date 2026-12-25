@@ -60,6 +60,9 @@ class Membership(BaseModel):
         OWNER = "owner", "Owner"
         ADMIN = "admin", "Admin"
         MEMBER = "member", "Member"
+        ACCOUNTANT = "accountant", "Accountant"
+        APPROVER = "approver", "Approver"
+        VIEWER = "viewer", "Viewer"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,

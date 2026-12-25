@@ -29,6 +29,12 @@ def _job_billing_renewal_reminders() -> dict[str, Any]:
     return get_billing_service().send_renewal_reminders()
 
 
+def _job_billing_renewals() -> dict[str, Any]:
+    from apps.billing.infrastructure.dependencies import get_billing_service
+
+    return get_billing_service().renew_due_subscriptions()
+
+
 def _job_meeting_reminders() -> dict[str, Any]:
     from apps.meetings.infrastructure.dependencies import get_meeting_service
 
@@ -51,6 +57,7 @@ def _job_workflow_schedules() -> dict[str, Any]:
 JOBS: tuple[tuple[str, Callable[[], dict[str, Any]]], ...] = (
     ("charge_expired_trials", _job_charge_expired_trials),
     ("billing_renewal_reminders", _job_billing_renewal_reminders),
+    ("billing_renewals", _job_billing_renewals),
     ("meeting_reminders", _job_meeting_reminders),
     ("report_schedules", _job_report_schedules),
     ("workflow_schedules", _job_workflow_schedules),

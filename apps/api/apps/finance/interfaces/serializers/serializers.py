@@ -455,6 +455,13 @@ class ApprovalDecisionSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
 
+class FinanceSettingsUpdateSerializer(serializers.Serializer):
+    maker_checker = serializers.BooleanField(required=False)
+    admin_auto_approve_limit = serializers.DecimalField(
+        max_digits=14, decimal_places=2, min_value=0, required=False, allow_null=True
+    )
+
+
 class PeriodWriteSerializer(serializers.Serializer):
     organization_id = serializers.UUIDField()
     name = serializers.CharField(max_length=128)

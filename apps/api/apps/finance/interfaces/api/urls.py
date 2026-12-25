@@ -23,6 +23,7 @@ from apps.finance.interfaces.api.views import (
     ExpenseDetailView,
     ExpenseListCreateView,
     FinanceAiSnapshotView,
+    FinanceSettingsView,
     FinanceSummaryView,
     IncomeDetailView,
     IncomeListCreateView,
@@ -52,6 +53,7 @@ app_name = "finance"
 
 urlpatterns = [
     path("summary/", FinanceSummaryView.as_view(), name="summary"),
+    path("settings/", FinanceSettingsView.as_view(), name="settings"),
     path("ai/snapshot/", FinanceAiSnapshotView.as_view(), name="ai-snapshot"),
     path("accounts/", AccountListCreateView.as_view(), name="accounts"),
     path("accounts/<uuid:account_id>/", AccountDetailView.as_view(), name="account-detail"),

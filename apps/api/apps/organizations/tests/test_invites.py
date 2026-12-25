@@ -194,3 +194,60 @@ def test_accept_enforces_email_and_single_use_at_service_layer() -> None:
     assert Membership.objects.get(user_id=invitee.id, organization_id=org.id).role == "admin"
     with pytest.raises(InvitationAlreadyAcceptedError):
         service.accept_invitation(invitee.id, token)
+
+
+@pytest.mark.django_db
+@pytest.mark.integration
+@override_settings(FRONTEND_URL="https://www.novixaai.site")
+def test_finance_roles_can_be_invited_and_assigned() -> None:
+    owner, org = _owner("role-owner@novixa.ai", "role-owner")
+    service = get_organization_service()
+    owner_model = User.objects.get(pk=owner.id)
+
+    for role, email in (
+        ("accountant", "role-accountant@novixa.ai"),
+        ("approver", "role-approver@novixa.ai"),
+        ("viewer", "role-viewer@novixa.ai"),
+    ):
+        invitation = service.create_invitation(
+            owner.id, org.id, AddMemberDTO(email=email, role=role)
+        )
+        assert invitation.role == role
+        token = _token(invitation.invite_url)
+        invitee, _ = get_auth_service().register(
+            RegisterUserDTO(email=email, password="securepass123")
+        )
+        service.accept_invitation(invitee.id, token)
+        assert Membership.objects.get(user_id=invitee.id, organization_id=org.id).role == role
+
+    # Non-admin roles cannot manage members or change roles.
+    accountant = Membership.objects.get(
+        user__email="role-accountant@novixa.ai", organization_id=org.id
+    )
+    with pytest.raises(InsufficientRoleError):
+        service.create_invitation(
+            accountant.user_id, org.id, AddMemberDTO(email="another@novixa.ai", role="member")
+        )
+    with pytest.raises(InsufficientRoleError):
+        service.update_member_role(accountant.user_id, org.id, accountant.id, "admin")
+
+    # Owners can promote an existing member to a finance role via API.
+    client = APIClient()
+    client.force_authenticate(user=owner_model)
+    response = client.patch(
+        f"/api/v1/organizations/{org.id}/memberships/{accountant.id}/",
+        {"role": "approver"},
+        format="json",
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["role"] == "approver"
+    accountant.refresh_from_db()
+    assert accountant.role == "approver"
+
+    # Unknown roles are rejected.
+    bad = client.patch(
+        f"/api/v1/organizations/{org.id}/memberships/{accountant.id}/",
+        {"role": "superuser"},
+        format="json",
+    )
+    assert bad.status_code == status.HTTP_400_BAD_REQUEST

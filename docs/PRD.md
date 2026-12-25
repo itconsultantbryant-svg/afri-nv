@@ -60,7 +60,7 @@ SMEs run on disconnected tools and manual admin: spreadsheets for books, inboxes
 
 ### 4.2 Non-Goals (current scope)
 
-- Novixa does **not** pay the customer's clients or act as a payment processor for customer invoices. The Finance module records and tracks customer invoices/receivables, while Novixa subscription payments are collected via Winlib.
+- Novixa does **not** pay the customer's clients or act as a payment processor for customer invoices. The Finance module records and tracks customer invoices/receivables, while Novixa subscription payments are collected via Winlib. Product marketing describes this capability as **Invoices & Receivables / Track receivables**, never "Get paid".
 - Zoom/Teams meetings are not supported; Google Meet is the only video provider.
 - Free-text AI is not used as the sole executor for financial writes; deterministic intents handle those actions.
 - Legacy Starter/Pro/Business ($299) plans are retained for existing subscriptions but hidden from public pricing and new checkouts.
@@ -102,6 +102,9 @@ Every membership has one role:
 | **Owner**  | Full access including `organization.delete`, billing management, staff management, security, developer, all finance and approvals. Last owner protected from removal/demotion. |
 | **Admin**  | Manage organisation settings, members, billing, security, developer, workflows, approvals. Cannot delete the organisation.                                                     |
 | **Member** | Read/write operational data per permission matrix; cannot manage members, billing, security, developer, or delete protected records.                                           |
+| **Accountant** | Read all workspace data; record and update finance/accounting data (income, expenses, invoices, bills, budgets, journals, reconciliations). Finance writes still follow maker–checker; cannot decide approvals. |
+| **Approver** | Read all workspace data and decide maker–checker approval requests (income, expense, budget, bill, petty cash voucher) in the approvals queue. Cannot post finance records or manage members/billing. |
+| **Viewer** | Read-only workspace access across modules; cannot mutate operational, finance, or administrative data. |
 
 Platform superusers (`is_staff` / `is_superuser`) additionally access `/admin` (Admin Console) and `/api/v1/admin/*` via `AdminGate` and `IsAdminUser`.
 
@@ -109,22 +112,26 @@ Platform superusers (`is_staff` / `is_superuser`) additionally access `/admin` (
 
 Permissions are defined in `apps/api/apps/organizations/domain/permissions.py`. Representative rules:
 
-| Permission                                                         | Owner | Admin | Member                       |
-| ------------------------------------------------------------------ | ----- | ----- | ---------------------------- |
-| `organization.read`                                                | ✓     | ✓     | ✓                            |
-| `organization.update`                                              | ✓     | ✓     | —                            |
-| `organization.delete`                                              | ✓     | —     | —                            |
-| `members.create` / `members.delete`                                | ✓     | ✓     | —                            |
-| `billing.read`                                                     | ✓     | ✓     | ✓                            |
-| `billing.manage`                                                   | ✓     | ✓     | —                            |
-| `security.read`, `developer.manage`                                | ✓     | ✓     | —                            |
-| `workflows.create/update/delete`, `automations.create`             | ✓     | ✓     | —                            |
-| `automations.run`, `assistant.use`, `agents.use`, `dashboard.read` | ✓     | ✓     | ✓                            |
-| `crm.create/read/update`                                           | ✓     | ✓     | ✓                            |
-| `crm.delete`, `knowledge.delete`, `documents.delete`               | ✓     | ✓     | —                            |
-| `finance.*` (full double-entry lifecycle)                          | ✓     | ✓     | ✓ (with maker–checker rules) |
+| Permission                                                                 | Owner | Admin | Member | Accountant | Approver | Viewer |
+| -------------------------------------------------------------------------- | ----- | ----- | ------ | ---------- | -------- | ------ |
+| `organization.read`, `members.read`, `billing.read`                        | ✓     | ✓     | ✓      | ✓          | ✓        | ✓      |
+| `organization.update`, `members.create/delete`, `billing.manage`           | ✓     | ✓     | —      | —          | —        | —      |
+| `organization.delete`                                                      | ✓     | —     | —      | —          | —        | —      |
+| `security.read`, `developer.manage`                                        | ✓     | ✓     | —      | —          | —        | —      |
+| `workflows.create/update/delete`, `automations.create`                     | ✓     | ✓     | —      | —          | —        | —      |
+| `automations.run`, `assistant.use`, `agents.use`, `dashboard.read`         | ✓     | ✓     | ✓      | ✓          | ✓        | ✓      |
+| `crm.create/read/update`                                                   | ✓     | ✓     | ✓      | —          | —        | —      |
+| `crm.delete`, `knowledge.delete`, `documents.delete`                       | ✓     | ✓     | —      | —          | —        | —      |
+| `finance.read`                                                             | ✓     | ✓     | ✓      | ✓          | ✓        | ✓      |
+| `finance.write` (double-entry record lifecycle)                            | ✓     | ✓     | ✓      | ✓          | —        | —      |
+| `finance.approve` (maker–checker decisions)                                | ✓     | ✓     | —      | —          | ✓        | —      |
+| `finance.settings`                                                         | ✓     | ✓     | —      | —          | —        | —      |
 
-Staff are added by Owner/Admin from **Settings → Team & access** using a real email; the platform creates an account if needed, issues a one-time temporary password, and assigns a role. Owners can update roles and remove members; the last owner cannot be demoted or removed.
+General write permission for non-finance modules is limited to Owner/Admin/Member;
+Accountant and Approver are scoped to finance endpoints and Viewer is read-only.
+Finance writes by any role still pass maker–checker when enabled.
+
+Staff are added by Owner/Admin from **Settings → Team & access** using a real email; the platform creates a single-use invite link (7-day expiry, hashed token, email-bound) and assigns a role (admin, member, accountant, approver, or viewer). Owners/Admins can update roles and remove members; the last owner cannot be demoted or removed.
 
 ---
 
@@ -454,7 +461,7 @@ Requirement IDs are stable references for design, QA, and traceability. Priority
 | ID      | Requirement                                                                                                                                                                                                                                                                                                                                        | Priority |
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
 | BILL-01 | Public catalog and plans endpoint expose active public plans and trial configuration (trial days, card requirement, currency USD).                                                                                                                                                                                                                 | P0       |
-| BILL-02 | All prices are USD. Public plans: **Solo $19/mo** (1 seat, 200,000 AI tokens/mo, 20,000/day), **Business $49/mo** (10 seats, 1,000,000/mo, 100,000/day), **Agency $99/mo** (25 seats, 3,000,000/mo, 300,000/day). Legacy plans remain hidden.                                                                                                      | P0       |
+| BILL-02 | All prices are USD. Public monthly plans: **Solo $19/mo** (1 seat, 200,000 AI tokens/mo, 20,000/day), **Business $49/mo** (10 seats, 1,000,000/mo, 100,000/day), **Agency $99/mo** (25 seats, 3,000,000/mo, 300,000/day). Public annual plans (`solo_annual`, `business_annual`, `agency_annual`): **$190/yr**, **$490/yr**, **$990/yr** (10× monthly, two months free), same seats/token limits, interval `year`. Legacy plans remain hidden. | P0       |
 | BILL-03 | 30-day free trial, no card required by default (`TRIAL_DAYS=30`, `TRIAL_REQUIRES_CARD=False`). Trial starts on signup/first subscription; subscription status `trialing` with `trial_end`.                                                                                                                                                         | P0       |
 | BILL-04 | Subscription payload includes live `trial_days_left` and `is_trial_expired`; billing UI shows a live countdown badge and an expired state prompting plan selection. Billing data refreshes every 15s.                                                                                                                                              | P0       |
 | BILL-05 | After trial expiry, continued use requires an active paid subscription; expired trials are identified and access is limited accordingly.                                                                                                                                                                                                           | P0       |
@@ -466,10 +473,13 @@ Requirement IDs are stable references for design, QA, and traceability. Priority
 | BILL-11 | Plan usage is read live from the active subscription: `/billing/usage/` and `/billing/usage/limits/` expose current plan, monthly/daily limits, used/remaining, custom daily cap, and `allowed`; refreshed live in UI.                                                                                                                             | P0       |
 | BILL-12 | Invoices and receipts list and download (PDF/document endpoints) for each payment; refunds endpoint exists with validation.                                                                                                                                                                                                                        | P1       |
 | BILL-13 | **Coupons — admin:** create percent-off or USD-off coupon with unique case-insensitive code, optional `max_redemptions`, optional `valid_until`; list coupons with redeemed counts; enable/disable. Admin API restricted to platform staff.                                                                                                        | P0       |
-| BILL-14 | **Coupons — user redemption:** choose a package, enter code. Partial coupon returns discount and remaining amount due; full-cover coupon atomically activates the selected plan for 30 days, issues a $0 invoice (`payment_provider=coupon`), cancels competing subscriptions, updates org plan, and increments redemption count under a row lock. | P0       |
+| BILL-14 | **Coupons — user redemption:** choose a package, enter code. Partial coupon returns discount and remaining amount due; full-cover coupon atomically activates the selected plan for its billing interval (30 days monthly, 365 days annual), issues a $0 invoice (`payment_provider=coupon`), cancels competing subscriptions, updates org plan, and increments redemption count under a row lock. | P0       |
 | BILL-15 | Coupons cannot be redeemed if inactive, expired, or over redemption limit; errors are clear and audited. Non-admin access to admin coupon endpoints returns 403.                                                                                                                                                                                   | P0       |
 | BILL-16 | Checkout/checkout-session pages and plan selection handle upgrades/downgrades without double-charging; cancellation flags `cancel_at_period_end`.                                                                                                                                                                                                  | P1       |
 | BILL-17 | Billing portal endpoint provides customer self-service where provider supports it.                                                                                                                                                                                                                                                                 | P2       |
+| BILL-18 | **Renewals & grace:** active subscriptions whose paid period ends are renewed by the `billing_renewals` cron job. Pending/failed renewals and manual/non-auto plans move to `past_due` with a grace window (`BILLING_GRACE_PERIOD_DAYS`, default 7); access stays entitled during grace and the subscription becomes `cancelled` after grace without payment. Owners/admins receive in-app notifications. | P0       |
+| BILL-19 | **Honest Winlib renewals:** for auto-charge subscriptions with a saved provider payment method and Winlib configured, the job creates a real `PaymentIntent` (`purpose=renewal`) via Winlib using the saved mobile-money number; no fake charges. Pending intents are refreshed; success extends the subscription period for its plan interval and issues documents. If prerequisites are missing the subscription moves to `past_due` instead of pretending to charge. | P0       |
+| BILL-20 | Subscription API payload exposes `plan_interval`, `plan_name`, `amount_cents`, `grace_period_ends_at`, `renewal_attempts`, and `last_renewal_error`; billing UI shows annual pricing (billed yearly, monthly-equivalent) and past-due grace messaging. | P1       |
 
 ### 9.15 Platform Admin Console
 
@@ -495,7 +505,7 @@ Gated by `is_staff` (`AdminGate`) and DRF `IsAdminUser`.
 | PUB-01 | Landing page communicates the AI-BOS value proposition, features (Command Center, AI Employees, Finance, Approvals & Audit, CRM, Workflows & Goals), 4-step how-it-works, FAQ, pricing, assisted setup form, and CTAs. | P0       |
 | PUB-02 | Interactive product demo autoplays and is responsive.                                                                                                                                                                  | P1       |
 | PUB-03 | Trial copy reflects the live trial length from the public catalog (30 days).                                                                                                                                           | P0       |
-| PUB-04 | Pricing page lists Solo $19, Business $49, Agency $99 in USD, trial terms, payment methods (card, MTN MoMo, Orange Money where configured), and FAQs.                                                                  | P0       |
+| PUB-04 | Pricing page lists Solo $19, Business $49, Agency $99 in USD with a Monthly/Yearly toggle (annual $190, $490, $990 — two months free), trial terms, payment methods (card, MTN MoMo, Orange Money where configured), and FAQs. | P0       |
 | PUB-05 | Legal pages: privacy, terms, refund policy; about page; public booking page.                                                                                                                                           | P1       |
 | PUB-06 | Public catalog data is cached briefly and reflects current plan pricing and trial settings.                                                                                                                            | P1       |
 
@@ -517,9 +527,10 @@ Gated by `is_staff` (`AdminGate`) and DRF `IsAdminUser`.
 
 ### 10.3 Approvals & maker–checker
 
-- Organisation finance settings toggle `maker_checker`.
-- When enabled, an `ApprovalRequest` records entity type/ID, requested action, requester, status, and decision metadata.
-- The requester cannot approve their own request. Approval applies the underlying transition atomically; rejection cancels it.
+- Organisation finance settings expose `maker_checker` (default **enabled**) and `admin_auto_approve_limit` (default USD 1,000) via `GET/PATCH /finance/settings/`; only Owner/Admin can change them and changes are audited. The settings UI exposes these as Finance controls.
+- When enabled, an `ApprovalRequest` records entity type/ID, requested action, requester, status, and decision metadata. Owner/Admin entries above the auto-approval limit and all Accountant/Member finance entries queue for approval; Owner/Admin entries at or below the limit auto-approve.
+- Only Owner/Admin/Approver roles may decide requests (`_require_approver`); insufficient-role attempts are audited as `approval.denied`.
+- The requester cannot approve their own request while maker–checker is enabled; blocked self-approval attempts are audited (`approval.self_approval_blocked`). Approval applies the underlying transition atomically; rejection cancels it.
 - All decisions are written to the finance audit log; pending approvals surface in dashboard insights and the proactive assistant.
 
 ### 10.4 Audit & immutability
@@ -566,13 +577,20 @@ Gated by `is_staff` (`AdminGate`) and DRF `IsAdminUser`.
 | Plan              | Price     | Seats | Monthly AI tokens | Daily AI tokens | Public            |
 | ----------------- | --------- | ----- | ----------------- | --------------- | ----------------- |
 | Solo              | $19 / mo  | 1     | 200,000           | 20,000          | Yes               |
+| Solo Annual       | $190 / yr | 1     | 200,000           | 20,000          | Yes               |
 | Business          | $49 / mo  | 10    | 1,000,000         | 100,000         | Yes (highlighted) |
+| Business Annual   | $490 / yr | 10    | 1,000,000         | 100,000         | Yes (highlighted) |
 | Agency            | $99 / mo  | 25    | 3,000,000         | 300,000         | Yes               |
+| Agency Annual     | $990 / yr | 25    | 3,000,000         | 300,000         | Yes               |
 | Starter (legacy)  | $29 / mo  | 5     | plan defaults     | plan defaults   | No                |
 | Pro (legacy)      | $99 / mo  | 25    | plan defaults     | plan defaults   | No                |
 | Business (legacy) | $299 / mo | 100   | plan defaults     | plan defaults   | No                |
 
 **Trial.** 30 days, no card required by default, full feature access during trial. `TRIAL_DAYS` and `TRIAL_REQUIRES_CARD` configure the policy. Trial request limits and free-tier limits (`TRIAL_AI_REQUEST_LIMIT`, `FREE_AI_REQUEST_LIMIT`, `FREE_AI_MAX_TOKENS`) protect provider cost. On expiry the workspace data remains; continued use requires a paid plan or a coupon-issued subscription. Existing trials retain their original end date.
+
+**Annual billing.** Annual plans are separate plan codes (`solo_annual`, `business_annual`, `agency_annual`) with interval `year` and price equal to 10× the monthly price (two months free). Periods are computed from the plan interval (monthly ≈ 30 days, annual ≈ 365 days) across trials, checkouts, coupons, manual payments, and renewals.
+
+**Grace & renewals.** The `billing_renewals` cron job checks active subscriptions whose period ended. Auto-charge subscriptions attempt a real Winlib collection via a `purpose=renewal` `PaymentIntent` when a saved payment method and Winlib are available; others move to `past_due` with a grace deadline (`BILLING_GRACE_PERIOD_DAYS`, default 7). During grace the workspace remains entitled; if grace expires without payment the subscription becomes `cancelled`. Renewal attempts are honest and never fabricated; failures record `last_renewal_error` and notify owners/admins.
 
 **Token quotas.** Effective monthly/daily limits come from plan `features.ai_tokens` / `ai_tokens_daily`, falling back to `PLAN_TOKEN_LIMITS` per plan code; env caps (`AI_MONTHLY_TOKEN_LIMIT`, `AI_DAILY_TOKEN_LIMIT`) can impose a lower ceiling. Owner-set daily caps override downward only. `PaymentIntent` is idempotent per reference to prevent duplicate charges; webhook replays are safe.
 

@@ -93,6 +93,14 @@ export async function completeOnboardingRequest(organizationId: string): Promise
   return normalizeOrganization(organizationRaw);
 }
 
+const ORG_ROLES = ["owner", "admin", "member", "accountant", "approver", "viewer"] as const;
+
+function normalizeRole(value: string): OrganizationMember["role"] {
+  return (ORG_ROLES as readonly string[]).includes(value)
+    ? (value as OrganizationMember["role"])
+    : "member";
+}
+
 export function normalizeMembership(raw: Record<string, unknown>): OrganizationMember {
   const first = pickString(raw, "first_name", "firstName");
   const last = pickString(raw, "last_name", "lastName");
@@ -107,7 +115,7 @@ export function normalizeMembership(raw: Record<string, unknown>): OrganizationM
     userId: String(raw.user_id ?? raw.userId ?? ""),
     email: pickString(raw, "user_email", "email"),
     fullName,
-    role: (role === "owner" || role === "admin" ? role : "member") as OrganizationMember["role"],
+    role: normalizeRole(role),
   };
 }
 
@@ -118,9 +126,7 @@ export function normalizeInvitation(raw: Record<string, unknown>): OrganizationI
     id: String(raw.id ?? ""),
     email: pickString(raw, "email"),
     fullName: pickString(raw, "full_name", "fullName"),
-    role: (role === "owner" || role === "admin"
-      ? role
-      : "member") as OrganizationInvitation["role"],
+    role: normalizeRole(role),
     status: (rawStatus === "accepted" || rawStatus === "expired"
       ? rawStatus
       : "pending") as OrganizationInvitation["status"],
@@ -180,7 +186,7 @@ export async function inviteMemberRequest(
       API_ENDPOINTS.organizations.invites(organizationId),
       {
         email: payload.email,
-        role: payload.role === "viewer" ? "member" : payload.role,
+        role: payload.role,
         full_name: payload.fullName ?? "",
       },
     );

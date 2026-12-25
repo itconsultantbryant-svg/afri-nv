@@ -9,7 +9,7 @@ import { siteConfig } from "@/config/site";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: `Novixa plans: Solo $19/mo, Business $49/mo, Agency $99/mo. Start with a ${DEFAULT_TRIAL.days}-day trial. USD pricing with card and, where configured, MTN Mobile Money or Orange Money.`,
+  description: `Novixa plans: Solo from $19/mo, Business from $49/mo, Agency from $99/mo, or save two months with annual billing (Solo $190/yr, Business $490/yr, Agency $990/yr). Start with a ${DEFAULT_TRIAL.days}-day trial. USD pricing with card and, where configured, MTN Mobile Money or Orange Money.`,
 };
 
 const billingFacts = [
@@ -17,6 +17,8 @@ const billingFacts = [
   "Novixa subscription payments are separate from any client invoices you send outside Novixa.",
   "Mobile money appears only when merchant numbers are configured and active.",
   "Card details and renewal dates are confirmed before any charge.",
+  "Annual plans are billed once per year and include two months free versus monthly billing.",
+  "If a renewal payment fails, your workspace stays active during a short grace period while you update payment.",
 ];
 
 export default function PricingPage() {
