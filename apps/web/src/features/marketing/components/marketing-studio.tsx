@@ -1,7 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Loader2, Megaphone, Sparkles } from "lucide-react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  Megaphone,
+  MessageCircle,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,20 +31,23 @@ import {
   useFacebookAds,
   useGenerateMarketingAsset,
   useMarketingAssets,
+  useMetaOAuthStatus,
   usePublishSocialPost,
   useRefreshFacebookAd,
   useSocialConnections,
   useSocialPosts,
+  useStartMetaOAuth,
 } from "@/features/marketing/hooks/use-marketing";
 import { useMarketingStore } from "@/features/marketing/stores/marketing-store";
 import {
   ASSET_TYPE_LABELS,
-  SOCIAL_PLATFORMS,
+  META_SOCIAL_PLATFORMS,
   TONE_LABELS,
   type MarketingAssetType,
   type MarketingTone,
-  type SocialPlatform,
+  type MetaPlatform,
 } from "@/features/marketing/types";
+import { getErrorMessage } from "@/lib/api/errors";
 import { formatRelative } from "@/lib/utils/format";
 
 function CopyButton({ text }: { text: string }) {
@@ -256,126 +269,247 @@ function CampaignsList() {
 
 function SocialConnectionsPanel() {
   const { data = [], isLoading } = useSocialConnections();
+  const metaStatus = useMetaOAuthStatus();
+  const startMeta = useStartMetaOAuth();
   const connect = useConnectSocial();
   const disconnect = useDisconnectSocial();
-  const [platform, setPlatform] = useState<SocialPlatform>("facebook");
+  const [startMessage, setStartMessage] = useState<string | null>(null);
+  const [platform, setPlatform] = useState<MetaPlatform>("facebook");
   const [accountName, setAccountName] = useState("");
   const [accountId, setAccountId] = useState("");
   const [accessToken, setAccessToken] = useState("");
 
+  const status = metaStatus.data;
+
+  function handleMetaConnect() {
+    setStartMessage(null);
+    startMeta.mutate(undefined, {
+      onSuccess: (result) => {
+        if (result.oauthUrl) {
+          window.location.assign(result.oauthUrl);
+          return;
+        }
+        setStartMessage(
+          result.message || "Meta sign-in is not configured on this API deployment yet.",
+        );
+      },
+      onError: (error) => setStartMessage(getErrorMessage(error)),
+    });
+  }
+
   return (
     <div className="space-y-4">
-      <form
-        className="border-border bg-card space-y-3 rounded-xl border p-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!accountName.trim()) return;
-          connect.mutate(
-            {
-              platform,
-              accountName: accountName.trim(),
-              accountId: accountId.trim() || undefined,
-              accessToken: accessToken.trim() || undefined,
-            },
-            {
-              onSuccess: () => {
-                setAccountName("");
-                setAccountId("");
-                setAccessToken("");
-              },
-            },
-          );
-        }}
-      >
-        <p className="text-muted-foreground text-sm">
-          Connect Facebook, Instagram, or WhatsApp with a Meta Graph / WhatsApp Cloud token. Use the
-          Facebook Page ID, the Instagram business account ID, or the WhatsApp phone number ID as
-          the account ID.
-        </p>
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="social-platform">Platform</Label>
-            <Select
-              id="social-platform"
-              value={platform}
-              onChange={(e) => setPlatform(e.target.value as SocialPlatform)}
-            >
-              {SOCIAL_PLATFORMS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </Select>
+      <div className="border-border bg-card space-y-3 rounded-xl border p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="max-w-2xl">
+            <p className="text-foreground flex items-center gap-2 text-sm font-semibold">
+              <MessageCircle className="text-primary h-4 w-4" aria-hidden />
+              Connect your own Meta / WhatsApp account
+            </p>
+            <p className="text-muted-foreground mt-1 text-sm">
+              Authorize your Facebook Pages, Instagram Business accounts, and WhatsApp Business
+              phone numbers with Meta sign-in. Access tokens are stored encrypted, and live posts go
+              only to the assets you approve.
+            </p>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="social-account">Account / page name</Label>
-            <Input
-              id="social-account"
-              value={accountName}
-              onChange={(e) => setAccountName(e.target.value)}
-              placeholder="e.g. Novixa HQ"
-            />
-          </div>
-          <div className="space-y-1.5 md:col-span-2">
-            <Label htmlFor="social-account-id">Account / Page / Phone number ID</Label>
-            <Input
-              id="social-account-id"
-              value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-              placeholder="Page ID, Instagram business ID, or WhatsApp phone number ID"
-              autoComplete="off"
-            />
-          </div>
-          <div className="space-y-1.5 md:col-span-2">
-            <Label htmlFor="social-token">Access token</Label>
-            <Input
-              id="social-token"
-              value={accessToken}
-              onChange={(e) => setAccessToken(e.target.value)}
-              placeholder="Meta Graph or WhatsApp Cloud token"
-              autoComplete="off"
-            />
-          </div>
+          <Button
+            type="button"
+            onClick={handleMetaConnect}
+            disabled={!status?.configured || startMeta.isPending}
+          >
+            {startMeta.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            ) : (
+              <ExternalLink className="h-4 w-4" aria-hidden />
+            )}
+            Connect Meta / WhatsApp
+          </Button>
         </div>
-        <Button type="submit" disabled={connect.isPending || !accountName.trim()}>
-          {connect.isPending ? "Connecting…" : "Connect & verify"}
-        </Button>
-      </form>
+
+        {metaStatus.isLoading ? (
+          <p className="text-muted-foreground text-xs">Checking Meta sign-in configuration…</p>
+        ) : null}
+
+        {status && !status.configured ? (
+          <div
+            role="status"
+            className="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-100"
+          >
+            Meta sign-in is not configured yet on this deployment. Set{" "}
+            <code className="font-mono">
+              {status.missing.length ? status.missing.join(", ") : "META_APP_ID, META_APP_SECRET"}
+            </code>{" "}
+            on the API, register the redirect URI{" "}
+            <code className="break-all font-mono">{status.redirectUri}</code> in the Meta app, then
+            reload this page. You can still connect a verified account with an existing Graph token
+            below.
+          </div>
+        ) : null}
+
+        {status && status.configured ? (
+          <p className="text-muted-foreground text-xs">
+            Redirect URI registered in your Meta app:{" "}
+            <code className="break-all font-mono">{status.redirectUri}</code>
+          </p>
+        ) : null}
+
+        {startMessage ? (
+          <p
+            role="alert"
+            className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-500/10 dark:text-rose-200"
+          >
+            {startMessage}
+          </p>
+        ) : null}
+      </div>
 
       {isLoading ? (
         <Skeleton className="h-24 w-full rounded-xl" />
       ) : data.length === 0 ? (
         <EmptyState
           icon={Megaphone}
-          title="No social accounts connected"
-          description="Connect Facebook, Instagram, LinkedIn, WhatsApp, and more."
+          title="No Meta or WhatsApp accounts connected"
+          description="Use Connect Meta / WhatsApp to authorize your Pages, Instagram account, and WhatsApp phone numbers."
         />
       ) : (
         <ul className="space-y-2">
-          {data.map((conn) => (
-            <li
-              key={conn.id}
-              className="border-border bg-card flex items-center justify-between gap-3 rounded-xl border px-4 py-3"
-            >
-              <div>
-                <p className="font-medium">{conn.accountName}</p>
-                <p className="text-muted-foreground text-xs">
-                  {conn.platform} · {conn.status}
-                  {conn.status === "connected" ? " · verified realtime" : ""}
-                </p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => disconnect.mutate(conn.id)}
+          {data.map((conn) => {
+            const live = Boolean(conn.metadata?.live_graph);
+            return (
+              <li
+                key={conn.id}
+                className="border-border bg-card flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
               >
-                Disconnect
-              </Button>
-            </li>
-          ))}
+                <div>
+                  <p className="text-foreground flex items-center gap-2 font-medium">
+                    {conn.accountName}
+                    <Badge variant="secondary">{conn.platform}</Badge>
+                    {live ? (
+                      <Badge variant="outline" className="gap-1">
+                        <ShieldCheck className="h-3 w-3" aria-hidden />
+                        Live Graph
+                      </Badge>
+                    ) : null}
+                  </p>
+                  <p className="text-muted-foreground mt-0.5 text-xs">
+                    {conn.status}
+                    {conn.accountId ? ` · ID ${conn.accountId}` : ""}
+                    {conn.metadata?.source ? ` · ${String(conn.metadata.source)}` : ""}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => disconnect.mutate(conn.id)}
+                  disabled={disconnect.isPending}
+                >
+                  Disconnect
+                </Button>
+              </li>
+            );
+          })}
         </ul>
       )}
+
+      <details className="border-border bg-card rounded-xl border p-4">
+        <summary className="text-foreground cursor-pointer text-sm font-medium">
+          Advanced: connect with an existing Graph token
+        </summary>
+        <p className="text-muted-foreground mt-2 text-xs leading-relaxed">
+          For operators with a long-lived Page, Instagram, or WhatsApp token. Novixa verifies the
+          token against Meta Graph before saving it; placeholder tokens are rejected.
+        </p>
+        <form
+          className="mt-3 space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!accountId.trim() || !accessToken.trim()) return;
+            connect.mutate(
+              {
+                platform,
+                accountName: accountName.trim() || undefined,
+                accountId: accountId.trim(),
+                accessToken: accessToken.trim(),
+              },
+              {
+                onSuccess: () => {
+                  setAccountName("");
+                  setAccountId("");
+                  setAccessToken("");
+                },
+              },
+            );
+          }}
+        >
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="social-platform">Platform</Label>
+              <Select
+                id="social-platform"
+                value={platform}
+                onChange={(e) => setPlatform(e.target.value as MetaPlatform)}
+              >
+                {META_SOCIAL_PLATFORMS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="social-account">Account / page name (optional)</Label>
+              <Input
+                id="social-account"
+                value={accountName}
+                onChange={(e) => setAccountName(e.target.value)}
+                placeholder="e.g. Novixa HQ"
+              />
+            </div>
+            <div className="space-y-1.5 md:col-span-2">
+              <Label htmlFor="social-account-id">
+                {platform === "whatsapp"
+                  ? "WhatsApp phone number ID"
+                  : platform === "instagram"
+                    ? "Instagram Business account ID"
+                    : "Facebook Page ID"}
+              </Label>
+              <Input
+                id="social-account-id"
+                value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}
+                placeholder="Numeric Meta asset ID"
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div className="space-y-1.5 md:col-span-2">
+              <Label htmlFor="social-token">Meta Graph access token</Label>
+              <Input
+                id="social-token"
+                type="password"
+                value={accessToken}
+                onChange={(e) => setAccessToken(e.target.value)}
+                placeholder="Real Graph API token (validated before saving)"
+                autoComplete="off"
+                required
+              />
+            </div>
+          </div>
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={connect.isPending || !accountId.trim() || !accessToken.trim()}
+          >
+            {connect.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            ) : (
+              <KeyRound className="h-4 w-4" aria-hidden />
+            )}
+            Verify &amp; connect token
+          </Button>
+        </form>
+      </details>
     </div>
   );
 }
@@ -508,6 +642,18 @@ function PublishPanel() {
   const [content, setContent] = useState("");
   const [platforms, setPlatforms] = useState<string[]>(["facebook", "instagram", "whatsapp"]);
   const [includeWhatsapp, setIncludeWhatsapp] = useState(true);
+  const [mediaUrl, setMediaUrl] = useState("");
+  const [whatsappTo, setWhatsappTo] = useState("");
+
+  const selected = new Set(platforms);
+  if (includeWhatsapp) selected.add("whatsapp");
+  const needsImage = selected.has("instagram");
+  const needsRecipient = selected.has("whatsapp");
+  const canSubmit =
+    content.trim().length > 0 &&
+    selected.size > 0 &&
+    (!needsImage || mediaUrl.trim().length > 0) &&
+    (!needsRecipient || whatsappTo.trim().length > 0);
 
   function togglePlatform(id: string) {
     setPlatforms((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
@@ -519,19 +665,22 @@ function PublishPanel() {
         className="border-border bg-card space-y-3 rounded-xl border p-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!content.trim() || platforms.length === 0) return;
+          if (!canSubmit) return;
           publish.mutate(
             {
               content: content.trim(),
               platforms,
               includeWhatsapp,
+              mediaUrls: mediaUrl.trim() ? [mediaUrl.trim()] : [],
+              whatsappTo: whatsappTo.trim(),
             },
             { onSuccess: () => setContent("") },
           );
         }}
       >
         <p className="text-muted-foreground text-sm">
-          Share content across connected pages and WhatsApp simultaneously in realtime.
+          Publish to your connected Meta / WhatsApp channels. Each channel reports the real Graph
+          result; failures are shown and never simulated.
         </p>
         <div className="space-y-1.5">
           <Label htmlFor="post-content">Content</Label>
@@ -543,18 +692,22 @@ function PublishPanel() {
             required
           />
         </div>
-        <div className="flex flex-wrap gap-2">
-          {SOCIAL_PLATFORMS.map((p) => (
-            <Button
-              key={p.id}
-              type="button"
-              size="sm"
-              variant={platforms.includes(p.id) ? "default" : "outline"}
-              onClick={() => togglePlatform(p.id)}
-            >
-              {p.label}
-            </Button>
-          ))}
+        <div className="space-y-1.5">
+          <span className="text-sm font-medium">Channels</span>
+          <div className="flex flex-wrap gap-2">
+            {META_SOCIAL_PLATFORMS.map((p) => (
+              <Button
+                key={p.id}
+                type="button"
+                size="sm"
+                variant={platforms.includes(p.id) ? "default" : "outline"}
+                aria-pressed={platforms.includes(p.id)}
+                onClick={() => togglePlatform(p.id)}
+              >
+                {p.label}
+              </Button>
+            ))}
+          </div>
         </div>
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -562,9 +715,42 @@ function PublishPanel() {
             checked={includeWhatsapp}
             onChange={(e) => setIncludeWhatsapp(e.target.checked)}
           />
-          Also push to WhatsApp Business
+          Also send to WhatsApp Business
         </label>
-        <Button type="submit" disabled={publish.isPending || !content.trim()}>
+        {needsImage ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="post-media-url">Public image URL for Instagram</Label>
+            <Input
+              id="post-media-url"
+              type="url"
+              value={mediaUrl}
+              onChange={(e) => setMediaUrl(e.target.value)}
+              placeholder="https://cdn.example.com/post.png"
+              required
+            />
+            <p className="text-muted-foreground text-xs">
+              Instagram requires a publicly reachable image URL.
+            </p>
+          </div>
+        ) : null}
+        {needsRecipient ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="post-whatsapp-to">WhatsApp recipient phone number</Label>
+            <Input
+              id="post-whatsapp-to"
+              value={whatsappTo}
+              onChange={(e) => setWhatsappTo(e.target.value)}
+              placeholder="+231770000000"
+              inputMode="tel"
+              required
+            />
+            <p className="text-muted-foreground text-xs">
+              Use international format. Meta only allows free-form text within the 24-hour customer
+              service window; outside it, use an approved template in Meta Business Manager.
+            </p>
+          </div>
+        ) : null}
+        <Button type="submit" disabled={publish.isPending || !canSubmit}>
           {publish.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           Publish now
         </Button>
@@ -576,20 +762,54 @@ function PublishPanel() {
         <EmptyState
           icon={Megaphone}
           title="No posts yet"
-          description="Publish once to see realtime delivery results."
+          description="Publish once to see per-channel delivery results."
         />
       ) : (
         <ul className="space-y-3">
           {data.map((post) => (
             <li key={post.id} className="border-border bg-card rounded-xl border p-4">
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <Badge variant="secondary">{post.status}</Badge>
+                <Badge variant={post.status === "published" ? "default" : "secondary"}>
+                  {post.status}
+                </Badge>
                 <span className="text-muted-foreground text-xs">
                   {post.platforms.join(", ")}
                   {post.publishedAt ? ` · ${formatRelative(post.publishedAt)}` : ""}
                 </span>
               </div>
               <pre className="whitespace-pre-wrap text-sm">{post.content}</pre>
+              {Object.keys(post.results).length > 0 ? (
+                <ul className="mt-3 space-y-1.5">
+                  {Object.entries(post.results).map(([channel, result]) => (
+                    <li key={channel} className="bg-muted/40 rounded-lg px-3 py-2 text-xs">
+                      <span className="text-foreground font-semibold">{channel}:</span>{" "}
+                      {result.ok ? (
+                        <span className="text-emerald-700 dark:text-emerald-300">Published</span>
+                      ) : (
+                        <span className="text-rose-700 dark:text-rose-300">
+                          {result.error || "failed"}
+                        </span>
+                      )}
+                      {result.accounts?.map((account, index) => (
+                        <span
+                          key={`${channel}-${account.accountId || index}`}
+                          className="text-muted-foreground mt-1 block"
+                        >
+                          {account.account || account.accountId || `Account ${index + 1}`}:{" "}
+                          {account.ok
+                            ? `id ${account.externalId || "returned"}`
+                            : `${account.error || "failed"}${
+                                account.detail ? ` — ${account.detail}` : ""
+                              }`}
+                        </span>
+                      ))}
+                      {!result.accounts?.length && result.detail ? (
+                        <span className="text-muted-foreground mt-1 block">{result.detail}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -603,7 +823,7 @@ export function MarketingStudio() {
     <div>
       <PageHeader
         title="Marketing Studio"
-        description="Connect social pages, run Facebook ads, publish everywhere including WhatsApp, and generate channel-ready copy — end to end in realtime."
+        description="Connect your own Meta Pages, Instagram Business account, and WhatsApp Business number, publish with real per-channel results, and generate channel-ready copy."
       />
       <Tabs defaultValue="social">
         <TabsList className="flex h-auto flex-wrap gap-1">

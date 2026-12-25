@@ -549,10 +549,18 @@ SETUP_NOTIFICATION_EMAIL = env("SETUP_NOTIFICATION_EMAIL", default="")
 PUBLIC_ANALYTICS_ENABLED = env.bool("PUBLIC_ANALYTICS_ENABLED", default=True)
 PUBLIC_ANALYTICS_SALT = env("PUBLIC_ANALYTICS_SALT", default="novixa-public")
 
-# Meta Graph / WhatsApp Cloud — empty token keeps verified-local stub connect/publish.
+# Meta Graph / WhatsApp Cloud publishing.
 META_GRAPH_ACCESS_TOKEN = env("META_GRAPH_ACCESS_TOKEN", default="")
 META_WHATSAPP_PHONE_NUMBER_ID = env("META_WHATSAPP_PHONE_NUMBER_ID", default="")
 META_WHATSAPP_DEFAULT_TO = env("META_WHATSAPP_DEFAULT_TO", default="")
+# Meta app OAuth ("Connect Meta / WhatsApp"). Create an app at
+# developers.facebook.com with Facebook Login + WhatsApp products and set the
+# redirect URI to <FRONTEND_URL>/marketing/callback (or override below).
+META_APP_ID = env("META_APP_ID", default="")
+META_APP_SECRET = env("META_APP_SECRET", default="")
+META_CONFIG_ID = env("META_CONFIG_ID", default="")
+META_OAUTH_REDIRECT_URI = env("META_OAUTH_REDIRECT_URI", default="")
+META_OAUTH_SCOPES = env("META_OAUTH_SCOPES", default="")
 
 # Process knowledge uploads in-request unless a Celery worker is always running.
 KNOWLEDGE_PROCESS_INLINE = env.bool("KNOWLEDGE_PROCESS_INLINE", default=True)

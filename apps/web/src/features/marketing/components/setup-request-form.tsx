@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Loader2, Send } from "lucide-react";
 import { submitSetupRequest } from "@/features/marketing/api/public-api";
 import { resolvePlans, usePublicCatalog } from "@/features/marketing/hooks/use-public-catalog";
@@ -13,6 +14,7 @@ type FormState = {
   organizationName: string;
   planCode: string;
   teamSize: "solo" | "small" | "mid" | "large";
+  pilotInterest: boolean;
   message: string;
 };
 
@@ -23,16 +25,34 @@ const initialState: FormState = {
   organizationName: "",
   planCode: "",
   teamSize: "solo",
+  pilotInterest: false,
   message: "",
 };
 
+const fieldClass =
+  "h-10 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-primary focus-visible:ring-2 focus-visible:ring-ring";
+
 export function SetupRequestForm() {
   const { data: catalog } = usePublicCatalog();
-  const plans = resolvePlans(catalog);
+  const searchParams = useSearchParams();
+  const requestedPlan = (searchParams.get("plan") || "").trim().toLowerCase();
+  const monthlyPlans = resolvePlans(catalog, "month");
   const [form, setForm] = useState<FormState>(initialState);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Pricing CTAs link to /?plan=business#setup — keep the form in sync with the URL.
+  useEffect(() => {
+    if (!requestedPlan) return;
+    const match = [...resolvePlans(catalog, "month"), ...resolvePlans(catalog, "year")].find(
+      (plan) => plan.code === requestedPlan || plan.basePlan === requestedPlan,
+    );
+    if (!match) return;
+    setForm((current) =>
+      current.planCode === match.basePlan ? current : { ...current, planCode: match.basePlan },
+    );
+  }, [requestedPlan, catalog]);
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -58,12 +78,14 @@ export function SetupRequestForm() {
         organization_name: form.organizationName.trim(),
         plan_code: form.planCode,
         team_size: form.teamSize,
+        pilot_interest: form.pilotInterest,
         message: form.message.trim(),
         source: "website",
       });
       trackPublicEvent("setup_requested", { planCode: form.planCode, source: "website" });
       setSent(true);
-      setForm(initialState);
+      const retainedPlan = form.planCode;
+      setForm({ ...initialState, planCode: retainedPlan });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
@@ -73,19 +95,19 @@ export function SetupRequestForm() {
 
   if (sent) {
     return (
-      <div className="flex h-full flex-col items-start justify-center rounded-[1.75rem] border border-emerald-200 bg-emerald-50/70 p-7">
-        <CheckCircle2 className="h-8 w-8 text-emerald-600" aria-hidden />
-        <h3 className="mt-4 text-xl font-semibold tracking-tight text-foreground">
+      <div className="border-border bg-card flex h-full flex-col items-start justify-center rounded-[1.75rem] border p-6 sm:p-7">
+        <CheckCircle2 className="h-8 w-8 text-emerald-600 dark:text-emerald-400" aria-hidden />
+        <h3 className="text-foreground mt-4 text-xl font-semibold tracking-tight">
           Request received.
         </h3>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-          We saved your request and will contact you at the email you provided. Nothing was charged
-          and no workspace was created.
+        <p className="text-muted-foreground mt-2 max-w-md text-sm leading-relaxed">
+          We saved your request and will reply on WhatsApp or email within 1 business day. Nothing
+          was charged and no workspace was created.
         </p>
         <button
           type="button"
           onClick={() => setSent(false)}
-          className="mt-6 text-sm font-semibold text-emerald-700 underline-offset-4 hover:underline"
+          className="focus-visible:ring-ring mt-6 rounded-full text-sm font-semibold text-emerald-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 dark:text-emerald-300"
         >
           Send another request
         </button>
@@ -96,10 +118,10 @@ export function SetupRequestForm() {
   return (
     <form
       onSubmit={onSubmit}
-      className="rounded-[1.75rem] border border-border/80 bg-card/95 p-6 shadow-sm sm:p-7"
+      className="border-border bg-card/95 rounded-[1.75rem] border p-5 shadow-sm sm:p-6"
       aria-label="Request assisted setup"
     >
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-3.5 sm:grid-cols-2">
         <Field label="Your name" htmlFor="setup-name">
           <input
             id="setup-name"
@@ -107,7 +129,7 @@ export function SetupRequestForm() {
             onChange={(event) => update("name", event.target.value)}
             autoComplete="name"
             required
-            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
+            className={fieldClass}
           />
         </Field>
         <Field label="Work email" htmlFor="setup-email">
@@ -118,7 +140,7 @@ export function SetupRequestForm() {
             onChange={(event) => update("email", event.target.value)}
             autoComplete="email"
             required
-            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
+            className={fieldClass}
           />
         </Field>
         <Field label="Organization (optional)" htmlFor="setup-org">
@@ -127,7 +149,7 @@ export function SetupRequestForm() {
             value={form.organizationName}
             onChange={(event) => update("organizationName", event.target.value)}
             autoComplete="organization"
-            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
+            className={fieldClass}
           />
         </Field>
         <Field label="Phone / WhatsApp (optional)" htmlFor="setup-phone">
@@ -137,7 +159,7 @@ export function SetupRequestForm() {
             onChange={(event) => update("phone", event.target.value)}
             autoComplete="tel"
             inputMode="tel"
-            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
+            className={fieldClass}
           />
         </Field>
         <Field label="Plan of interest" htmlFor="setup-plan">
@@ -145,10 +167,10 @@ export function SetupRequestForm() {
             id="setup-plan"
             value={form.planCode}
             onChange={(event) => update("planCode", event.target.value)}
-            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
+            className={fieldClass}
           >
             <option value="">Not sure yet</option>
-            {plans.map((plan) => (
+            {monthlyPlans.map((plan) => (
               <option key={plan.code} value={plan.code}>
                 {plan.name}
               </option>
@@ -160,7 +182,7 @@ export function SetupRequestForm() {
             id="setup-team"
             value={form.teamSize}
             onChange={(event) => update("teamSize", event.target.value as FormState["teamSize"])}
-            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
+            className={fieldClass}
           >
             <option value="solo">Just me</option>
             <option value="small">2-10 people</option>
@@ -170,21 +192,45 @@ export function SetupRequestForm() {
         </Field>
       </div>
 
-      <div className="mt-4">
+      <label
+        htmlFor="setup-pilot"
+        className="border-border bg-muted/50 has-[:focus-visible]:ring-ring mt-3.5 flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 has-[:focus-visible]:ring-2"
+      >
+        <input
+          id="setup-pilot"
+          type="checkbox"
+          checked={form.pilotInterest}
+          onChange={(event) => update("pilotInterest", event.target.checked)}
+          className="accent-primary border-border mt-0.5 h-4 w-4 shrink-0 rounded focus-visible:outline-none"
+        />
+        <span>
+          <span className="text-foreground block text-sm font-medium">
+            3-month pilot / onboarding
+          </span>
+          <span className="text-muted-foreground block text-xs leading-relaxed">
+            Guided kickoff, setup, and check-ins for teams that want a supported start.
+          </span>
+        </span>
+      </label>
+
+      <div className="mt-3.5">
         <Field label="What should we help set up?" htmlFor="setup-message">
           <textarea
             id="setup-message"
             value={form.message}
             onChange={(event) => update("message", event.target.value)}
-            rows={3}
+            rows={2}
             placeholder="e.g. import our client list, set up follow-ups, and train the team"
-            className="w-full resize-y rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-accent"
+            className="border-border bg-card text-foreground focus:border-primary focus-visible:ring-ring w-full resize-y rounded-xl border px-3 py-2.5 text-sm outline-none transition focus-visible:ring-2"
           />
         </Field>
       </div>
 
       {error ? (
-        <p className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
+        <p
+          className="mt-3.5 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-200"
+          role="alert"
+        >
           {error}
         </p>
       ) : null}
@@ -192,7 +238,7 @@ export function SetupRequestForm() {
       <button
         type="submit"
         disabled={sending}
-        className="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-slate-900 px-5 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+        className="focus-visible:ring-offset-background mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-slate-900 px-5 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-indigo-600 dark:hover:bg-indigo-700"
       >
         {sending ? (
           <>
@@ -206,8 +252,9 @@ export function SetupRequestForm() {
           </>
         )}
       </button>
-      <p className="mt-3 text-center text-[11px] leading-relaxed text-muted-foreground">
-        No account needed. We only use these details to reply to your request.
+      <p className="text-muted-foreground mt-3 text-center text-xs leading-relaxed">
+        Replies on WhatsApp or email within 1 business day. No account needed — we only use these
+        details to reply to your request.
       </p>
     </form>
   );
@@ -224,7 +271,7 @@ function Field({
 }) {
   return (
     <div className="space-y-1.5">
-      <label htmlFor={htmlFor} className="text-xs font-medium text-foreground">
+      <label htmlFor={htmlFor} className="text-foreground text-xs font-medium">
         {label}
       </label>
       {children}

@@ -31,10 +31,20 @@ class SetupRequestService:
             team_size=data.get("team_size") or SetupRequest.TeamSize.SOLO,
             message=(data.get("message") or "").strip(),
             source=(data.get("source") or "website")[:64],
-            metadata=data.get("metadata") or {},
+            metadata=self._metadata(data),
         )
         self._notify(request)
         return request
+
+    @staticmethod
+    def _metadata(data: dict[str, Any]) -> dict[str, Any]:
+        metadata = dict(data.get("metadata") or {})
+        pilot_interest = bool(data.get("pilot_interest"))
+        metadata["pilot_interest"] = pilot_interest
+        if pilot_interest:
+            metadata["pilot_program"] = "3-month pilot / onboarding"
+        metadata.setdefault("sla", "Replies on WhatsApp or email within 1 business day.")
+        return metadata
 
     @staticmethod
     def _notify(request: SetupRequest) -> None:
@@ -50,7 +60,8 @@ class SetupRequestService:
                     f"Phone: {request.phone or '-'}\n"
                     f"Organization: {request.organization_name or '-'}\n"
                     f"Plan: {request.plan_code or '-'}\n"
-                    f"Team size: {request.team_size}\n\n"
+                    f"Team size: {request.team_size}\n"
+                    f"3-month pilot: {'yes' if (request.metadata or {}).get('pilot_interest') else 'no'}\n\n"
                     f"{request.message or '(no message)'}"
                 ),
                 from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),

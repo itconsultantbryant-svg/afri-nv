@@ -1,7 +1,9 @@
-"""Meta Graph / WhatsApp Cloud API client (optional live mode).
+"""Meta Graph / WhatsApp Cloud API client (live mode).
 
-Uses urllib so we don't add a heavy SDK. When no token is configured, callers
-should keep stub/realtime-local behavior.
+Uses urllib so we don't add a heavy SDK. All operations report honest
+errors; nothing is simulated. OAuth helpers support connecting a user's own
+Meta business Pages, Instagram Business accounts, and WhatsApp Business
+phone numbers.
 """
 
 from __future__ import annotations
@@ -19,6 +21,33 @@ logger = logging.getLogger(__name__)
 
 GRAPH_VERSION = "v19.0"
 GRAPH_BASE = f"https://graph.facebook.com/{GRAPH_VERSION}"
+OAUTH_DIALOG_URL = f"https://www.facebook.com/{GRAPH_VERSION}/dialog/oauth"
+
+DEFAULT_OAUTH_SCOPES = (
+    "pages_show_list",
+    "pages_read_engagement",
+    "pages_manage_posts",
+    "instagram_basic",
+    "instagram_content_publish",
+    "whatsapp_business_management",
+    "whatsapp_business_messaging",
+    "business_management",
+)
+
+
+def configured_oauth_scopes() -> list[str]:
+    raw = (getattr(settings, "META_OAUTH_SCOPES", "") or "").strip()
+    if not raw:
+        return list(DEFAULT_OAUTH_SCOPES)
+    return [scope.strip() for scope in raw.split(",") if scope.strip()]
+
+
+def resolve_oauth_redirect_uri() -> str:
+    configured = (getattr(settings, "META_OAUTH_REDIRECT_URI", "") or "").strip()
+    if configured:
+        return configured
+    frontend = (getattr(settings, "FRONTEND_URL", "") or "http://localhost:3000").rstrip("/")
+    return f"{frontend}/marketing/callback"
 
 
 class MetaGraphClient:
@@ -30,6 +59,270 @@ class MetaGraphClient:
         ).strip()
         self.access_token = configured
         self.is_live = bool(self.access_token)
+
+    # ---- OAuth app configuration ----
+
+    @staticmethod
+    def oauth_missing_settings() -> list[str]:
+        missing: list[str] = []
+        if not (getattr(settings, "META_APP_ID", "") or "").strip():
+            missing.append("META_APP_ID")
+        if not (getattr(settings, "META_APP_SECRET", "") or "").strip():
+            missing.append("META_APP_SECRET")
+        return missing
+
+    @classmethod
+    def oauth_configured(cls) -> bool:
+        return not cls.oauth_missing_settings()
+
+    @classmethod
+    def build_oauth_url(cls, state: str, *, redirect_uri: str | None = None) -> str:
+        app_id = (getattr(settings, "META_APP_ID", "") or "").strip()
+        if not app_id:
+            raise RuntimeError("Meta OAuth is not configured (META_APP_ID missing).")
+        params: dict[str, str] = {
+            "client_id": app_id,
+            "redirect_uri": redirect_uri or resolve_oauth_redirect_uri(),
+            "state": state,
+            "response_type": "code",
+            "scope": ",".join(configured_oauth_scopes()),
+            "return_scopes": "true",
+        }
+        config_id = (getattr(settings, "META_CONFIG_ID", "") or "").strip()
+        if config_id:
+            params["config_id"] = config_id
+        return f"{OAUTH_DIALOG_URL}?{urlencode(params)}"
+
+    def exchange_code(self, code: str, *, redirect_uri: str | None = None) -> dict[str, Any]:
+        """Exchange an OAuth authorization code for a user access token."""
+        app_id = (getattr(settings, "META_APP_ID", "") or "").strip()
+        app_secret = (getattr(settings, "META_APP_SECRET", "") or "").strip()
+        if not app_id or not app_secret:
+            raise RuntimeError("Meta OAuth is not configured on this deployment.")
+        data = self._get(
+            "/oauth/access_token",
+            {
+                "client_id": app_id,
+                "client_secret": app_secret,
+                "redirect_uri": redirect_uri or resolve_oauth_redirect_uri(),
+                "code": code,
+            },
+        )
+        token = str(data.get("access_token") or "")
+        if not token:
+            raise RuntimeError("Meta returned no access token.")
+        return data
+
+    def exchange_long_lived_token(self, short_lived_token: str) -> dict[str, Any]:
+        """Exchange a short-lived user token for a long-lived (~60 day) token."""
+        app_id = (getattr(settings, "META_APP_ID", "") or "").strip()
+        app_secret = (getattr(settings, "META_APP_SECRET", "") or "").strip()
+        if not app_id or not app_secret:
+            raise RuntimeError("Meta OAuth is not configured on this deployment.")
+        data = self._get(
+            "/oauth/access_token",
+            {
+                "grant_type": "fb_exchange_token",
+                "client_id": app_id,
+                "client_secret": app_secret,
+                "fb_exchange_token": short_lived_token,
+            },
+        )
+        token = str(data.get("access_token") or "")
+        if not token:
+            raise RuntimeError("Meta returned no long-lived access token.")
+        return data
+
+    def discover_assets(self, user_token: str | None = None) -> dict[str, Any]:
+        """Discover Pages, Instagram Business accounts, and WhatsApp phone numbers.
+
+        Returns ``{"assets": [...], "warnings": [...]}``. Partial discovery is
+        allowed: if one product is not granted, its warning is recorded and the
+        remaining assets are still returned.
+        """
+        token = (user_token or self.access_token or "").strip()
+        if not token:
+            return {"assets": [], "warnings": ["missing_meta_user_token"]}
+        assets: list[dict[str, Any]] = []
+        warnings: list[str] = []
+        seen: set[tuple[str, str]] = set()
+
+        def add(asset: dict[str, Any]) -> None:
+            key = (asset["platform"], str(asset["account_id"]))
+            if key in seen or not asset.get("account_id"):
+                return
+            seen.add(key)
+            assets.append(asset)
+
+        # Facebook Pages (+ linked Instagram Business accounts).
+        try:
+            pages = (
+                self._get(
+                    "/me/accounts",
+                    {
+                        "fields": (
+                            "id,name,access_token,instagram_business_account{id,username,name}"
+                        ),
+                        "limit": "100",
+                        "access_token": token,
+                    },
+                ).get("data")
+                or []
+            )
+        except Exception as exc:
+            pages = []
+            warnings.append(f"Facebook Pages could not be listed: {self._short_error(exc)}")
+
+        for page in pages if isinstance(pages, list) else []:
+            if not isinstance(page, dict):
+                continue
+            page_id = str(page.get("id") or "")
+            page_name = str(page.get("name") or "Facebook Page")
+            page_token = str(page.get("access_token") or token)
+            if not page_id:
+                continue
+            add(
+                {
+                    "platform": "facebook",
+                    "account_id": page_id,
+                    "account_name": page_name,
+                    "access_token": page_token,
+                    "metadata": {
+                        "page_id": page_id,
+                        "token_kind": "page" if page.get("access_token") else "user",
+                    },
+                }
+            )
+            ig = page.get("instagram_business_account")
+            if isinstance(ig, dict) and ig.get("id"):
+                ig_id = str(ig["id"])
+                ig_name = (
+                    str(ig.get("username") or "").strip()
+                    or str(ig.get("name") or "").strip()
+                    or f"{page_name} Instagram"
+                )
+                add(
+                    {
+                        "platform": "instagram",
+                        "account_id": ig_id,
+                        "account_name": ig_name,
+                        "access_token": page_token,
+                        "metadata": {
+                            "page_id": page_id,
+                            "ig_user_id": ig_id,
+                            "token_kind": "page" if page.get("access_token") else "user",
+                        },
+                    }
+                )
+
+        # WhatsApp Business accounts owned by the user's businesses.
+        try:
+            businesses = (
+                self._get(
+                    "/me/businesses",
+                    {"fields": "id,name", "limit": "100", "access_token": token},
+                ).get("data")
+                or []
+            )
+        except Exception as exc:
+            businesses = []
+            warnings.append(f"Meta businesses could not be listed: {self._short_error(exc)}")
+
+        for business in businesses if isinstance(businesses, list) else []:
+            if not isinstance(business, dict) or not business.get("id"):
+                continue
+            business_id = str(business["id"])
+            try:
+                wabas = (
+                    self._get(
+                        f"/{business_id}/owned_whatsapp_business_accounts",
+                        {"fields": "id,name", "limit": "100", "access_token": token},
+                    ).get("data")
+                    or []
+                )
+            except Exception as exc:
+                warnings.append(
+                    f"WhatsApp accounts for business {business_id} could not be listed: "
+                    f"{self._short_error(exc)}"
+                )
+                continue
+            for waba in wabas if isinstance(wabas, list) else []:
+                if not isinstance(waba, dict) or not waba.get("id"):
+                    continue
+                waba_id = str(waba["id"])
+                waba_name = str(waba.get("name") or f"WhatsApp {waba_id}")
+                try:
+                    numbers = (
+                        self._get(
+                            f"/{waba_id}/phone_numbers",
+                            {
+                                "fields": "id,display_phone_number,verified_name",
+                                "limit": "100",
+                                "access_token": token,
+                            },
+                        ).get("data")
+                        or []
+                    )
+                except Exception as exc:
+                    warnings.append(
+                        f"Phone numbers for WhatsApp account {waba_id} could not be listed: "
+                        f"{self._short_error(exc)}"
+                    )
+                    continue
+                for number in numbers if isinstance(numbers, list) else []:
+                    if not isinstance(number, dict) or not number.get("id"):
+                        continue
+                    phone_id = str(number["id"])
+                    display = str(number.get("display_phone_number") or "").strip()
+                    verified_name = str(number.get("verified_name") or "").strip()
+                    label = verified_name or waba_name
+                    if display:
+                        label = f"{label} ({display})"
+                    add(
+                        {
+                            "platform": "whatsapp",
+                            "account_id": phone_id,
+                            "account_name": label,
+                            "access_token": token,
+                            "metadata": {
+                                "waba_id": waba_id,
+                                "phone_number_id": phone_id,
+                                "display_phone_number": display,
+                                "business_id": business_id,
+                                "token_kind": "user",
+                            },
+                        }
+                    )
+
+        return {"assets": assets, "warnings": warnings}
+
+    def verify_asset(
+        self, platform: str, account_id: str, token: str | None = None
+    ) -> dict[str, Any]:
+        """Confirm a token can read the specific Page/IG account/WhatsApp number."""
+        tok = (token or self.access_token or "").strip()
+        if not tok or not account_id:
+            return {"ok": False, "error": "missing_token_or_account_id"}
+        if platform == "facebook":
+            fields = "id,name"
+        elif platform == "instagram":
+            fields = "id,username,name"
+        elif platform == "whatsapp":
+            fields = "id,display_phone_number,verified_name"
+        else:
+            return {"ok": False, "error": "unsupported_platform"}
+        try:
+            data = self._get(f"/{account_id}", {"fields": fields, "access_token": tok})
+        except Exception as exc:
+            return {"ok": False, "error": self._short_error(exc)}
+        name = str(
+            data.get("name")
+            or data.get("username")
+            or data.get("verified_name")
+            or data.get("display_phone_number")
+            or ""
+        )
+        return {"ok": True, "account_name": name, "raw": data}
 
     def verify_token(self, token: str | None = None) -> dict[str, Any]:
         """Validate a user/page token via /me. Returns profile fields + ok flag."""
@@ -47,25 +340,28 @@ class MetaGraphClient:
             }
         except Exception as exc:
             logger.warning("meta_graph.verify_token failed: %s", exc)
-            return {"ok": False, "stub": False, "error": str(exc)[:500]}
+            return {"ok": False, "stub": False, "error": self._short_error(exc)}
 
     def publish_page_post(
         self, *, page_id: str, message: str, access_token: str | None = None
     ) -> dict[str, Any]:
         tok = (access_token or self.access_token or "").strip()
         if not tok or not page_id:
-            return {"ok": False, "stub": True, "error": "missing_token_or_page"}
+            return {"ok": False, "error": "missing_token_or_page"}
         try:
             data = self._post(f"/{page_id}/feed", {"message": message, "access_token": tok})
+            external_id = str(data.get("id") or "")
+            if not external_id:
+                return {"ok": False, "error": "facebook_returned_no_post_id"}
             return {
                 "ok": True,
                 "stub": False,
-                "external_id": str(data.get("id") or ""),
+                "external_id": external_id,
                 "raw": data,
             }
         except Exception as exc:
             logger.warning("meta_graph.publish_page_post failed: %s", exc)
-            return {"ok": False, "stub": False, "error": str(exc)[:500]}
+            return {"ok": False, "stub": False, "error": self._short_error(exc)}
 
     def publish_instagram_media(
         self,
@@ -78,7 +374,7 @@ class MetaGraphClient:
         """Publish an image post to an Instagram Business account (2-step)."""
         tok = (access_token or self.access_token or "").strip()
         if not tok or not ig_user_id or not image_url:
-            return {"ok": False, "stub": True, "error": "missing_instagram_params"}
+            return {"ok": False, "error": "missing_instagram_params"}
         try:
             container = self._post(
                 f"/{ig_user_id}/media",
@@ -86,7 +382,7 @@ class MetaGraphClient:
             )
             creation_id = str(container.get("id") or "")
             if not creation_id:
-                return {"ok": False, "stub": False, "error": "instagram_container_failed"}
+                return {"ok": False, "error": "instagram_container_failed"}
             published = self._post(
                 f"/{ig_user_id}/media_publish",
                 {"creation_id": creation_id, "access_token": tok},
@@ -99,7 +395,7 @@ class MetaGraphClient:
             }
         except Exception as exc:
             logger.warning("meta_graph.publish_instagram_media failed: %s", exc)
-            return {"ok": False, "stub": False, "error": str(exc)[:500]}
+            return {"ok": False, "stub": False, "error": self._short_error(exc)}
 
     def send_whatsapp_text(
         self,
@@ -111,7 +407,7 @@ class MetaGraphClient:
     ) -> dict[str, Any]:
         tok = (access_token or self.access_token or "").strip()
         if not tok or not phone_number_id or not to:
-            return {"ok": False, "stub": True, "error": "missing_whatsapp_params"}
+            return {"ok": False, "error": "missing_whatsapp_params"}
         payload = {
             "messaging_product": "whatsapp",
             "to": to,
@@ -124,10 +420,12 @@ class MetaGraphClient:
             external_id = ""
             if messages and isinstance(messages[0], dict):
                 external_id = str(messages[0].get("id") or "")
+            if not external_id:
+                return {"ok": False, "error": "whatsapp_returned_no_message_id"}
             return {"ok": True, "stub": False, "external_id": external_id, "raw": data}
         except Exception as exc:
             logger.warning("meta_graph.send_whatsapp_text failed: %s", exc)
-            return {"ok": False, "stub": False, "error": str(exc)[:500]}
+            return {"ok": False, "stub": False, "error": self._short_error(exc)}
 
     def _get(self, path: str, params: dict[str, str]) -> dict[str, Any]:
         url = f"{GRAPH_BASE}{path}?{urlencode(params)}"
@@ -162,7 +460,30 @@ class MetaGraphClient:
         return self._request(req)
 
     @staticmethod
-    def _request(req: Request) -> dict[str, Any]:
+    def _short_error(exc: Exception | str) -> str:
+        """Keep the Graph error message without leaking request parameters."""
+        text = str(exc)
+        if isinstance(exc, RuntimeError) and "Graph HTTP" in text:
+            _, _, detail = text.partition(": ")
+            try:
+                parsed = json.loads(detail)
+                error = parsed.get("error") if isinstance(parsed, dict) else None
+                if isinstance(error, dict):
+                    message = str(error.get("message") or "").strip()
+                    code = error.get("code")
+                    subcode = error.get("error_subcode")
+                    if message:
+                        suffix = f" (code {code}"
+                        if subcode:
+                            suffix += f", subcode {subcode}"
+                        suffix += ")"
+                        return f"{message}{suffix}"
+            except (ValueError, TypeError):
+                pass
+        return text[:500]
+
+    @classmethod
+    def _request(cls, req: Request) -> dict[str, Any]:
         try:
             with urlopen(req, timeout=20) as resp:
                 raw = resp.read().decode("utf-8")

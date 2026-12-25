@@ -6,7 +6,7 @@ from uuid import UUID
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,8 +23,12 @@ from apps.marketing.interfaces.serializers.serializers import (
     CampaignUpdateSerializer,
     CampaignWriteSerializer,
     GenerateSerializer,
+    MetaOAuthCallbackSerializer,
+    MetaOAuthConnectSerializer,
     SetupRequestCreateSerializer,
     SetupRequestSerializer,
+    SocialConnectionWriteSerializer,
+    SocialPostWriteSerializer,
 )
 
 
@@ -161,12 +165,50 @@ class SocialConnectionListCreateView(APIView):
             get_marketing_service().list_social_connections(request.user.id, _org(request))
         )
 
-    @extend_schema(tags=["marketing"])
+    @extend_schema(request=SocialConnectionWriteSerializer, tags=["marketing"])
     def post(self, request: Request) -> Response:
-        data = dict(request.data)
-        org_id = UUID(str(data.pop("organization_id")))
+        serializer = SocialConnectionWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        org_id = data.pop("organization_id")
         item = get_marketing_service().connect_social(request.user.id, org_id, data)
         return Response(item, status=status.HTTP_201_CREATED)
+
+
+class MetaOAuthStatusView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["marketing"])
+    def get(self, request: Request) -> Response:
+        return Response(get_marketing_service().meta_oauth_status(request.user.id, _org(request)))
+
+
+class MetaOAuthConnectView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(request=MetaOAuthConnectSerializer, tags=["marketing"])
+    def post(self, request: Request) -> Response:
+        serializer = MetaOAuthConnectSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = get_marketing_service().meta_oauth_start(
+            request.user.id, serializer.validated_data["organization_id"]
+        )
+        return Response(result)
+
+
+class MetaOAuthCallbackView(APIView):
+    """Complete Meta sign-in; the signed state binds the org and initiating user."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=MetaOAuthCallbackSerializer, tags=["marketing"])
+    def post(self, request: Request) -> Response:
+        serializer = MetaOAuthCallbackSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = get_marketing_service().meta_oauth_callback(
+            request.user.id, dict(serializer.validated_data)
+        )
+        return Response(result, status=status.HTTP_201_CREATED)
 
 
 class SocialConnectionDetailView(APIView):
@@ -208,10 +250,12 @@ class SocialPostListCreateView(APIView):
     def get(self, request: Request) -> Response:
         return Response(get_marketing_service().list_social_posts(request.user.id, _org(request)))
 
-    @extend_schema(tags=["marketing"])
+    @extend_schema(request=SocialPostWriteSerializer, tags=["marketing"])
     def post(self, request: Request) -> Response:
-        data = dict(request.data)
-        org_id = UUID(str(data.pop("organization_id")))
+        serializer = SocialPostWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        org_id = data.pop("organization_id")
         item = get_marketing_service().publish_social_post(request.user.id, org_id, data)
         return Response(item, status=status.HTTP_201_CREATED)
 

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from uuid import UUID, uuid4
+from urllib.parse import urlsplit
+from uuid import UUID
 
+from django.conf import settings
+from django.core import signing
 from django.utils import timezone
 
+from apps.core.domain.exceptions import ServiceUnavailableError, ValidationError
 from apps.marketing.application.dto import AssetDTO, CampaignDTO
 from apps.marketing.domain.exceptions import (
     AssetNotFoundError,
@@ -23,6 +27,16 @@ from apps.organizations.domain.exceptions import NotOrganizationMemberError
 from apps.organizations.domain.repositories import AbstractMembershipRepository
 from infrastructure.ai.llm import complete
 from infrastructure.ai.organization_context import with_organization_context
+from infrastructure.external.meta_graph import (
+    MetaGraphClient,
+    configured_oauth_scopes,
+    resolve_oauth_redirect_uri,
+)
+from infrastructure.security.crypto import decrypt_value, encrypt_value
+
+_META_OAUTH_SALT = "marketing.meta.oauth"
+_META_OAUTH_MAX_AGE_SECONDS = 1800
+_META_PLATFORMS = ("facebook", "instagram", "whatsapp")
 
 _TEMPLATES = {
     "facebook": "Write a Facebook post about {prompt}. Tone: {tone}. Product: {product}.",
@@ -185,61 +199,207 @@ class MarketingService:
             for c in SocialConnection.objects.filter(organization_id=organization_id)
         ]
 
-    def connect_social(self, actor_id: UUID, organization_id: UUID, data: dict) -> dict:
+    # ---- Meta OAuth (connect a user's own Facebook/Instagram/WhatsApp assets) ----
+
+    def meta_oauth_status(self, actor_id: UUID, organization_id: UUID) -> dict:
         self._require_member(actor_id, organization_id)
-        from infrastructure.external.meta_graph import MetaGraphClient
+        missing = MetaGraphClient.oauth_missing_settings()
+        configured = not missing
+        return {
+            "configured": configured,
+            "missing": missing,
+            "redirect_uri": resolve_oauth_redirect_uri(),
+            "scopes": configured_oauth_scopes(),
+            "message": (
+                ""
+                if configured
+                else "Meta sign-in is not configured on this deployment yet. "
+                "Add META_APP_ID and META_APP_SECRET on the API, then try again."
+            ),
+        }
 
-        platform = data["platform"]
-        token = (data.get("access_token") or "").strip()
-        graph = MetaGraphClient(token or None)
-        live = False
+    def meta_oauth_start(self, actor_id: UUID, organization_id: UUID) -> dict:
+        status = self.meta_oauth_status(actor_id, organization_id)
+        if not status["configured"]:
+            return {
+                "configured": False,
+                "oauth_url": "",
+                "redirect_uri": status["redirect_uri"],
+                "message": status["message"],
+            }
+        state = signing.dumps(
+            {"org": str(organization_id), "user": str(actor_id)},
+            salt=_META_OAUTH_SALT,
+        )
+        return {
+            "configured": True,
+            "oauth_url": MetaGraphClient.build_oauth_url(
+                state, redirect_uri=status["redirect_uri"]
+            ),
+            "redirect_uri": status["redirect_uri"],
+            "message": "",
+        }
+
+    def meta_oauth_callback(self, actor_id: UUID, data: dict) -> dict:
+        state = (data.get("state") or "").strip()
+        code = (data.get("code") or "").strip()
+        try:
+            payload = signing.loads(
+                state, salt=_META_OAUTH_SALT, max_age=_META_OAUTH_MAX_AGE_SECONDS
+            )
+        except signing.BadSignature as exc:
+            raise ValidationError(
+                "Meta authorization state is invalid or expired. Start the connection again."
+            ) from exc
+        try:
+            organization_id = UUID(str(payload.get("org")))
+            state_user_id = UUID(str(payload.get("user")))
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ValidationError("Meta authorization state is malformed.") from exc
+        if state_user_id != actor_id:
+            raise ValidationError(
+                "Meta authorization was started by a different user. Sign in as that user and retry."
+            )
+        self._require_member(actor_id, organization_id)
+        missing = MetaGraphClient.oauth_missing_settings()
+        if missing:
+            raise ServiceUnavailableError(
+                "Meta sign-in is not configured on this deployment yet. "
+                "Add META_APP_ID and META_APP_SECRET on the API."
+            )
+        if not code:
+            raise ValidationError("Meta returned no authorization code. Try connecting again.")
+        graph = MetaGraphClient()
+        redirect_uri = resolve_oauth_redirect_uri()
+        try:
+            short = graph.exchange_code(code, redirect_uri=redirect_uri)
+        except Exception as exc:
+            raise ServiceUnavailableError(
+                f"Meta authorization could not be completed: {MetaGraphClient._short_error(exc)}"
+            ) from exc
+        short_token = str(short.get("access_token") or "")
+        long_lived = True
+        try:
+            exchanged = graph.exchange_long_lived_token(short_token)
+            user_token = str(exchanged.get("access_token") or short_token)
+            token_expires_in = exchanged.get("expires_in")
+        except Exception:
+            long_lived = False
+            user_token = short_token
+            token_expires_in = short.get("expires_in")
+        discovered = graph.discover_assets(user_token)
+        assets = discovered.get("assets") or []
+        warnings = list(discovered.get("warnings") or [])
+        now_iso = timezone.now().isoformat()
+        connections: list[dict] = []
+        for asset in assets:
+            platform = str(asset.get("platform") or "")
+            account_id = str(asset.get("account_id") or "")
+            raw_token = str(asset.get("access_token") or "")
+            if platform not in _META_PLATFORMS or not account_id or not raw_token:
+                continue
+            metadata = dict(asset.get("metadata") or {})
+            metadata.update(
+                {
+                    "live_graph": True,
+                    "verified": True,
+                    "verified_at": now_iso,
+                    "source": "meta_oauth",
+                    "provider": platform,
+                    "token_encrypted": True,
+                    "long_lived_token": long_lived,
+                    "token_expires_in": token_expires_in,
+                    "scopes": configured_oauth_scopes(),
+                }
+            )
+            conn, created = SocialConnection.objects.update_or_create(
+                organization_id=organization_id,
+                platform=platform,
+                account_id=account_id,
+                defaults={
+                    "account_name": str(asset.get("account_name") or platform.title()),
+                    "access_token": encrypt_value(raw_token),
+                    "refresh_token": "",
+                    "status": SocialConnection.Status.CONNECTED,
+                    "metadata": metadata,
+                    "connected_by_id": actor_id,
+                },
+            )
+            entry = self._connection_dict(conn)
+            entry["created"] = created
+            connections.append(entry)
+        if connections:
+            message = (
+                f"Connected {len(connections)} Meta asset{'s' if len(connections) != 1 else ''}."
+            )
+        else:
+            message = (
+                "Meta authorization succeeded, but no Facebook Pages, Instagram Business "
+                "accounts, or WhatsApp Business phone numbers were found for this login."
+            )
+        return {
+            "connected_count": len(connections),
+            "connections": connections,
+            "warnings": warnings,
+            "long_lived_token": long_lived,
+            "message": message,
+        }
+
+    def connect_social(self, actor_id: UUID, organization_id: UUID, data: dict) -> dict:
+        """Advanced manual connect: validate a real token against the Graph asset."""
+        self._require_member(actor_id, organization_id)
+        platform = str(data.get("platform") or "").strip().lower()
+        if platform not in _META_PLATFORMS:
+            raise ValidationError(
+                "Live publishing supports Facebook Pages, Instagram Business, and WhatsApp."
+            )
         account_id = (data.get("account_id") or "").strip()
-        account_name = (data.get("account_name") or "").strip() or platform.title()
-        verify_error = ""
-
-        # Live Graph verify when a real (non-stub) token is supplied or configured.
-        if token and not token.startswith("stub") and not token.startswith("tok_"):
-            verified = graph.verify_token(token)
-            if verified.get("ok"):
-                live = True
-                account_id = account_id or str(verified.get("account_id") or "")
-                account_name = str(verified.get("account_name") or account_name)
-            else:
-                verify_error = str(verified.get("error") or "graph_verify_failed")
-        elif graph.is_live and platform in {"facebook", "instagram", "whatsapp"}:
-            verified = graph.verify_token()
-            if verified.get("ok"):
-                live = True
-                token = graph.access_token
-                account_id = account_id or str(verified.get("account_id") or "")
-                account_name = str(verified.get("account_name") or account_name)
-
+        token = (data.get("access_token") or "").strip()
         if not account_id:
-            account_id = f"acct_{uuid4().hex[:10]}"
+            raise ValidationError(
+                "Enter the Page ID, Instagram account ID, or WhatsApp phone number ID."
+            )
         if not token:
-            token = f"tok_{uuid4().hex}"
-
-        verified_at = timezone.now().isoformat()
+            token = (getattr(settings, "META_GRAPH_ACCESS_TOKEN", "") or "").strip()
+        if not token:
+            raise ValidationError(
+                "Enter a Meta access token, or use Connect Meta / WhatsApp to authorize."
+            )
+        if token.startswith(("stub", "tok_")):
+            raise ValidationError("Placeholder tokens are rejected. Enter a real Meta Graph token.")
+        graph = MetaGraphClient(token)
+        verified = graph.verify_asset(platform, account_id, token)
+        if not verified.get("ok"):
+            raise ValidationError(
+                f"Meta could not verify this {platform} account: "
+                f"{verified.get('error') or 'verification failed'}"
+            )
+        account_name = (
+            (data.get("account_name") or "").strip()
+            or str(verified.get("account_name") or "").strip()
+            or platform.title()
+        )
         metadata = dict(data.get("metadata") or {})
         metadata.update(
             {
+                "live_graph": True,
                 "verified": True,
-                "verified_at": verified_at,
-                "realtime": True,
-                "live_graph": live,
+                "verified_at": timezone.now().isoformat(),
+                "source": "manual_token",
                 "provider": platform,
-                "detection": "connected",
-                "verify_error": verify_error,
+                "token_encrypted": True,
             }
         )
+        if platform == "whatsapp":
+            metadata.setdefault("phone_number_id", account_id)
         conn, created = SocialConnection.objects.update_or_create(
             organization_id=organization_id,
             platform=platform,
             account_id=account_id,
             defaults={
                 "account_name": account_name,
-                "access_token": token,
-                "refresh_token": data.get("refresh_token") or "",
+                "access_token": encrypt_value(token),
+                "refresh_token": "",
                 "status": SocialConnection.Status.CONNECTED,
                 "metadata": metadata,
                 "connected_by_id": actor_id,
@@ -247,11 +407,9 @@ class MarketingService:
         )
         result = self._connection_dict(conn)
         result["verified"] = True
-        result["live_graph"] = live
-        result["detection"] = "connected"
+        result["live_graph"] = True
         result["created"] = created
-        mode = "live Graph" if live else "realtime"
-        result["message"] = f"{platform.title()} connected and verified ({mode})."
+        result["message"] = f"{platform.title()} connected and verified with Meta Graph."
         return result
 
     def disconnect_social(self, actor_id: UUID, connection_id: UUID) -> None:
@@ -335,124 +493,171 @@ class MarketingService:
         ]
 
     def publish_social_post(self, actor_id: UUID, organization_id: UUID, data: dict) -> dict:
-        """Publish content across selected platforms (+ WhatsApp) in real time."""
+        """Publish content to connected Meta/WhatsApp assets with honest results."""
         self._require_member(actor_id, organization_id)
-        platforms = list(data.get("platforms") or [])
+        platforms = list(
+            dict.fromkeys(
+                str(platform).strip().lower()
+                for platform in (data.get("platforms") or [])
+                if str(platform).strip()
+            )
+        )
         include_whatsapp = bool(data.get("include_whatsapp"))
         if include_whatsapp and "whatsapp" not in platforms:
             platforms.append("whatsapp")
+        if not platforms:
+            raise ValidationError("Select at least one channel to publish to.")
+        media_urls = [
+            str(url).strip() for url in (data.get("media_urls") or []) if str(url).strip()
+        ]
         post = SocialPost.objects.create(
             organization_id=organization_id,
             content=data["content"],
-            media_urls=data.get("media_urls") or [],
+            media_urls=media_urls,
             platforms=platforms,
             include_whatsapp=include_whatsapp,
             status=SocialPost.Status.PUBLISHING,
             created_by_id=actor_id,
         )
-        connected = {
-            c.platform: c
-            for c in SocialConnection.objects.filter(
+        connections = list(
+            SocialConnection.objects.filter(
                 organization_id=organization_id,
                 status=SocialConnection.Status.CONNECTED,
             )
-        }
-        from django.conf import settings
+        )
+        by_platform: dict[str, list[SocialConnection]] = {}
+        for conn in connections:
+            by_platform.setdefault(conn.platform, []).append(conn)
 
-        from infrastructure.external.meta_graph import MetaGraphClient
-
-        results: dict = {}
-        media_urls = [str(url) for url in (post.media_urls or []) if str(url).strip()]
+        results: dict[str, dict] = {}
+        any_ok = False
         for platform in platforms:
-            conn = connected.get(platform)
-            if conn is None and platform != "whatsapp":
-                results[platform] = {"ok": False, "error": "not_connected"}
-                continue
-            token = (getattr(conn, "access_token", "") or "").strip() if conn else ""
-            if platform == "whatsapp" and not token:
-                token = (getattr(settings, "META_GRAPH_ACCESS_TOKEN", "") or "").strip()
-            account = getattr(conn, "account_name", "WhatsApp Business") if conn else "WhatsApp"
-            published_at = timezone.now().isoformat()
-            graph = MetaGraphClient(token or None)
-            simulated_token = not token or token.startswith(("stub", "tok_"))
-            live_result: dict | None = None
-
-            if platform == "facebook" and conn and not simulated_token:
-                live_result = graph.publish_page_post(
-                    page_id=conn.account_id, message=post.content, access_token=token
-                )
-            elif platform == "instagram" and conn and not simulated_token:
-                if not media_urls:
-                    live_result = {
-                        "ok": False,
-                        "error": "instagram_requires_a_public_image_url",
-                    }
-                else:
-                    live_result = graph.publish_instagram_media(
-                        ig_user_id=conn.account_id,
-                        caption=post.content,
-                        image_url=media_urls[0],
-                        access_token=token,
-                    )
-            elif platform == "whatsapp" and not simulated_token:
-                phone_id = getattr(settings, "META_WHATSAPP_PHONE_NUMBER_ID", "") or (
-                    conn.account_id if conn else ""
-                )
-                to = getattr(settings, "META_WHATSAPP_DEFAULT_TO", "") or (
-                    (conn.metadata or {}).get("to") if conn else ""
-                )
-                if phone_id and to:
-                    live_result = graph.send_whatsapp_text(
-                        phone_number_id=str(phone_id),
-                        to=str(to),
-                        body=post.content,
-                        access_token=token,
-                    )
-                else:
-                    live_result = {
-                        "ok": False,
-                        "error": "whatsapp_phone_number_and_recipient_required",
-                    }
-
-            if live_result and live_result.get("ok") and not live_result.get("stub"):
-                results[platform] = {
-                    "ok": True,
-                    "live_graph": True,
-                    "external_id": live_result.get("external_id")
-                    or f"{platform}_{uuid4().hex[:10]}",
-                    "published_at": published_at,
-                    "account": account,
-                }
-            elif simulated_token:
-                # Local development only: clearly labelled simulation, never
-                # presented as a real post.
-                results[platform] = {
-                    "ok": True,
-                    "live_graph": False,
-                    "simulated": True,
-                    "external_id": f"simulated_{platform}_{uuid4().hex[:10]}",
-                    "published_at": published_at,
-                    "account": account,
-                    "note": "Simulated locally: no Meta credentials configured.",
-                }
-            else:
-                # A real attempt failed: report it honestly.
+            if platform not in _META_PLATFORMS:
                 results[platform] = {
                     "ok": False,
-                    "live_graph": True,
-                    "published_at": published_at,
-                    "account": account,
-                    "error": (live_result or {}).get("error") or "publish_failed",
+                    "live_graph": False,
+                    "error": "unsupported_platform",
+                    "detail": (
+                        "Live publishing supports Facebook Pages, Instagram Business, and WhatsApp."
+                    ),
                 }
+                continue
+            platform_connections = by_platform.get(platform) or []
+            if not platform_connections:
+                results[platform] = {
+                    "ok": False,
+                    "live_graph": False,
+                    "error": "not_connected",
+                    "detail": (f"Connect a {platform.title()} account before publishing to it."),
+                }
+                continue
+            account_results = [
+                self._publish_to_connection(platform, conn, post, media_urls, data)
+                for conn in platform_connections
+            ]
+            platform_ok = any(item.get("ok") for item in account_results)
+            if platform_ok:
+                any_ok = True
+            entry: dict = {
+                "ok": platform_ok,
+                "live_graph": True,
+                "accounts": account_results,
+            }
+            if not platform_ok:
+                entry["error"] = account_results[0].get("error") or "publish_failed"
+            results[platform] = entry
+
         post.results = results
-        post.status = (
-            SocialPost.Status.PUBLISHED
-            if any(r.get("ok") and not r.get("simulated") for r in results.values())
-            else SocialPost.Status.FAILED
-        )
-        post.published_at = timezone.now()
+        post.status = SocialPost.Status.PUBLISHED if any_ok else SocialPost.Status.FAILED
+        post.published_at = timezone.now() if any_ok else None
         post.save(update_fields=["results", "status", "published_at", "updated_at"])
         return self._post_dict(post)
+
+    @staticmethod
+    def _publish_to_connection(
+        platform: str,
+        conn: SocialConnection,
+        post: SocialPost,
+        media_urls: list[str],
+        data: dict,
+    ) -> dict:
+        account = conn.account_name or conn.account_id
+        base = {"account": account, "account_id": conn.account_id}
+        token = decrypt_value(conn.access_token)
+        if not token or token.startswith(("stub", "tok_")):
+            return {
+                **base,
+                "ok": False,
+                "error": "invalid_credentials",
+                "detail": ("Reconnect this account to replace missing or placeholder credentials."),
+            }
+        graph = MetaGraphClient(token)
+        if platform == "facebook":
+            result = graph.publish_page_post(
+                page_id=conn.account_id, message=post.content, access_token=token
+            )
+        elif platform == "instagram":
+            if not media_urls:
+                return {
+                    **base,
+                    "ok": False,
+                    "error": "instagram_requires_public_image_url",
+                    "detail": "Instagram posts require a public image URL.",
+                }
+            parsed = urlsplit(media_urls[0])
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                return {
+                    **base,
+                    "ok": False,
+                    "error": "instagram_requires_public_image_url",
+                    "detail": "The image URL must be a public http(s) URL.",
+                }
+            result = graph.publish_instagram_media(
+                ig_user_id=conn.account_id,
+                caption=post.content,
+                image_url=media_urls[0],
+                access_token=token,
+            )
+        elif platform == "whatsapp":
+            to = (
+                (data.get("whatsapp_to") or "").strip()
+                or str((conn.metadata or {}).get("default_to") or "").strip()
+                or (getattr(settings, "META_WHATSAPP_DEFAULT_TO", "") or "").strip()
+            )
+            if not to:
+                return {
+                    **base,
+                    "ok": False,
+                    "error": "whatsapp_recipient_required",
+                    "detail": "Enter the recipient phone number in international format.",
+                }
+            result = graph.send_whatsapp_text(
+                phone_number_id=conn.account_id,
+                to=to,
+                body=post.content,
+                access_token=token,
+            )
+        else:
+            return {
+                **base,
+                "ok": False,
+                "error": "unsupported_platform",
+                "detail": "This channel does not support live publishing.",
+            }
+        if result.get("ok"):
+            return {
+                **base,
+                "ok": True,
+                "live_graph": True,
+                "external_id": result.get("external_id") or "",
+                "published_at": timezone.now().isoformat(),
+            }
+        return {
+            **base,
+            "ok": False,
+            "live_graph": True,
+            "error": result.get("error") or "publish_failed",
+        }
 
     def _require_member(self, user_id: UUID, organization_id: UUID) -> None:
         if self._memberships.get(user_id, organization_id) is None:

@@ -288,23 +288,31 @@ returned by the API. SMS is sent with the merchant key from `WINLIB_API_KEY`.
 
 ## 5. Marketing — Facebook / Instagram / WhatsApp (Meta)
 
-| Variable                        | Purpose                                    |
-| ------------------------------- | ------------------------------------------ |
-| `META_GRAPH_ACCESS_TOKEN`       | Page/user token for Graph verify + publish |
-| `META_WHATSAPP_PHONE_NUMBER_ID` | WhatsApp Cloud phone number ID             |
-| `META_WHATSAPP_DEFAULT_TO`      | Default E.164 recipient for WA sends       |
+| Variable                        | Purpose                                                      |
+| ------------------------------- | ------------------------------------------------------------ |
+| `META_APP_ID`                   | Meta app ID for "Connect Meta / WhatsApp" OAuth sign-in      |
+| `META_APP_SECRET`               | Meta app secret (server-side only)                           |
+| `META_OAUTH_REDIRECT_URI`       | Optional override; defaults to `<FRONTEND_URL>/marketing/callback` |
+| `META_CONFIG_ID`                | Optional Meta Login configuration ID                         |
+| `META_OAUTH_SCOPES`             | Optional comma-separated override of requested permissions   |
+| `META_GRAPH_ACCESS_TOKEN`       | Optional fallback token for advanced manual connect          |
+| `META_WHATSAPP_PHONE_NUMBER_ID` | Optional default WhatsApp phone number ID (env fallback)     |
+| `META_WHATSAPP_DEFAULT_TO`      | Optional fallback E.164 recipient when none is entered       |
 
 **Behavior**
 
-- **No token:** connect still marks the channel **connected / verified realtime** (local stub) so workflows work.
-- **Token present (and not `stub*` / `tok_*`):** `MetaGraphClient` calls Graph `/me`, page feed publish, and WhatsApp messages.
+- **Connect Meta / WhatsApp:** signed-state OAuth start (`/marketing/social/meta/connect/`) and callback (`/marketing/social/meta/callback/`) exchange the code for a long-lived user token, discover Facebook Pages, linked Instagram Business accounts, and WhatsApp Business phone numbers, encrypt every token at rest, and upsert `SocialConnection` rows. No assets are fabricated if discovery finds none.
+- **Advanced manual connect:** requires a real Page/Instagram/WhatsApp asset ID and token; the API validates the asset through Graph and rejects `stub*`/`tok_*` placeholders.
+- **Publish:** decrypts the stored token and calls Graph page feed, Instagram media publish (public image URL required), or WhatsApp Cloud messages (recipient required). Missing connections or provider errors are reported per channel; publishing is never simulated or marked successful without a real Graph response.
+- **Unconfigured deployment:** the Marketing Studio shows which `META_*` app settings are missing instead of sending users to a broken Meta dialog.
 
 **Live Meta checklist**
 
-1. Meta Developer App → add Facebook Login / WhatsApp product.
-2. Generate a long-lived Page or System User token with `pages_manage_posts`, `whatsapp_business_messaging` as needed.
-3. Set the env var on the Vercel API project; paste the token in Marketing → Connect (optional UI field) or rely on `META_GRAPH_ACCESS_TOKEN`.
-4. For WhatsApp: register a Cloud API number; set phone number ID + test `to` number.
+1. Create a Meta Developer App with Facebook Login and WhatsApp products.
+2. Add the redirect URI `<FRONTEND_URL>/marketing/callback` (e.g. `https://www.novixaai.site/marketing/callback`) in Facebook Login settings and request `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`, `whatsapp_business_messaging`, `whatsapp_business_management`, and `business_management` (subject to Meta app review / business verification).
+3. Set `META_APP_ID` and `META_APP_SECRET` on the API deployment, and keep `FRONTEND_URL` matching the web origin.
+4. Connect a Facebook Page linked to an Instagram Business account and/or a WhatsApp Business phone number via Marketing → Social connect.
+5. For WhatsApp outbound text: Meta only allows free-form text inside the 24-hour customer service window; use approved templates outside it.
 
 Client: `apps/api/infrastructure/external/meta_graph.py`.
 

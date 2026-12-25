@@ -22,6 +22,7 @@ class SetupRequestCreateSerializer(serializers.Serializer):
     source = serializers.CharField(
         required=False, allow_blank=True, default="website", max_length=64
     )
+    pilot_interest = serializers.BooleanField(required=False, default=False)
 
 
 class SetupRequestSerializer(serializers.Serializer):
@@ -130,3 +131,42 @@ class GenerateSerializer(serializers.Serializer):
     prompt = serializers.CharField()
     tone = serializers.CharField(required=False, allow_blank=True, default="professional")
     product_name = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+_META_PLATFORM_CHOICES = ["facebook", "instagram", "whatsapp"]
+
+
+class SocialConnectionWriteSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    platform = serializers.ChoiceField(choices=_META_PLATFORM_CHOICES)
+    account_name = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=255
+    )
+    account_id = serializers.CharField(max_length=128)
+    access_token = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=4096
+    )
+    metadata = serializers.DictField(required=False, default=dict)
+
+
+class SocialPostWriteSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    content = serializers.CharField()
+    platforms = serializers.ListField(
+        child=serializers.ChoiceField(choices=_META_PLATFORM_CHOICES),
+        allow_empty=False,
+    )
+    include_whatsapp = serializers.BooleanField(required=False, default=False)
+    media_urls = serializers.ListField(
+        child=serializers.CharField(max_length=2048), required=False, default=list
+    )
+    whatsapp_to = serializers.CharField(required=False, allow_blank=True, default="", max_length=32)
+
+
+class MetaOAuthConnectSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+
+
+class MetaOAuthCallbackSerializer(serializers.Serializer):
+    code = serializers.CharField(required=False, allow_blank=True, default="")
+    state = serializers.CharField()

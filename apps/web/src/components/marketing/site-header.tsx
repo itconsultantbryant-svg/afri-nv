@@ -45,12 +45,12 @@ export function MarketingHeader({ variant = "default" }: MarketingHeaderProps) {
         "z-40 w-full",
         overlay
           ? "absolute inset-x-0 top-0"
-          : "sticky top-0 border-b border-border/70 bg-card/80 backdrop-blur-xl",
+          : "border-border/70 bg-card/80 sticky top-0 border-b backdrop-blur-xl",
       )}
     >
       <a
         href="#main-content"
-        className="sr-only rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50"
+        className="bg-foreground text-background sr-only rounded-full px-4 py-2 text-sm font-semibold focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50"
       >
         Skip to content
       </a>
@@ -64,11 +64,12 @@ export function MarketingHeader({ variant = "default" }: MarketingHeaderProps) {
                 key={link.href}
                 href={link.href}
                 className={cn(
-                  "rounded-full px-3.5 py-2 text-sm font-medium transition-colors",
+                  "focus-visible:ring-ring focus-visible:ring-offset-background rounded-full px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
                   active
                     ? "bg-foreground text-background"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
+                aria-current={active ? "page" : undefined}
               >
                 {link.label}
               </Link>
@@ -79,7 +80,7 @@ export function MarketingHeader({ variant = "default" }: MarketingHeaderProps) {
           <ThemeToggle />
           <Link
             href={ROUTES.login}
-            className="hidden rounded-full px-3.5 py-2 text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground sm:inline-flex"
+            className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background hidden rounded-full px-3.5 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:inline-flex"
           >
             Sign in
           </Link>
@@ -95,7 +96,7 @@ export function MarketingHeader({ variant = "default" }: MarketingHeaderProps) {
             <SheetTrigger asChild>
               <button
                 type="button"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full text-foreground transition hover:bg-muted md:hidden"
+                className="hover:bg-muted text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-10 w-10 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 md:hidden"
                 aria-label="Open menu"
               >
                 <Menu className="h-5 w-5" aria-hidden />
@@ -113,7 +114,7 @@ export function MarketingHeader({ variant = "default" }: MarketingHeaderProps) {
                     href={link.href}
                     onClick={() => setOpen(false)}
                     className={cn(
-                      "rounded-xl px-3 py-3 text-sm font-medium transition-colors",
+                      "focus-visible:ring-ring focus-visible:ring-offset-background rounded-xl px-3 py-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
                       isActive(link.href)
                         ? "bg-foreground text-background"
                         : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -127,14 +128,14 @@ export function MarketingHeader({ variant = "default" }: MarketingHeaderProps) {
                 <Link
                   href={ROUTES.login}
                   onClick={() => setOpen(false)}
-                  className="inline-flex h-11 items-center justify-center rounded-full border border-border text-sm font-semibold text-foreground"
+                  className="border-border text-foreground focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-11 items-center justify-center rounded-full border text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
                 >
                   Sign in
                 </Link>
                 <Link
                   href={ROUTES.register}
                   onClick={() => setOpen(false)}
-                  className="inline-flex h-11 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white"
+                  className="focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-11 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
                 >
                   Start free trial
                 </Link>

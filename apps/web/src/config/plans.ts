@@ -60,8 +60,8 @@ export const PUBLIC_PLANS: readonly PublicPlan[] = [
     highlighted: true,
     features: [
       "Up to 10 seats",
-      "CRM, Support inbox, and Marketing Studio",
-      "Shared knowledge and automations",
+      "CRM, Approvals, Support inbox & Marketing Studio",
+      "WhatsApp Business integration & shared automations",
       "Priority email support",
     ],
     cta: "Start with Business",
@@ -77,8 +77,8 @@ export const PUBLIC_PLANS: readonly PublicPlan[] = [
     seats: 25,
     features: [
       "Up to 25 seats",
-      "Unlimited workspaces and organizations",
-      "AI agents for client operations",
+      "Everything in Business, plus client operations",
+      "AI agents for multi-client operations",
       "Assisted onboarding and priority support",
     ],
     cta: "Start with Agency",
@@ -118,8 +118,8 @@ export const PUBLIC_ANNUAL_PLANS: readonly PublicPlan[] = [
     highlighted: true,
     features: [
       "Up to 10 seats",
-      "CRM, Support inbox, and Marketing Studio",
-      "Shared knowledge and automations",
+      "CRM, Approvals, Support inbox & Marketing Studio",
+      "WhatsApp Business integration & shared automations",
       "Priority email support",
       "2 months free vs monthly",
     ],
@@ -137,8 +137,8 @@ export const PUBLIC_ANNUAL_PLANS: readonly PublicPlan[] = [
     seats: 25,
     features: [
       "Up to 25 seats",
-      "Unlimited workspaces and organizations",
-      "AI agents for client operations",
+      "Everything in Business, plus client operations",
+      "AI agents for multi-client operations",
       "Assisted onboarding and priority support",
       "2 months free vs monthly",
     ],
@@ -168,6 +168,12 @@ export function findPublicPlan(code: string | null | undefined): PublicPlan | un
 
 export function planSignupHref(code: string): string {
   return `/register?plan=${encodeURIComponent(code)}`;
+}
+
+/** Links a pricing CTA to Assisted Setup with the chosen plan pre-selected. */
+export function assistedSetupHref(code: string): string {
+  const base = code.replace(/_annual$/, "");
+  return `/?plan=${encodeURIComponent(base)}#setup`;
 }
 
 export function planIntervalLabel(interval: PlanInterval): string {

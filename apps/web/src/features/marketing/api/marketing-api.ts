@@ -11,6 +11,10 @@ import type {
   MarketingAssetType,
   MarketingCampaign,
   MarketingTone,
+  MetaOAuthResult,
+  MetaOAuthStart,
+  MetaOAuthStatus,
+  PublishChannelResult,
   PublishSocialPostInput,
   SocialConnection,
   SocialPost,
@@ -178,6 +182,10 @@ function mapConnection(raw: Record<string, unknown>): SocialConnection {
     accountName: pickString(raw, "account_name", "accountName") || "Account",
     accountId: pickString(raw, "account_id", "accountId") || undefined,
     status: pickString(raw, "status") || "connected",
+    metadata:
+      raw.metadata && typeof raw.metadata === "object"
+        ? (raw.metadata as Record<string, unknown>)
+        : {},
     createdAt: pickIso(raw, "createdAt", "created_at"),
   };
 }
@@ -215,7 +223,7 @@ function mapSocialPost(raw: Record<string, unknown>): SocialPost {
     platforms: Array.isArray(raw.platforms) ? raw.platforms.map(String) : [],
     includeWhatsapp: Boolean(raw.include_whatsapp ?? raw.includeWhatsapp),
     status: pickString(raw, "status") || "draft",
-    results: (raw.results as Record<string, unknown>) || {},
+    results: (raw.results as Record<string, PublishChannelResult>) || {},
     publishedAt:
       (raw.published_at as string | null | undefined) ??
       (raw.publishedAt as string | null | undefined) ??
@@ -238,6 +246,75 @@ export async function fetchSocialConnections(
   }
 }
 
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String).filter(Boolean) : [];
+}
+
+export async function fetchMetaOAuthStatus(
+  organizationId?: string | null,
+): Promise<MetaOAuthStatus> {
+  if (isDemoMode()) {
+    return {
+      configured: false,
+      missing: ["META_APP_ID", "META_APP_SECRET"],
+      redirectUri: "/marketing/callback",
+      scopes: [],
+      message: "Demo mode: live Meta sign-in is disabled.",
+    };
+  }
+  const raw = await api.get<Record<string, unknown>>(
+    withOrg(API_ENDPOINTS.marketing.metaStatus, organizationId),
+  );
+  return {
+    configured: Boolean(raw.configured),
+    missing: stringList(raw.missing),
+    redirectUri: pickString(raw, "redirect_uri") || "/marketing/callback",
+    scopes: stringList(raw.scopes),
+    message: pickString(raw, "message"),
+  };
+}
+
+export async function startMetaOAuth(organizationId?: string | null): Promise<MetaOAuthStart> {
+  if (!organizationId) throw new Error("organization_id is required");
+  if (isDemoMode()) {
+    return {
+      configured: false,
+      oauthUrl: "",
+      redirectUri: "/marketing/callback",
+      message: "Demo mode: live Meta sign-in is disabled.",
+    };
+  }
+  const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.marketing.metaConnect, {
+    organization_id: organizationId,
+  });
+  return {
+    configured: Boolean(raw.configured),
+    oauthUrl: pickString(raw, "oauth_url"),
+    redirectUri: pickString(raw, "redirect_uri") || "/marketing/callback",
+    message: pickString(raw, "message"),
+  };
+}
+
+export async function completeMetaOAuth(input: {
+  code: string;
+  state: string;
+}): Promise<MetaOAuthResult> {
+  const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.marketing.metaCallback, {
+    code: input.code,
+    state: input.state,
+  });
+  const connections = Array.isArray(raw.connections)
+    ? (raw.connections as Record<string, unknown>[]).map(mapConnection)
+    : [];
+  return {
+    connectedCount: Number(raw.connected_count ?? connections.length),
+    connections,
+    warnings: stringList(raw.warnings),
+    longLivedToken: Boolean(raw.long_lived_token),
+    message: pickString(raw, "message"),
+  };
+}
+
 export async function connectSocialAccount(
   input: ConnectSocialInput,
   organizationId?: string | null,
@@ -247,18 +324,22 @@ export async function connectSocialAccount(
     return {
       id: `sc-${Date.now()}`,
       platform: input.platform,
-      accountName: input.accountName,
+      accountName: input.accountName || input.platform,
       accountId: input.accountId,
       status: "connected",
       createdAt: new Date().toISOString(),
     };
   }
+  if (!input.accountId.trim()) throw new Error("Account / Page / phone number ID is required.");
+  if (!input.accessToken.trim()) {
+    throw new Error("A real Meta access token is required. Placeholder tokens are rejected.");
+  }
   const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.marketing.socialConnections, {
     organization_id: organizationId,
     platform: input.platform,
-    account_name: input.accountName,
-    account_id: input.accountId ?? "",
-    access_token: input.accessToken ?? "stub-token",
+    account_name: input.accountName?.trim() || "",
+    account_id: input.accountId.trim(),
+    access_token: input.accessToken.trim(),
   });
   return mapConnection(raw);
 }
@@ -368,9 +449,18 @@ export async function publishSocialPost(
       content: input.content,
       platforms: input.platforms,
       includeWhatsapp: Boolean(input.includeWhatsapp),
-      status: "published",
-      results: Object.fromEntries(input.platforms.map((p) => [p, { ok: true }])),
-      publishedAt: new Date().toISOString(),
+      status: "failed",
+      results: Object.fromEntries(
+        input.platforms.map((platform) => [
+          platform,
+          {
+            ok: false,
+            error: "demo_mode",
+            detail: "Demo mode does not publish to live channels.",
+          },
+        ]),
+      ),
+      publishedAt: null,
       createdAt: new Date().toISOString(),
     };
   }
@@ -379,6 +469,8 @@ export async function publishSocialPost(
     content: input.content,
     platforms: input.platforms,
     include_whatsapp: Boolean(input.includeWhatsapp),
+    media_urls: input.mediaUrls ?? [],
+    whatsapp_to: input.whatsappTo ?? "",
   });
   return mapSocialPost(raw);
 }

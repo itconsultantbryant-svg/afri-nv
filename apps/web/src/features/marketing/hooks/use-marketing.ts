@@ -9,11 +9,13 @@ import {
   fetchCampaigns,
   fetchFacebookAds,
   fetchMarketingAssets,
+  fetchMetaOAuthStatus,
   fetchSocialConnections,
   fetchSocialPosts,
   generateMarketingAsset,
   publishSocialPost,
   refreshFacebookAdMetrics,
+  startMetaOAuth,
 } from "@/features/marketing/api/marketing-api";
 import type {
   ConnectSocialInput,
@@ -31,6 +33,7 @@ export const marketingKeys = {
   assets: (orgId: string | null) => [...marketingKeys.all, "assets", orgId] as const,
   campaigns: (orgId: string | null) => [...marketingKeys.all, "campaigns", orgId] as const,
   connections: (orgId: string | null) => [...marketingKeys.all, "connections", orgId] as const,
+  metaStatus: (orgId: string | null) => [...marketingKeys.all, "meta-status", orgId] as const,
   facebookAds: (orgId: string | null) => [...marketingKeys.all, "facebook-ads", orgId] as const,
   posts: (orgId: string | null) => [...marketingKeys.all, "posts", orgId] as const,
 };
@@ -85,13 +88,30 @@ export function useSocialConnections() {
   });
 }
 
+export function useMetaOAuthStatus() {
+  const orgId = useOrgId();
+  return useQuery({
+    queryKey: marketingKeys.metaStatus(orgId),
+    queryFn: () => fetchMetaOAuthStatus(orgId),
+    enabled: Boolean(orgId),
+    staleTime: 60_000,
+  });
+}
+
+export function useStartMetaOAuth() {
+  const orgId = useOrgId();
+  return useMutation({
+    mutationFn: () => startMetaOAuth(orgId),
+  });
+}
+
 export function useConnectSocial() {
   const orgId = useOrgId();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: ConnectSocialInput) => connectSocialAccount(input, orgId),
     onSuccess: () => {
-      toast.success("Connected and verified in realtime");
+      toast.success("Connected and verified with Meta Graph");
       void queryClient.invalidateQueries({ queryKey: marketingKeys.connections(orgId) });
     },
     onError: (error) => toast.error(getErrorMessage(error)),
@@ -160,8 +180,18 @@ export function usePublishSocialPost() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: PublishSocialPostInput) => publishSocialPost(input, orgId),
-    onSuccess: () => {
-      toast.success("Published across selected channels");
+    onSuccess: (post) => {
+      const failed = Object.entries(post.results).filter(([, result]) => !result.ok);
+      if (post.status === "published") {
+        toast.success(
+          failed.length > 0
+            ? `Published with ${failed.length} channel issue${failed.length === 1 ? "" : "s"}`
+            : "Published to connected channels",
+        );
+      } else {
+        const first = failed[0];
+        toast.error(`Publish failed — ${first?.[1]?.error || "no channel accepted the post"}`);
+      }
       void queryClient.invalidateQueries({ queryKey: marketingKeys.posts(orgId) });
     },
     onError: (error) => toast.error(getErrorMessage(error)),

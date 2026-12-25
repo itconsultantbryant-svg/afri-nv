@@ -88,6 +88,19 @@
   }
 }
 
+/* Stronger contrast tokens for public marketing pages in both themes. */
+.novixa-public {
+  --border: 240 16% 76%;
+  --input: 240 16% 76%;
+  --muted-foreground: 230 14% 30%;
+}
+
+.dark .novixa-public {
+  --border: 232 18% 30%;
+  --input: 232 18% 30%;
+  --muted-foreground: 240 14% 76%;
+}
+
 @layer utilities {
   .text-balance {
     text-wrap: balance;

@@ -1,10 +1,26 @@
 import Link from "next/link";
-import { ArrowRight, Code2, Globe2, HeartHandshake, Rocket, ShieldCheck } from "lucide-react";
+import {
+  ArrowRight,
+  Code2,
+  Download,
+  FileSpreadsheet,
+  Globe2,
+  HeartHandshake,
+  KeyRound,
+  Rocket,
+  ShieldCheck,
+} from "lucide-react";
 import { MarketingHeader } from "@/components/marketing/site-header";
 import { Footer } from "@/components/layout/footer";
-import { FOUNDER, NOVIXA_SERVICES } from "@/config/services";
+import { FOUNDER, NOVIXA_SERVICES, PRODUCT_PILLARS } from "@/config/services";
 import { siteConfig } from "@/config/site";
 import { ROUTES } from "@/lib/constants";
+
+const guardrails = [
+  { label: "Permission scopes", icon: KeyRound },
+  { label: "Exportable records", icon: Download },
+  { label: "CSV/PDF import", icon: FileSpreadsheet },
+] as const;
 
 const values = [
   {
@@ -31,23 +47,23 @@ const values = [
 
 export function AboutPage() {
   return (
-    <div className="novixa-public min-h-screen bg-background text-foreground">
+    <div className="novixa-public bg-background text-foreground min-h-screen">
       <MarketingHeader />
 
       <main id="main-content">
-        <section className="relative overflow-hidden border-b border-border/70">
+        <section className="border-border/70 relative overflow-hidden border-b">
           <div
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_65%_55%_at_20%_-10%,rgba(129,140,248,0.3),transparent_60%),radial-gradient(ellipse_50%_45%_at_90%_0%,rgba(196,181,253,0.3),transparent_55%)]"
             aria-hidden
           />
           <div className="relative mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-24">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+            <p className="text-primary text-xs font-semibold uppercase tracking-[0.2em]">
               About {siteConfig.name}
             </p>
-            <h1 className="mt-4 max-w-4xl text-balance text-4xl font-semibold tracking-[-0.035em] text-foreground sm:text-5xl md:text-6xl">
+            <h1 className="text-foreground mt-4 max-w-4xl text-balance text-4xl font-semibold tracking-[-0.035em] sm:text-5xl md:text-6xl">
               An AI business operating system built for real operators.
             </h1>
-            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
+            <p className="text-muted-foreground mt-6 max-w-2xl text-lg leading-relaxed">
               Novixa exists so founders and small teams can run assistants, automations, knowledge,
               CRM, and customer conversations without stitching ten tools together.
             </p>
@@ -57,15 +73,15 @@ export function AboutPage() {
         <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <div className="grid gap-12 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
             <div>
-              <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+              <h2 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">
                 What we build
               </h2>
-              <div className="mt-4 space-y-4 text-base leading-relaxed text-muted-foreground">
+              <div className="text-muted-foreground mt-4 space-y-4 text-base leading-relaxed">
                 <p>
                   Novixa is designed for businesses that want AI that ships work — not demos. Teams
-                  use Novixa to orchestrate day-to-day operations: ask an assistant, publish
-                  workflows, ground answers in company knowledge, manage a pipeline, and keep
-                  customer conversations moving.
+                  use Novixa to connect their customer channels, draft grounded proposals and
+                  emails, publish workflows that wait for human approval, and keep an audit trail of
+                  every sensitive action.
                 </p>
                 <p>
                   Subscription billing is built for local markets, with card checkout and — when
@@ -79,50 +95,93 @@ export function AboutPage() {
                 </p>
               </div>
 
-              <div className="mt-8 grid gap-3 sm:grid-cols-2">
-                {NOVIXA_SERVICES.slice(0, 6).map((service) => {
-                  const Icon = service.icon;
+              <div className="mt-7 space-y-3">
+                {PRODUCT_PILLARS.map((pillar) => {
+                  const Icon = pillar.icon;
                   return (
                     <div
-                      key={service.id}
-                      className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3"
+                      key={pillar.id}
+                      className="border-border bg-card flex items-start gap-3 rounded-2xl border p-4"
                     >
-                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-primary">
+                      <span className="bg-accent text-primary flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
                         <Icon className="h-4 w-4" aria-hidden />
                       </span>
-                      <span className="text-sm font-medium text-foreground">{service.title}</span>
+                      <div>
+                        <h3 className="text-foreground text-sm font-semibold">{pillar.title}</h3>
+                        <p className="text-muted-foreground mt-0.5 text-sm leading-relaxed">
+                          {pillar.summary}
+                        </p>
+                      </div>
                     </div>
                   );
                 })}
               </div>
+
+              <div className="mt-5">
+                <p className="text-muted-foreground text-xs font-semibold uppercase tracking-[0.16em]">
+                  Also in the workspace
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {NOVIXA_SERVICES.slice(0, 6).map((service) => (
+                    <span
+                      key={service.id}
+                      className="border-border bg-card text-foreground rounded-full border px-3 py-1.5 text-xs font-medium"
+                    >
+                      {service.title}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-5 flex flex-wrap gap-2">
+                {guardrails.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <span
+                      key={item.label}
+                      className="border-border bg-card text-foreground inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium"
+                    >
+                      <Icon className="text-primary h-3.5 w-3.5" aria-hidden />
+                      {item.label}
+                    </span>
+                  );
+                })}
+              </div>
+              <Link
+                href="/security-and-data"
+                className="text-primary hover:text-primary focus-visible:ring-primary mt-4 inline-flex items-center gap-2 rounded-full text-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden />
+                Read the Security &amp; Data note
+              </Link>
             </div>
 
-            <aside className="rounded-[1.75rem] border border-border bg-gradient-to-br from-accent via-card to-card p-7 sm:p-8">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+            <aside className="border-border from-accent via-card to-card rounded-[1.75rem] border bg-gradient-to-br p-7 sm:p-8">
+              <p className="text-primary text-xs font-semibold uppercase tracking-[0.18em]">
                 Leadership
               </p>
-              <h2 className="mt-3 text-3xl font-semibold tracking-tight text-foreground">
+              <h2 className="text-foreground mt-3 text-3xl font-semibold tracking-tight">
                 {FOUNDER.name}
               </h2>
-              <p className="mt-1 text-sm font-medium text-muted-foreground">
+              <p className="text-muted-foreground mt-1 text-sm font-medium">
                 {FOUNDER.role} · {FOUNDER.title}
               </p>
-              <div className="mt-6 space-y-4 text-sm leading-relaxed text-muted-foreground">
+              <div className="text-muted-foreground mt-6 space-y-4 text-sm leading-relaxed">
                 {FOUNDER.bio.map((paragraph) => (
                   <p key={paragraph.slice(0, 24)}>{paragraph}</p>
                 ))}
               </div>
               <div className="mt-7 flex flex-wrap gap-2">
-                <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
-                  <Code2 className="h-3.5 w-3.5 text-primary" aria-hidden />
+                <span className="border-border bg-card text-foreground inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium">
+                  <Code2 className="text-primary h-3.5 w-3.5" aria-hidden />
                   Developer
                 </span>
-                <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
-                  <Rocket className="h-3.5 w-3.5 text-primary" aria-hidden />
+                <span className="border-border bg-card text-foreground inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium">
+                  <Rocket className="text-primary h-3.5 w-3.5" aria-hidden />
                   TechPreneur
                 </span>
-                <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
-                  <Globe2 className="h-3.5 w-3.5 text-primary" aria-hidden />
+                <span className="border-border bg-card text-foreground inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium">
+                  <Globe2 className="text-primary h-3.5 w-3.5" aria-hidden />
                   Liberia
                 </span>
               </div>
@@ -130,24 +189,23 @@ export function AboutPage() {
           </div>
         </section>
 
-        <section className="border-y border-border/70 bg-muted/70 py-16 sm:py-20">
+        <section className="border-border/70 bg-muted/70 border-y py-16 sm:py-20">
           <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            <h2 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">
               How we work
             </h2>
             <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {values.map((value) => {
                 const Icon = value.icon;
                 return (
-                  <div
-                    key={value.title}
-                    className="rounded-3xl border border-border bg-card p-5"
-                  >
+                  <div key={value.title} className="border-border bg-card rounded-3xl border p-5">
                     <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-900 text-white">
                       <Icon className="h-4 w-4" aria-hidden />
                     </span>
-                    <h3 className="mt-4 text-sm font-semibold text-foreground">{value.title}</h3>
-                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{value.body}</p>
+                    <h3 className="text-foreground mt-4 text-sm font-semibold">{value.title}</h3>
+                    <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+                      {value.body}
+                    </p>
                   </div>
                 );
               })}
@@ -169,14 +227,14 @@ export function AboutPage() {
             <div className="flex flex-wrap gap-3">
               <Link
                 href={ROUTES.register}
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-slate-950 transition hover:bg-slate-100"
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-slate-950 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-2"
               >
                 Start free trial
                 <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
               <Link
                 href="/#setup"
-                className="inline-flex h-11 items-center justify-center rounded-full border border-white/25 px-5 text-sm font-semibold text-white transition hover:bg-white/10"
+                className="inline-flex h-11 items-center justify-center rounded-full border border-white/30 px-5 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-2"
               >
                 Request setup
               </Link>

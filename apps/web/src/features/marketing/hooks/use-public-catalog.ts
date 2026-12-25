@@ -1,11 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  plansForInterval,
-  type PlanInterval,
-  type PublicPlan,
-} from "@/config/plans";
+import { plansForInterval, type PlanInterval, type PublicPlan } from "@/config/plans";
 import { fetchPublicCatalog, type PublicCatalog } from "@/features/marketing/api/public-api";
 
 export const publicCatalogKey = ["public", "catalog"] as const;
@@ -75,12 +71,36 @@ export function resolveTrial(catalog?: PublicCatalog): TrialDisplay {
   };
 }
 
+export type PaymentMethodStatus = {
+  id: "card" | "mtn_momo" | "orange_money";
+  label: string;
+  enabled: boolean;
+  /** False while the public catalog is still loading or unavailable. */
+  known: boolean;
+};
+
+const DEFAULT_PAYMENT_LABELS: Record<PaymentMethodStatus["id"], string> = {
+  card: "Card",
+  mtn_momo: "MTN Mobile Money",
+  orange_money: "Orange Money",
+};
+
+/** Explicit live vs coming-soon state for each public payment rail. */
+export function paymentMethodAvailability(catalog?: PublicCatalog): PaymentMethodStatus[] {
+  const methods = catalog?.payment_methods;
+  return (["card", "mtn_momo", "orange_money"] as const).map((id) => {
+    const method = methods?.[id];
+    return {
+      id,
+      label: method?.label || DEFAULT_PAYMENT_LABELS[id],
+      enabled: Boolean(method?.enabled),
+      known: Boolean(methods),
+    };
+  });
+}
+
 export function enabledPaymentLabels(catalog?: PublicCatalog): string[] {
-  if (!catalog?.payment_methods) return [];
-  const methods = catalog.payment_methods;
-  return [
-    methods.card?.enabled ? methods.card.label || "Card" : "",
-    methods.mtn_momo?.enabled ? methods.mtn_momo.label || "MTN Mobile Money" : "",
-    methods.orange_money?.enabled ? methods.orange_money.label || "Orange Money" : "",
-  ].filter(Boolean);
+  return paymentMethodAvailability(catalog)
+    .filter((method) => method.enabled)
+    .map((method) => method.label);
 }

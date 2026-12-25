@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
-import { formatPlanPrice, planSignupHref, type PublicPlan } from "@/config/plans";
+import {
+  assistedSetupHref,
+  formatPlanPrice,
+  planSignupHref,
+  type PublicPlan,
+} from "@/config/plans";
 import type { TrialDisplay } from "@/features/marketing/hooks/use-public-catalog";
 import { trackPublicEvent } from "@/lib/public-analytics";
 import { cn } from "@/lib/utils/cn";
@@ -18,7 +23,7 @@ export function PlanCard({ plan, trial, compact = false }: PlanCardProps) {
     <div
       className={cn(
         "bg-card/90 relative flex h-full flex-col rounded-[1.75rem] border p-6 shadow-[0_1px_0_rgba(15,23,42,0.04)] backdrop-blur sm:p-7",
-        plan.highlighted ? "border-primary ring-accent ring-4" : "border-border/80",
+        plan.highlighted ? "border-primary ring-accent ring-4" : "border-border",
       )}
     >
       {plan.highlighted ? (
@@ -46,7 +51,7 @@ export function PlanCard({ plan, trial, compact = false }: PlanCardProps) {
       <p className="text-muted-foreground mt-1 text-xs">
         USD · billed {plan.interval === "year" ? "yearly" : "monthly"}
         {plan.interval === "year"
-          ? ` · ${formatPlanPrice(Math.round((plan.amountCents / 12)))}/mo equivalent`
+          ? ` · ${formatPlanPrice(Math.round(plan.amountCents / 12))}/mo equivalent`
           : ""}{" "}
         · {trial.days}-day trial, then paid access
         {trial.verified && trial.noCard ? " · no card required" : ""}
@@ -63,21 +68,32 @@ export function PlanCard({ plan, trial, compact = false }: PlanCardProps) {
         ))}
       </ul>
 
-      <Link
-        href={planSignupHref(plan.code)}
-        onClick={() =>
-          trackPublicEvent("plan_selected", { planCode: plan.code, source: "pricing" })
-        }
-        className={cn(
-          "focus-visible:ring-offset-background mt-7 inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2",
-          plan.highlighted
-            ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-700"
-            : "border-border bg-card text-foreground hover:border-foreground/40 hover:bg-muted border",
-        )}
-      >
-        {plan.cta}
-        <ArrowRight className="h-4 w-4" aria-hidden />
-      </Link>
+      <div className="mt-7 space-y-2">
+        <Link
+          href={assistedSetupHref(plan.basePlan)}
+          onClick={() =>
+            trackPublicEvent("plan_selected", { planCode: plan.code, source: "pricing" })
+          }
+          className={cn(
+            "focus-visible:ring-offset-background inline-flex h-11 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2",
+            plan.highlighted
+              ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-700"
+              : "border-border bg-card text-foreground hover:border-foreground/40 hover:bg-muted border",
+          )}
+        >
+          {plan.cta}
+          <ArrowRight className="h-4 w-4" aria-hidden />
+        </Link>
+        <Link
+          href={planSignupHref(plan.code)}
+          onClick={() =>
+            trackPublicEvent("plan_selected", { planCode: plan.code, source: "pricing_trial" })
+          }
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-primary block rounded-full py-1 text-center text-xs font-medium underline-offset-4 transition hover:underline focus-visible:outline-none focus-visible:ring-2"
+        >
+          Or start {trial.days}-day free trial with {plan.name}
+        </Link>
+      </div>
     </div>
   );
 }

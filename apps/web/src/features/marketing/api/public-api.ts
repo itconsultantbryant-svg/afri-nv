@@ -37,6 +37,7 @@ export type SetupRequestInput = {
   team_size?: "solo" | "small" | "mid" | "large";
   message?: string;
   source?: string;
+  pilot_interest?: boolean;
 };
 
 const base = API_URL.replace(/\/+$/, "");

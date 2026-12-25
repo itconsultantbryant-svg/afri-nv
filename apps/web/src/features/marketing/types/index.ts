@@ -42,13 +42,59 @@ export type GenerateMarketingInput = {
 export type SocialPlatform =
   "facebook" | "instagram" | "linkedin" | "twitter" | "tiktok" | "youtube" | "whatsapp";
 
+/** Channels with live Meta Graph / WhatsApp Cloud publishing support. */
+export type MetaPlatform = "facebook" | "instagram" | "whatsapp";
+
 export type SocialConnection = {
   id: string;
   platform: SocialPlatform | string;
   accountName: string;
   accountId?: string;
   status: string;
+  metadata?: Record<string, unknown>;
   createdAt: string;
+};
+
+export type MetaOAuthStatus = {
+  configured: boolean;
+  missing: string[];
+  redirectUri: string;
+  scopes: string[];
+  message: string;
+};
+
+export type MetaOAuthStart = {
+  configured: boolean;
+  oauthUrl: string;
+  redirectUri: string;
+  message: string;
+};
+
+export type MetaOAuthResult = {
+  connectedCount: number;
+  connections: SocialConnection[];
+  warnings: string[];
+  longLivedToken: boolean;
+  message: string;
+};
+
+export type PublishChannelAccountResult = {
+  ok: boolean;
+  liveGraph?: boolean;
+  account?: string;
+  accountId?: string;
+  externalId?: string;
+  publishedAt?: string;
+  error?: string;
+  detail?: string;
+};
+
+export type PublishChannelResult = {
+  ok: boolean;
+  liveGraph?: boolean;
+  accounts?: PublishChannelAccountResult[];
+  error?: string;
+  detail?: string;
 };
 
 export type FacebookAd = {
@@ -81,16 +127,16 @@ export type SocialPost = {
   platforms: string[];
   includeWhatsapp: boolean;
   status: string;
-  results: Record<string, unknown>;
+  results: Record<string, PublishChannelResult>;
   publishedAt?: string | null;
   createdAt: string;
 };
 
 export type ConnectSocialInput = {
-  platform: SocialPlatform | string;
-  accountName: string;
-  accountId?: string;
-  accessToken?: string;
+  platform: MetaPlatform;
+  accountName?: string;
+  accountId: string;
+  accessToken: string;
 };
 
 export type CreateFacebookAdInput = {
@@ -107,6 +153,8 @@ export type PublishSocialPostInput = {
   content: string;
   platforms: string[];
   includeWhatsapp?: boolean;
+  mediaUrls?: string[];
+  whatsappTo?: string;
 };
 
 export const ASSET_TYPE_LABELS: Record<MarketingAssetType, string> = {
@@ -137,5 +185,12 @@ export const SOCIAL_PLATFORMS: { id: SocialPlatform; label: string }[] = [
   { id: "twitter", label: "X / Twitter" },
   { id: "tiktok", label: "TikTok" },
   { id: "youtube", label: "YouTube" },
+  { id: "whatsapp", label: "WhatsApp Business" },
+];
+
+/** Channels that can be connected and published live through Meta. */
+export const META_SOCIAL_PLATFORMS: { id: MetaPlatform; label: string }[] = [
+  { id: "facebook", label: "Facebook Page" },
+  { id: "instagram", label: "Instagram Business" },
   { id: "whatsapp", label: "WhatsApp Business" },
 ];

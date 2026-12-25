@@ -6,6 +6,7 @@ import {
   LifeBuoy,
   MessageCircle,
   Receipt,
+  ShieldCheck,
   Users,
 } from "lucide-react";
 import { ROUTES } from "@/lib/constants";
@@ -76,6 +77,38 @@ export const NOVIXA_SERVICES: NovixaService[] = [
     href: ROUTES.invoices,
     icon: Receipt,
     highlight: "Track receivables",
+  },
+];
+
+export type ProductPillar = {
+  id: string;
+  title: string;
+  summary: string;
+  icon: LucideIcon;
+};
+
+/** Shared top-3 product bullets used on the landing page and About page. */
+export const PRODUCT_PILLARS: ProductPillar[] = [
+  {
+    id: "whatsapp",
+    title: "WhatsApp integration",
+    summary:
+      "Connect your own Meta business Page and WhatsApp account, keep client conversations in one place, and publish only after human approval.",
+    icon: MessageCircle,
+  },
+  {
+    id: "proposals",
+    title: "AI proposals & emails",
+    summary:
+      "Turn client notes and CRM records into grounded proposals, quotations, and follow-up emails you can review before sending.",
+    icon: FileText,
+  },
+  {
+    id: "approvals",
+    title: "Human-approved workflows",
+    summary:
+      "Sensitive actions — payments, publishing, and outbound messages — wait for a named approver and are written to an audit log.",
+    icon: ShieldCheck,
   },
 ];
 

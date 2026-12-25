@@ -9,6 +9,14 @@ export const siteConfig = {
     twitter: "https://twitter.com/novixa",
     github: "https://github.com/novixa",
   },
+  support: {
+    email: process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "hello@novixa.ai",
+    whatsappNumber: (process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "231775592486").replace(
+      /[^\d]/g,
+      "",
+    ),
+    whatsappDisplay: process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP_DISPLAY || "+231 77 559 2486",
+  },
   tagline: "Turn more leads into paying clients with AI.",
 } as const;
 
