@@ -551,6 +551,7 @@ PUBLIC_ANALYTICS_SALT = env("PUBLIC_ANALYTICS_SALT", default="novixa-public")
 
 # Meta Graph / WhatsApp Cloud publishing.
 META_GRAPH_ACCESS_TOKEN = env("META_GRAPH_ACCESS_TOKEN", default="")
+META_GRAPH_VERSION = env("META_GRAPH_VERSION", default="v27.0")
 META_WHATSAPP_PHONE_NUMBER_ID = env("META_WHATSAPP_PHONE_NUMBER_ID", default="")
 META_WHATSAPP_DEFAULT_TO = env("META_WHATSAPP_DEFAULT_TO", default="")
 # Meta app OAuth ("Connect Meta / WhatsApp"). Create an app at

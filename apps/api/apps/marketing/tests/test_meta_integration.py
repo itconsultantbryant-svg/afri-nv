@@ -65,6 +65,7 @@ def test_meta_oauth_start_and_callback_connect_assets(settings, monkeypatch) -> 
     assert started["configured"] is True
     parsed = urlparse(started["oauth_url"])
     assert parsed.netloc == "www.facebook.com"
+    assert parsed.path == "/v27.0/dialog/oauth"
     query = parse_qs(parsed.query)
     assert query["client_id"] == ["app-123"]
     assert query["redirect_uri"] == ["https://www.novixaai.site/marketing/callback"]

@@ -296,6 +296,7 @@ returned by the API. SMS is sent with the merchant key from `WINLIB_API_KEY`.
 | `META_CONFIG_ID`                | Optional Meta Login configuration ID                         |
 | `META_OAUTH_SCOPES`             | Optional comma-separated override of requested permissions   |
 | `META_GRAPH_ACCESS_TOKEN`       | Optional fallback token for advanced manual connect          |
+| `META_GRAPH_VERSION`            | Graph API version (default `v27.0`; override when Meta upgrades) |
 | `META_WHATSAPP_PHONE_NUMBER_ID` | Optional default WhatsApp phone number ID (env fallback)     |
 | `META_WHATSAPP_DEFAULT_TO`      | Optional fallback E.164 recipient when none is entered       |
 

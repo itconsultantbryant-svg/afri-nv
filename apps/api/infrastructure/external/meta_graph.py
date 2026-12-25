@@ -19,9 +19,21 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-GRAPH_VERSION = "v19.0"
-GRAPH_BASE = f"https://graph.facebook.com/{GRAPH_VERSION}"
-OAUTH_DIALOG_URL = f"https://www.facebook.com/{GRAPH_VERSION}/dialog/oauth"
+DEFAULT_GRAPH_VERSION = "v27.0"
+
+
+def graph_version() -> str:
+    """Current Graph API version, overridable via META_GRAPH_VERSION."""
+    return (getattr(settings, "META_GRAPH_VERSION", "") or DEFAULT_GRAPH_VERSION).strip()
+
+
+def graph_base() -> str:
+    return f"https://graph.facebook.com/{graph_version()}"
+
+
+def oauth_dialog_url() -> str:
+    return f"https://www.facebook.com/{graph_version()}/dialog/oauth"
+
 
 DEFAULT_OAUTH_SCOPES = (
     "pages_show_list",
@@ -91,7 +103,7 @@ class MetaGraphClient:
         config_id = (getattr(settings, "META_CONFIG_ID", "") or "").strip()
         if config_id:
             params["config_id"] = config_id
-        return f"{OAUTH_DIALOG_URL}?{urlencode(params)}"
+        return f"{oauth_dialog_url()}?{urlencode(params)}"
 
     def exchange_code(self, code: str, *, redirect_uri: str | None = None) -> dict[str, Any]:
         """Exchange an OAuth authorization code for a user access token."""
@@ -428,12 +440,12 @@ class MetaGraphClient:
             return {"ok": False, "stub": False, "error": self._short_error(exc)}
 
     def _get(self, path: str, params: dict[str, str]) -> dict[str, Any]:
-        url = f"{GRAPH_BASE}{path}?{urlencode(params)}"
+        url = f"{graph_base()}{path}?{urlencode(params)}"
         req = Request(url, method="GET", headers={"Accept": "application/json"})
         return self._request(req)
 
     def _post(self, path: str, params: dict[str, str]) -> dict[str, Any]:
-        url = f"{GRAPH_BASE}{path}"
+        url = f"{graph_base()}{path}"
         body = urlencode(params).encode("utf-8")
         req = Request(
             url,
@@ -449,7 +461,7 @@ class MetaGraphClient:
     def _post_json(
         self, path: str, payload: dict[str, Any], *, access_token: str
     ) -> dict[str, Any]:
-        url = f"{GRAPH_BASE}{path}?{urlencode({'access_token': access_token})}"
+        url = f"{graph_base()}{path}?{urlencode({'access_token': access_token})}"
         body = json.dumps(payload).encode("utf-8")
         req = Request(
             url,
