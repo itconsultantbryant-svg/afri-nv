@@ -114,14 +114,3 @@ export const PRODUCT_PILLARS: ProductPillar[] = [
 
 // Pricing lives in one canonical module; keep this re-export for older imports.
 export { PUBLIC_PLANS as NOVIXA_PLANS } from "@/config/plans";
-
-export const FOUNDER = {
-  name: "Samson Bryant",
-  role: "Founder & CEO",
-  title: "Developer & TechPreneur",
-  bio: [
-    "Samson Bryant is a developer and techpreneur building practical AI systems for real businesses—especially teams that need modern software without the complexity tax.",
-    "With Novixa, his focus is an AI business operating system: one place to run assistants, workflows, knowledge, CRM, and customer operations with clear paths to subscribe and scale.",
-    "Based in Liberia, Samson is building Novixa for African operators first—local payment rails, clear product value, and software that helps teams move faster every day.",
-  ],
-} as const;

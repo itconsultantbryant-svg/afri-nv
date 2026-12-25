@@ -1,7 +1,6 @@
 import Link from "next/link";
 import {
   ArrowRight,
-  Code2,
   Download,
   FileSpreadsheet,
   Globe2,
@@ -12,7 +11,7 @@ import {
 } from "lucide-react";
 import { MarketingHeader } from "@/components/marketing/site-header";
 import { Footer } from "@/components/layout/footer";
-import { FOUNDER, NOVIXA_SERVICES, PRODUCT_PILLARS } from "@/config/services";
+import { NOVIXA_SERVICES, PRODUCT_PILLARS } from "@/config/services";
 import { siteConfig } from "@/config/site";
 import { ROUTES } from "@/lib/constants";
 
@@ -71,121 +70,88 @@ export function AboutPage() {
         </section>
 
         <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-          <div className="grid gap-12 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
-            <div>
-              <h2 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">
-                What we build
-              </h2>
-              <div className="text-muted-foreground mt-4 space-y-4 text-base leading-relaxed">
-                <p>
-                  Novixa is designed for businesses that want AI that ships work — not demos. Teams
-                  use Novixa to connect their customer channels, draft grounded proposals and
-                  emails, publish workflows that wait for human approval, and keep an audit trail of
-                  every sensitive action.
-                </p>
-                <p>
-                  Subscription billing is built for local markets, with card checkout and — when
-                  configured — MTN Mobile Money and Orange Money requests that a person reviews
-                  before activation. Novixa subscription payments are separate from any client
-                  invoices a business sends outside the platform.
-                </p>
-                <p>
-                  The product is intentionally modular. Start with the assistant or a single
-                  workflow, then add CRM, support, and marketing when the team is ready.
-                </p>
-              </div>
-
-              <div className="mt-7 space-y-3">
-                {PRODUCT_PILLARS.map((pillar) => {
-                  const Icon = pillar.icon;
-                  return (
-                    <div
-                      key={pillar.id}
-                      className="border-border bg-card flex items-start gap-3 rounded-2xl border p-4"
-                    >
-                      <span className="bg-accent text-primary flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
-                        <Icon className="h-4 w-4" aria-hidden />
-                      </span>
-                      <div>
-                        <h3 className="text-foreground text-sm font-semibold">{pillar.title}</h3>
-                        <p className="text-muted-foreground mt-0.5 text-sm leading-relaxed">
-                          {pillar.summary}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="mt-5">
-                <p className="text-muted-foreground text-xs font-semibold uppercase tracking-[0.16em]">
-                  Also in the workspace
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {NOVIXA_SERVICES.slice(0, 6).map((service) => (
-                    <span
-                      key={service.id}
-                      className="border-border bg-card text-foreground rounded-full border px-3 py-1.5 text-xs font-medium"
-                    >
-                      {service.title}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="mt-5 flex flex-wrap gap-2">
-                {guardrails.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <span
-                      key={item.label}
-                      className="border-border bg-card text-foreground inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium"
-                    >
-                      <Icon className="text-primary h-3.5 w-3.5" aria-hidden />
-                      {item.label}
-                    </span>
-                  );
-                })}
-              </div>
-              <Link
-                href="/security-and-data"
-                className="text-primary hover:text-primary focus-visible:ring-primary mt-4 inline-flex items-center gap-2 rounded-full text-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
-              >
-                <ShieldCheck className="h-4 w-4" aria-hidden />
-                Read the Security &amp; Data note
-              </Link>
+          <div className="max-w-3xl">
+            <h2 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">
+              What we build
+            </h2>
+            <div className="text-muted-foreground mt-4 space-y-4 text-base leading-relaxed">
+              <p>
+                Novixa is designed for businesses that want AI that ships work — not demos. Teams
+                use Novixa to connect their customer channels, draft grounded proposals and emails,
+                publish workflows that wait for human approval, and keep an audit trail of every
+                sensitive action.
+              </p>
+              <p>
+                Subscription billing is built for local markets, with card checkout and — when
+                configured — MTN Mobile Money and Orange Money requests that a person reviews before
+                activation. Novixa subscription payments are separate from any client invoices a
+                business sends outside the platform.
+              </p>
+              <p>
+                The product is intentionally modular. Start with the assistant or a single workflow,
+                then add CRM, support, and marketing when the team is ready.
+              </p>
             </div>
 
-            <aside className="border-border from-accent via-card to-card rounded-[1.75rem] border bg-gradient-to-br p-7 sm:p-8">
-              <p className="text-primary text-xs font-semibold uppercase tracking-[0.18em]">
-                Leadership
+            <div className="mt-7 space-y-3">
+              {PRODUCT_PILLARS.map((pillar) => {
+                const Icon = pillar.icon;
+                return (
+                  <div
+                    key={pillar.id}
+                    className="border-border bg-card flex items-start gap-3 rounded-2xl border p-4"
+                  >
+                    <span className="bg-accent text-primary flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
+                      <Icon className="h-4 w-4" aria-hidden />
+                    </span>
+                    <div>
+                      <h3 className="text-foreground text-sm font-semibold">{pillar.title}</h3>
+                      <p className="text-muted-foreground mt-0.5 text-sm leading-relaxed">
+                        {pillar.summary}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-5">
+              <p className="text-muted-foreground text-xs font-semibold uppercase tracking-[0.16em]">
+                Also in the workspace
               </p>
-              <h2 className="text-foreground mt-3 text-3xl font-semibold tracking-tight">
-                {FOUNDER.name}
-              </h2>
-              <p className="text-muted-foreground mt-1 text-sm font-medium">
-                {FOUNDER.role} · {FOUNDER.title}
-              </p>
-              <div className="text-muted-foreground mt-6 space-y-4 text-sm leading-relaxed">
-                {FOUNDER.bio.map((paragraph) => (
-                  <p key={paragraph.slice(0, 24)}>{paragraph}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {NOVIXA_SERVICES.slice(0, 6).map((service) => (
+                  <span
+                    key={service.id}
+                    className="border-border bg-card text-foreground rounded-full border px-3 py-1.5 text-xs font-medium"
+                  >
+                    {service.title}
+                  </span>
                 ))}
               </div>
-              <div className="mt-7 flex flex-wrap gap-2">
-                <span className="border-border bg-card text-foreground inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium">
-                  <Code2 className="text-primary h-3.5 w-3.5" aria-hidden />
-                  Developer
-                </span>
-                <span className="border-border bg-card text-foreground inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium">
-                  <Rocket className="text-primary h-3.5 w-3.5" aria-hidden />
-                  TechPreneur
-                </span>
-                <span className="border-border bg-card text-foreground inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium">
-                  <Globe2 className="text-primary h-3.5 w-3.5" aria-hidden />
-                  Liberia
-                </span>
-              </div>
-            </aside>
+            </div>
+
+            <div className="mt-5 flex flex-wrap gap-2">
+              {guardrails.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <span
+                    key={item.label}
+                    className="border-border bg-card text-foreground inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium"
+                  >
+                    <Icon className="text-primary h-3.5 w-3.5" aria-hidden />
+                    {item.label}
+                  </span>
+                );
+              })}
+            </div>
+            <Link
+              href="/security-and-data"
+              className="text-primary hover:text-primary focus-visible:ring-primary mt-4 inline-flex items-center gap-2 rounded-full text-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden />
+              Read the Security &amp; Data note
+            </Link>
           </div>
         </section>
 

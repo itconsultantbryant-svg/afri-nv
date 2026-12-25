@@ -4,7 +4,7 @@ import { AboutPage } from "@/features/marketing/components/about-page";
 export const metadata: Metadata = {
   title: "About",
   description:
-    "Learn about Novixa and Founder & CEO Samson Bryant — Developer & TechPreneur building AI systems for business.",
+    "Learn about Novixa — an AI business operating system built for real operators, with practical workflows, clear pricing, and human oversight.",
 };
 
 export default function AboutRoute() {

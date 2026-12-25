@@ -107,7 +107,14 @@ export function Footer() {
             © {year} {siteConfig.name}. All rights reserved.
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span>Founded by Samson Bryant · AI business operating system</span>
+            <a
+              href="https://www.afrimindtech.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-foreground focus-visible:ring-ring rounded-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2"
+            >
+              Powered By: AfriMind Tech &amp; AI Consulting Agency (AfriMind)
+            </a>
             <a
               href={`mailto:${siteConfig.support.email}`}
               className="hover:text-foreground focus-visible:ring-ring rounded-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2"

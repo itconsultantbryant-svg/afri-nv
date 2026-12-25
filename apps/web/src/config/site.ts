@@ -10,7 +10,7 @@ export const siteConfig = {
     github: "https://github.com/novixa",
   },
   support: {
-    email: process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "hello@novixa.ai",
+    email: process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "contact@novixaai.site",
     whatsappNumber: (process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "231775592486").replace(
       /[^\d]/g,
       "",
