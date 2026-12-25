@@ -15,7 +15,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.accounts.infrastructure.models import User
 from apps.billing.infrastructure.dependencies import get_billing_service
-from apps.organizations.infrastructure.models import Organization
+from apps.organizations.infrastructure.models import Membership, Organization
 
 
 @pytest.mark.django_db
@@ -128,3 +128,70 @@ def test_product_api_rejects_incomplete_onboarding() -> None:
 
     allowed = client.get(reverse("dashboard:overview"), {"organization_id": org_id})
     assert allowed.status_code == status.HTTP_200_OK
+
+
+@pytest.mark.django_db
+@pytest.mark.integration
+def test_organization_payloads_include_requesting_user_role() -> None:
+    owner = User.objects.create_user(email="role-owner-api@novixa.ai", password="securepass123")
+    finance_user = User.objects.create_user(
+        email="role-finance-api@novixa.ai", password="securepass123"
+    )
+    client = APIClient()
+    client.force_authenticate(user=owner)
+
+    create = client.post(
+        reverse("organizations:list-create"),
+        {"name": "Role Co", "slug": "role-co"},
+        format="json",
+    )
+    assert create.status_code == status.HTTP_201_CREATED
+    assert create.data["role"] == "owner"
+    org_id = create.data["id"]
+    membership = Membership.objects.create(
+        organization_id=org_id, user_id=finance_user.id, role="accountant"
+    )
+
+    # Owner list, detail, and bootstrap payloads carry the owner role.
+    listed = client.get(reverse("organizations:list-create"))
+    assert listed.data[0]["role"] == "owner"
+    detail = client.get(reverse("organizations:detail", kwargs={"org_id": org_id}))
+    assert detail.data["role"] == "owner"
+    owner_bootstrap = client.get(reverse("organizations:bootstrap"), {"organization_id": org_id})
+    assert owner_bootstrap.data["organization"]["role"] == "owner"
+
+    # Every finance role is returned on bootstrap for that member.
+    finance_client = APIClient()
+    finance_client.force_authenticate(user=finance_user)
+    for role in ("accountant", "approver", "viewer", "admin"):
+        Membership.objects.filter(pk=membership.pk).update(role=role)
+        response = finance_client.get(
+            reverse("organizations:bootstrap"), {"organization_id": org_id}
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["organization"]["role"] == role
+
+
+@pytest.mark.django_db
+@pytest.mark.integration
+def test_login_response_includes_organization_role() -> None:
+    owner = User.objects.create_user(email="login-role-owner@novixa.ai", password="securepass123")
+    accountant = User.objects.create_user(
+        email="login-role-accountant@novixa.ai", password="securepass123"
+    )
+    from apps.organizations.application.dto import CreateOrganizationDTO
+    from apps.organizations.infrastructure.dependencies import get_organization_service
+
+    org = get_organization_service().create(
+        owner.id, CreateOrganizationDTO(name="Login Role Co", slug="login-role-co")
+    )
+    Membership.objects.create(organization_id=org.id, user_id=accountant.id, role="accountant")
+
+    client = APIClient()
+    response = client.post(
+        "/api/v1/auth/login/",
+        {"email": "login-role-accountant@novixa.ai", "password": "securepass123"},
+        format="json",
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["organization"]["role"] == "accountant"

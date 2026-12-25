@@ -45,6 +45,7 @@ class OrganizationSerializer(serializers.Serializer):
     logo_url = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     onboarding_completed_at = serializers.DateTimeField(required=False, allow_null=True)
     onboarding_completed = serializers.BooleanField(required=False)
+    role = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
 
@@ -64,6 +65,7 @@ class OrganizationSerializer(serializers.Serializer):
                 "logo_url": instance.logo_url,
                 "onboarding_completed_at": instance.onboarding_completed_at,
                 "onboarding_completed": instance.onboarding_completed_at is not None,
+                "role": instance.role,
                 "created_at": instance.created_at,
                 "updated_at": instance.updated_at,
             }

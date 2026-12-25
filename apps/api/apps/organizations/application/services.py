@@ -68,7 +68,7 @@ class OrganizationService:
             organization_id=org.id,
             role=MembershipRole.OWNER.value,
         )
-        return self._org_dto(org)
+        return self._org_dto(org, role=MembershipRole.OWNER.value)
 
     def ensure_default(
         self, user_id: UUID, *, display_name: str = "", workspace_name: str = ""
@@ -102,17 +102,23 @@ class OrganizationService:
         )
 
     def list_for_user(self, user_id: UUID) -> list[OrganizationDTO]:
-        return [self._org_dto(o) for o in self._orgs.list_for_user(user_id)]
+        organizations: list[OrganizationDTO] = []
+        for org in self._orgs.list_for_user(user_id):
+            membership = self._memberships.get(user_id, org.id)
+            organizations.append(
+                self._org_dto(org, role=membership.role if membership else None)
+            )
+        return organizations
 
     def get(self, actor_id: UUID, org_id: UUID) -> OrganizationDTO:
-        self._require_member(actor_id, org_id)
+        membership = self._require_member(actor_id, org_id)
         org = self._orgs.get_by_id(org_id)
         if org is None:
             raise OrganizationNotFoundError()
-        return self._org_dto(org)
+        return self._org_dto(org, role=membership.role)
 
     def update(self, actor_id: UUID, org_id: UUID, data: UpdateOrganizationDTO) -> OrganizationDTO:
-        self._require_role(actor_id, org_id, _ADMIN_ROLES)
+        membership = self._require_role(actor_id, org_id, _ADMIN_ROLES)
         org = self._orgs.get_by_id(org_id)
         if org is None:
             raise OrganizationNotFoundError()
@@ -136,11 +142,11 @@ class OrganizationService:
             org.onboarding_completed_at = timezone.now()
         elif data.onboarding_completed is False:
             org.onboarding_completed_at = None
-        return self._org_dto(self._orgs.update(org))
+        return self._org_dto(self._orgs.update(org), role=membership.role)
 
     def update_logo(self, actor_id: UUID, org_id: UUID, uploaded) -> OrganizationDTO:
         """Attach a business logo used by marketing and AI agents."""
-        self._require_role(actor_id, org_id, _ADMIN_ROLES)
+        membership = self._require_role(actor_id, org_id, _ADMIN_ROLES)
         if int(getattr(uploaded, "size", 0) or 0) > 5 * 1024 * 1024:
             raise ValidationError("Logo must be 5 MB or smaller.")
         try:
@@ -166,7 +172,10 @@ class OrganizationService:
                 "JPEG": "image/jpeg",
                 "WEBP": "image/webp",
             }.get(str(image.format or "").upper(), "application/octet-stream")
-            return self._org_dto(self._orgs.set_logo_data(org_id, data, content_type))
+            return self._org_dto(
+                self._orgs.set_logo_data(org_id, data, content_type),
+                role=membership.role,
+            )
         except Exception as exc:
             raise ValidationError("Logo could not be stored. Try again.") from exc
 
@@ -331,7 +340,8 @@ class OrganizationService:
         org = self._orgs.get_by_id(invitation.organization_id)
         if org is None:
             raise OrganizationNotFoundError()
-        return self._org_dto(org)
+        membership = self._memberships.get(user_id, invitation.organization_id)
+        return self._org_dto(org, role=membership.role if membership else invitation.role)
 
     def update_member_role(
         self, actor_id: UUID, org_id: UUID, membership_id: UUID, role: str
@@ -383,7 +393,7 @@ class OrganizationService:
         return membership
 
     @staticmethod
-    def _org_dto(org: OrganizationEntity) -> OrganizationDTO:
+    def _org_dto(org: OrganizationEntity, role: str | None = None) -> OrganizationDTO:
         return OrganizationDTO(
             id=org.id,
             name=org.name,
@@ -399,6 +409,7 @@ class OrganizationService:
             business_context=org.business_context or {},
             logo_url=org.logo_url,
             onboarding_completed_at=org.onboarding_completed_at,
+            role=role,
         )
 
     @staticmethod
