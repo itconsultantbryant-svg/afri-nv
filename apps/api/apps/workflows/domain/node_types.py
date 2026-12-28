@@ -16,6 +16,13 @@ class NodeTypeSpec:
 
 
 NODE_TYPE_MAP: dict[str, NodeTypeSpec] = {
+    "manual": NodeTypeSpec(
+        id="manual",
+        kind="trigger",
+        label="Manual Trigger",
+        description="Start when a user or the API runs the workflow.",
+        config_schema={},
+    ),
     "webhook": NodeTypeSpec(
         id="webhook",
         kind="trigger",
@@ -44,26 +51,65 @@ NODE_TYPE_MAP: dict[str, NodeTypeSpec] = {
         description="Branch based on an expression.",
         config_schema={"expression": "string"},
     ),
+    "filter": NodeTypeSpec(
+        id="filter",
+        kind="condition",
+        label="Filter",
+        description="Continue only when a field matches criteria.",
+        config_schema={"field": "string", "operator": "string", "value": "string"},
+    ),
     "send_email": NodeTypeSpec(
         id="send_email",
         kind="action",
         label="Send Email",
-        description="Send an email message.",
-        config_schema={"to": "string", "subject": "string", "body": "string"},
+        description="Send an email message after human approval.",
+        config_schema={
+            "to": "string",
+            "subject": "string",
+            "body": "string",
+            "retries": "number",
+        },
     ),
     "create_task": NodeTypeSpec(
         id="create_task",
         kind="action",
         label="Create Task",
-        description="Create a task for a user.",
-        config_schema={"title": "string", "assignee_id": "string"},
+        description="Create a task in Projects.",
+        config_schema={
+            "title": "string",
+            "description": "string",
+            "project_id": "string",
+            "assignee_id": "string",
+            "priority": "string",
+            "due_date": "date",
+        },
+    ),
+    "crm": NodeTypeSpec(
+        id="crm",
+        kind="action",
+        label="CRM Record",
+        description="Create or update a CRM contact or company.",
+        config_schema={
+            "action": "string",
+            "first_name": "string",
+            "last_name": "string",
+            "email": "string",
+            "company_name": "string",
+        },
     ),
     "http_request": NodeTypeSpec(
         id="http_request",
         kind="action",
         label="HTTP Request",
         description="Call an external HTTP endpoint.",
-        config_schema={"url": "string", "method": "string"},
+        config_schema={
+            "url": "string",
+            "method": "string",
+            "headers": "object",
+            "body": "object",
+            "retries": "number",
+            "on_error": "string",
+        },
     ),
     "ai_generate": NodeTypeSpec(
         id="ai_generate",
@@ -76,8 +122,13 @@ NODE_TYPE_MAP: dict[str, NodeTypeSpec] = {
         id="notify",
         kind="action",
         label="Notify",
-        description="Send an in-app notification.",
-        config_schema={"message": "string", "user_id": "string"},
+        description="Send a real in-app notification.",
+        config_schema={
+            "title": "string",
+            "message": "string",
+            "user_id": "string",
+            "link": "string",
+        },
     ),
 }
 

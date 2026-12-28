@@ -10,6 +10,7 @@ from apps.marketing.interfaces.api.views import (
     AssetListCreateView,
     CampaignDetailView,
     CampaignListCreateView,
+    FacebookAdDetailView,
     FacebookAdListCreateView,
     FacebookAdMetricsView,
     GenerateView,
@@ -51,6 +52,11 @@ urlpatterns = [
     path("social/meta/connect/", MetaOAuthConnectView.as_view(), name="social-meta-connect"),
     path("social/meta/callback/", MetaOAuthCallbackView.as_view(), name="social-meta-callback"),
     path("facebook/ads/", FacebookAdListCreateView.as_view(), name="facebook-ads"),
+    path(
+        "facebook/ads/<uuid:ad_id>/",
+        FacebookAdDetailView.as_view(),
+        name="facebook-ad-detail",
+    ),
     path(
         "facebook/ads/<uuid:ad_id>/metrics/",
         FacebookAdMetricsView.as_view(),

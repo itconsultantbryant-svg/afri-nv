@@ -115,7 +115,14 @@ export function useRunWorkflow(id: string) {
   return useMutation({
     mutationFn: () => runWorkflow(id, orgId),
     onSuccess: (result) => {
-      toast.success(result.message ?? `Run ${result.status}`);
+      const status = result.status.toLowerCase();
+      if (["failed", "error", "cancelled"].includes(status)) {
+        toast.error(result.message ?? `Run ${result.status}`);
+      } else if (["succeeded", "completed", "success"].includes(status)) {
+        toast.success(result.message ?? `Run ${result.status}`);
+      } else {
+        toast.message(result.message ?? `Run ${result.status}`);
+      }
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });

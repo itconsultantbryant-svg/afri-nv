@@ -27,7 +27,7 @@ Also see [DEPLOYMENT.md](./DEPLOYMENT.md) for Neon + Vercel hosting.
 | **Optional**                    | Google / GitHub OAuth                  | Email/password still works; social uses stubs in DEBUG   |
 | **Optional**                    | Dodo Payments                          | Card checkout uses local stub session + attach-card      |
 | **Optional**                    | MTN / Orange MoMo numbers              | Manual payment instructions empty                        |
-| **Optional**                    | Meta Graph / WhatsApp                  | Social connect is verified-local stub, not live Graph    |
+| **Optional**                    | Meta Graph / WhatsApp                  | OAuth/posting/ad insights code is implemented but live use needs Meta app credentials, review, and Live mode |
 | **Optional**                    | Google / Microsoft calendar OAuth      | Meeting calendar connect returns stub OAuth URLs         |
 | **Optional**                    | S3                                     | Local/disk media (fine for small deploys)                |
 | **Optional**                    | Sentry                                 | No error telemetry                                       |
@@ -305,12 +305,13 @@ returned by the API. SMS is sent with the merchant key from `WINLIB_API_KEY`.
 - **Connect Meta / WhatsApp:** signed-state OAuth start (`/marketing/social/meta/connect/`) and callback (`/marketing/social/meta/callback/`) exchange the code for a long-lived user token, discover Facebook Pages, linked Instagram Business accounts, and WhatsApp Business phone numbers, encrypt every token at rest, and upsert `SocialConnection` rows. No assets are fabricated if discovery finds none.
 - **Advanced manual connect:** requires a real Page/Instagram/WhatsApp asset ID and token; the API validates the asset through Graph and rejects `stub*`/`tok_*` placeholders.
 - **Publish:** decrypts the stored token and calls Graph page feed, Instagram media publish (public image URL required), or WhatsApp Cloud messages (recipient required). Missing connections or provider errors are reported per channel; publishing is never simulated or marked successful without a real Graph response.
+- **Facebook ad metrics:** create/schedule ads with AI captions, optionally link a Meta Ads Manager ad ID via the inline field or `PATCH /marketing/facebook/ads/<id>/`. `POST /marketing/facebook/ads/<id>/metrics/` calls Meta Graph insights with the connected Facebook token and default `ads_read` permission. If credentials/permission/ad ID are missing or Meta returns an error, the API returns `available: false` with a reason and keeps existing metrics unchanged; the UI marks the ad “Not synced” or “Metrics unavailable” and never shows fabricated zeroes.
 - **Unconfigured deployment:** the Marketing Studio shows which `META_*` app settings are missing instead of sending users to a broken Meta dialog.
 
 **Live Meta checklist**
 
 1. Create a Meta Developer App with Facebook Login and WhatsApp products.
-2. Add the redirect URI `<FRONTEND_URL>/marketing/callback` (e.g. `https://www.novixaai.site/marketing/callback`) in Facebook Login settings and request `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`, `whatsapp_business_messaging`, `whatsapp_business_management`, and `business_management` (subject to Meta app review / business verification).
+2. Add the redirect URI `<FRONTEND_URL>/marketing/callback` (e.g. `https://www.novixaai.site/marketing/callback`) in Facebook Login settings and request `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`, `whatsapp_business_messaging`, `whatsapp_business_management`, `business_management`, and `ads_read` (subject to Meta app review / business verification and Advanced Access).
 3. Set `META_APP_ID` and `META_APP_SECRET` on the API deployment, and keep `FRONTEND_URL` matching the web origin.
 4. Connect a Facebook Page linked to an Instagram Business account and/or a WhatsApp Business phone number via Marketing → Social connect.
 5. For WhatsApp outbound text: Meta only allows free-form text inside the 24-hour customer service window; use approved templates outside it.
@@ -467,8 +468,11 @@ NEXT_PUBLIC_DEMO_MODE=false
 5. Settings → enable 2FA with an authenticator app.
 6. Knowledge → upload a file → status becomes `ready`.
 7. Marketing → connect Facebook/WhatsApp (stub or live token).
-8. Meetings → create Meet/Zoom/Teams meeting → join URL present.
-9. Reports → generate a report → content appears.
-10. CRM → create a company (organization must be selected).
+8. Marketing → Facebook ads → link Meta ad ID → Refresh metrics (live values or honest unavailable message).
+9. Meetings → create Meet/Zoom/Teams meeting → join URL present.
+10. Reports → generate a report → content appears.
+11. CRM → create a company (organization must be selected).
+12. Business Operations → create a department/asset/license/contract/objective; `GET /api/v1/operations/` and `GET /api/v1/approvals/` return scoped real records.
+13. Approvals → unified queue lists finance/HR/procurement/AI items; a different owner/admin/approver can decide a pending item (maker–checker blocks self-approval).
 
 Ignore browser console noise from extensions (Quillbot, Grammarly, `Receiving end does not exist`).

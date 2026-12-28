@@ -16,12 +16,14 @@ import {
   publishSocialPost,
   refreshFacebookAdMetrics,
   startMetaOAuth,
+  updateFacebookAd,
 } from "@/features/marketing/api/marketing-api";
 import type {
   ConnectSocialInput,
   CreateFacebookAdInput,
   GenerateMarketingInput,
   PublishSocialPostInput,
+  UpdateFacebookAdInput,
 } from "@/features/marketing/types";
 import { useMarketingStore } from "@/features/marketing/stores/marketing-store";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
@@ -153,13 +155,33 @@ export function useCreateFacebookAd() {
   });
 }
 
+export function useUpdateFacebookAd() {
+  const orgId = useOrgId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; payload: UpdateFacebookAdInput }) =>
+      updateFacebookAd(input.id, input.payload, orgId),
+    onSuccess: () => {
+      toast.success("Facebook ad updated");
+      void queryClient.invalidateQueries({ queryKey: marketingKeys.facebookAds(orgId) });
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
 export function useRefreshFacebookAd() {
   const orgId = useOrgId();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (adId: string) => refreshFacebookAdMetrics(adId, orgId),
-    onSuccess: () => {
-      toast.success("Metrics refreshed");
+    onSuccess: (result) => {
+      if (result.available) {
+        toast.success("Live Meta ad metrics refreshed");
+      } else {
+        toast.message("Live ad metrics unavailable", {
+          description: result.reason ?? "No values were changed or fabricated.",
+        });
+      }
       void queryClient.invalidateQueries({ queryKey: marketingKeys.facebookAds(orgId) });
     },
     onError: (error) => toast.error(getErrorMessage(error)),

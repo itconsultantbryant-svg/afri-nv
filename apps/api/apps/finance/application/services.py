@@ -180,9 +180,7 @@ class FinanceService:
             "default_admin_auto_approve_limit": str(DEFAULT_ADMIN_AUTO_APPROVE_LIMIT),
         }
 
-    def update_finance_settings(
-        self, actor_id: UUID, organization_id: UUID, data: dict
-    ) -> dict:
+    def update_finance_settings(self, actor_id: UUID, organization_id: UUID, data: dict) -> dict:
         from apps.organizations.infrastructure.models import Organization
 
         self._require_admin(actor_id, organization_id)
@@ -1974,6 +1972,8 @@ class FinanceService:
         approval_id: UUID,
         approve: bool,
         notes: str = "",
+        *,
+        allow_self: bool = False,
     ) -> ApprovalRequest:
         try:
             self._require_approver(actor_id, organization_id)
@@ -1998,12 +1998,14 @@ class FinanceService:
                     raise FinanceNotFoundError("Approval request not found.")
                 if request.status != ApprovalRequest.Status.PENDING:
                     raise ValueError("This request has already been decided.")
-                if self._maker_checker(organization_id) and request.requested_by_id == actor_id:
+                if (
+                    not allow_self
+                    and self._maker_checker(organization_id)
+                    and request.requested_by_id == actor_id
+                ):
                     raise MakerCheckerError()
                 request.status = (
-                    ApprovalRequest.Status.APPROVED
-                    if approve
-                    else ApprovalRequest.Status.REJECTED
+                    ApprovalRequest.Status.APPROVED if approve else ApprovalRequest.Status.REJECTED
                 )
                 request.decided_by_id = actor_id
                 request.decided_at = timezone.now()
@@ -2031,9 +2033,7 @@ class FinanceService:
                 action="approval.self_approval_blocked",
                 entity_type="approval_request",
                 entity_id=approval_id,
-                after={"approve": approve}
-                if "approve" in locals()
-                else {},
+                after={"approve": approve} if "approve" in locals() else {},
             )
             raise
 
@@ -2061,6 +2061,27 @@ class FinanceService:
             voucher = PettyCashVoucher.objects.filter(pk=request.entity_id).first()
             if voucher:
                 self.approve_voucher(actor_id, request.organization_id, voucher)
+        elif request.entity_type == "workflow_email":
+            self._send_workflow_email(request)
+
+    @staticmethod
+    def _send_workflow_email(request: ApprovalRequest) -> None:
+        from django.conf import settings
+        from django.core.mail import send_mail
+
+        meta = request.metadata if isinstance(request.metadata, dict) else {}
+        recipient = str(meta.get("to") or "").strip()
+        subject = str(meta.get("subject") or request.title or "Novixa workflow email").strip()
+        body = str(meta.get("body") or request.description or "")
+        if not recipient:
+            raise ValueError("Workflow email is missing a recipient.")
+        send_mail(
+            subject,
+            body,
+            getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@novixa.ai"),
+            [recipient],
+            fail_silently=False,
+        )
 
     def _reject_entity(self, request: ApprovalRequest) -> None:
         if request.entity_type == "income":

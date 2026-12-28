@@ -40,4 +40,6 @@ urlpatterns = [
     path("procurement/", include("apps.procurement.interfaces.api.urls")),
     path("compliance/", include("apps.compliance.interfaces.api.urls")),
     path("integrations/", include("apps.integrations.interfaces.api.urls")),
+    path("operations/", include("apps.operations.interfaces.api.urls")),
+    path("approvals/", include("apps.approvals.interfaces.api.urls")),
 ]

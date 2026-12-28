@@ -21,6 +21,8 @@ from apps.agents.interfaces.serializers.serializers import (
     GoalSerializer,
     GoalUpdateSerializer,
     GoalWriteSerializer,
+    MemorySerializer,
+    MemoryWriteSerializer,
     TaskSerializer,
     TaskUpdateSerializer,
     TaskWriteSerializer,
@@ -423,3 +425,59 @@ class PerformanceView(APIView):
     @extend_schema(tags=["agents"])
     def get(self, request: Request) -> Response:
         return Response(get_agent_service().performance(request.user.id, _require_org(request)))
+
+
+# ── Memory ────────────────────────────────────────────────────
+
+
+def _memory_payload(memory) -> dict:
+    return {
+        "id": memory.id,
+        "organization_id": memory.agent.organization_id,
+        "agent_id": memory.agent_id,
+        "agent_name": memory.agent.name,
+        "key": memory.key,
+        "value": memory.value,
+        "created_at": memory.created_at,
+        "updated_at": memory.updated_at,
+    }
+
+
+class MemoryListCreateView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["agents"])
+    def get(self, request: Request) -> Response:
+        agent_id = request.query_params.get("agent_id")
+        memories = get_agent_service().list_memories(
+            request.user.id,
+            _require_org(request),
+            UUID(str(agent_id)) if agent_id else None,
+        )
+        return Response(MemorySerializer([_memory_payload(m) for m in memories], many=True).data)
+
+    @extend_schema(request=MemoryWriteSerializer, tags=["agents"])
+    def post(self, request: Request) -> Response:
+        serializer = MemoryWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        memory = get_agent_service().save_memory(
+            request.user.id,
+            data["organization_id"],
+            data["agent_id"],
+            data["key"],
+            data["value"],
+        )
+        return Response(
+            MemorySerializer(_memory_payload(memory)).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class MemoryDetailView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["agents"])
+    def delete(self, request: Request, memory_id: UUID) -> Response:
+        get_agent_service().delete_memory(request.user.id, _require_org(request), memory_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)

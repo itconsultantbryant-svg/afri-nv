@@ -44,6 +44,7 @@ DEFAULT_OAUTH_SCOPES = (
     "whatsapp_business_management",
     "whatsapp_business_messaging",
     "business_management",
+    "ads_read",
 )
 
 
@@ -438,6 +439,68 @@ class MetaGraphClient:
         except Exception as exc:
             logger.warning("meta_graph.send_whatsapp_text failed: %s", exc)
             return {"ok": False, "stub": False, "error": self._short_error(exc)}
+
+    def get_ad_insights(self, ad_id: str, access_token: str | None = None) -> dict[str, Any]:
+        """Fetch real lifetime insights for a Meta ad account ad ID."""
+        tok = (access_token or self.access_token or "").strip()
+        if not tok or not ad_id:
+            return {"ok": False, "error": "missing_token_or_ad_id"}
+        try:
+            data = self._get(
+                f"/{ad_id}/insights",
+                {
+                    "fields": "impressions,reach,clicks,spend,actions",
+                    "access_token": tok,
+                },
+            )
+        except Exception as exc:
+            logger.warning("meta_graph.get_ad_insights failed: %s", exc)
+            return {"ok": False, "error": self._short_error(exc)}
+        rows = data.get("data")
+        if not isinstance(rows, list) or not rows:
+            return {
+                "ok": True,
+                "empty": True,
+                "metrics": {
+                    "impressions": 0,
+                    "reach": 0,
+                    "clicks": 0,
+                    "leads": 0,
+                    "spend": 0.0,
+                },
+                "raw": data,
+            }
+        row = rows[0] if isinstance(rows[0], dict) else {}
+
+        def _int(value: Any) -> int:
+            try:
+                return int(float(value or 0))
+            except (TypeError, ValueError):
+                return 0
+
+        leads = 0
+        for action in row.get("actions") or []:
+            if not isinstance(action, dict):
+                continue
+            action_type = str(action.get("action_type") or "").lower()
+            if "lead" in action_type:
+                leads += _int(action.get("value") or action.get("action_value"))
+        try:
+            spend = float(row.get("spend") or 0)
+        except (TypeError, ValueError):
+            spend = 0.0
+        return {
+            "ok": True,
+            "empty": False,
+            "metrics": {
+                "impressions": _int(row.get("impressions")),
+                "reach": _int(row.get("reach")),
+                "clicks": _int(row.get("clicks")),
+                "leads": leads,
+                "spend": spend,
+            },
+            "raw": data,
+        }
 
     def _get(self, path: str, params: dict[str, str]) -> dict[str, Any]:
         url = f"{graph_base()}{path}?{urlencode(params)}"

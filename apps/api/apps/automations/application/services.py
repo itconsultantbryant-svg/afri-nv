@@ -125,10 +125,20 @@ class AutomationService:
                 definition,
                 run.input_payload,
                 organization_id=run.organization_id,
+                actor_id=run.triggered_by_id,
+                run_id=run.id,
             )
-            run.status = AutomationRunStatus.SUCCEEDED.value
-            run.output_payload = output
-            run.error_message = ""
+            if output.get("processed") is False:
+                run.status = AutomationRunStatus.FAILED.value
+                run.output_payload = output
+                run.error_message = str(
+                    output.get("error")
+                    or f"Workflow failed at node {output.get('failed_at') or 'unknown'}"
+                )[:1000]
+            else:
+                run.status = AutomationRunStatus.SUCCEEDED.value
+                run.output_payload = output
+                run.error_message = ""
         except Exception as exc:
             run.status = AutomationRunStatus.FAILED.value
             run.error_message = str(exc)
@@ -147,6 +157,8 @@ class AutomationService:
         payload: dict[str, Any],
         *,
         organization_id: UUID | None = None,
+        actor_id: UUID | None = None,
+        run_id: UUID | None = None,
     ) -> dict[str, Any]:
         from apps.workflows.application.executor import execute_workflow_definition
 
@@ -154,6 +166,8 @@ class AutomationService:
             definition,
             payload,
             organization_id=str(organization_id) if organization_id else None,
+            actor_id=str(actor_id) if actor_id else None,
+            run_id=str(run_id) if run_id else None,
         )
 
     @staticmethod

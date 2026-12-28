@@ -261,6 +261,24 @@ class GoalUpdateSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True)
 
 
+class MemoryWriteSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    agent_id = serializers.UUIDField()
+    key = serializers.CharField(max_length=255)
+    value = serializers.JSONField()
+
+
+class MemorySerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    organization_id = serializers.UUIDField()
+    agent_id = serializers.UUIDField()
+    agent_name = serializers.CharField()
+    key = serializers.CharField()
+    value = serializers.JSONField()
+    created_at = serializers.DateTimeField()
+    updated_at = serializers.DateTimeField()
+
+
 class GoalSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     organization_id = serializers.UUIDField()

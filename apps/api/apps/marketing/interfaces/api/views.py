@@ -235,6 +235,16 @@ class FacebookAdListCreateView(APIView):
         return Response(item, status=status.HTTP_201_CREATED)
 
 
+class FacebookAdDetailView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["marketing"])
+    def patch(self, request: Request, ad_id: UUID) -> Response:
+        data = dict(request.data)
+        data.pop("organization_id", None)
+        return Response(get_marketing_service().update_facebook_ad(request.user.id, ad_id, data))
+
+
 class FacebookAdMetricsView(APIView):
     permission_classes = [OrgRolePermission]
 

@@ -118,9 +118,16 @@ make reset         # Tear down volumes + caches
 | Health | `GET /health/` |
 | Auth | `POST /auth/register/`, `POST /auth/login/`, `POST /auth/refresh/`, `GET /auth/me/` |
 | Organizations | CRUD + memberships |
-| Workflows | CRUD |
+| Business Operations | `GET /operations/summary/`; CRUD for `departments/`, `assets/`, `licenses/`, `contracts/`, `objectives/` |
+| Unified Approvals | `GET /approvals/`, `GET /approvals/summary/`, `POST /approvals/<source>/<id>/decide/` (`source`: finance, hr, procurement, ai) |
+| Finance | Accounts, journals, invoices, expenses, budgets, vendors/bills, approvals (`/finance/approvals/`), reports |
+| HR / Projects / Procurement / Compliance | Department workspaces (employees/leave, projects/tasks, purchase requests/inventory, compliance records) |
+| CRM / Support / Marketing | Companies, contacts, leads, opportunities; tickets/messages; assets, social connections/posts, Facebook ads (`PATCH /marketing/facebook/ads/<id>/`, `POST .../metrics/`) |
+| Workflows | CRUD, node types, validate, publish, run, runs (`send_email` is approval-gated) |
 | Automations | list, trigger, detail |
-| AI / Documents | CRUD + semantic search |
+| AI / Documents | CRUD + semantic search; agents with memory (`/agents/memories/`) and permission/tool scopes |
+| Analytics | Overview, revenue, retention, AI usage, performance, satisfaction (real DB metrics or explicit unavailable states) |
+| Billing | Plans, subscriptions, payments (Winlib), coupons, usage limits, webhooks |
 
 Interactive schema: `/api/schema/` · Swagger UI: `/api/docs/`
 
@@ -129,7 +136,7 @@ Interactive schema: `/api/schema/` · Swagger UI: `/api/docs/`
 ```
 apps/web/src/
 ├── app/                 # Next.js App Router (auth + dashboard route groups)
-├── features/            # auth, dashboard, workflows, automations, settings, organizations
+├── features/            # operations, approvals, analytics, marketing, workflows, workflow-builder, finance, agents, auth, dashboard, settings, organizations...
 ├── components/
 │   ├── ui/              # shadcn primitives
 │   ├── layout/          # sidebar, topbar, mobile nav

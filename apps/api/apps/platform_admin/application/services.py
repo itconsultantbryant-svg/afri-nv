@@ -117,22 +117,63 @@ class PlatformAdminService:
         ]
 
     def list_payments(self) -> list[dict]:
-        from apps.billing.infrastructure.models import PaymentEvent
+        from apps.billing.infrastructure.models import Invoice, PaymentIntent
 
-        return [
-            {
-                "id": str(e.id),
-                "provider": e.provider,
-                "event_type": e.event_type,
-                "status": e.event_type,
-                "organization_name": e.provider,
-                "amount": 0,
-                "currency": "USD",
-                "processed_at": e.processed_at,
-                "created_at": e.created_at,
-            }
-            for e in PaymentEvent.objects.order_by("-created_at")[:500]
-        ]
+        rows: list[dict] = []
+        referenced_invoices: set[str] = set()
+        for intent in PaymentIntent.objects.select_related("organization").order_by("-created_at")[
+            :500
+        ]:
+            amount_dollars = round(intent.amount_cents / 100, 2)
+            rows.append(
+                {
+                    "id": str(intent.id),
+                    "provider": intent.provider,
+                    "event_type": "payment_intent",
+                    "status": intent.status,
+                    "organization_id": str(intent.organization_id),
+                    "organization_name": getattr(intent.organization, "name", "") or "Org",
+                    "amount": amount_dollars,
+                    "amount_cents": intent.amount_cents,
+                    "currency": intent.currency or "USD",
+                    "method": intent.method,
+                    "reference": intent.reference,
+                    "paid_at": intent.paid_at,
+                    "processed_at": intent.paid_at,
+                    "created_at": intent.created_at,
+                }
+            )
+            if intent.invoice_id:
+                referenced_invoices.add(str(intent.invoice_id))
+        paid_invoices = (
+            Invoice.objects.filter(status=Invoice.Status.PAID)
+            .select_related("organization")
+            .order_by("-paid_at", "-created_at")[:500]
+        )
+        for invoice in paid_invoices:
+            if str(invoice.id) in referenced_invoices:
+                continue
+            amount_dollars = round(invoice.amount_cents / 100, 2)
+            rows.append(
+                {
+                    "id": str(invoice.id),
+                    "provider": invoice.payment_provider or "invoice",
+                    "event_type": "invoice.paid",
+                    "status": "succeeded",
+                    "organization_id": str(invoice.organization_id),
+                    "organization_name": getattr(invoice.organization, "name", "") or "Org",
+                    "amount": amount_dollars,
+                    "amount_cents": invoice.amount_cents,
+                    "currency": "USD",
+                    "method": "",
+                    "reference": invoice.payment_reference or invoice.number,
+                    "paid_at": invoice.paid_at,
+                    "processed_at": invoice.paid_at,
+                    "created_at": invoice.issued_at or invoice.created_at,
+                }
+            )
+        rows.sort(key=lambda row: str(row.get("created_at") or ""), reverse=True)
+        return rows[:500]
 
     def analytics_overview(self) -> dict:
         from apps.billing.infrastructure.models import Invoice, Subscription

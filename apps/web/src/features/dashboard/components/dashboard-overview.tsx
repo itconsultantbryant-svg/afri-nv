@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import {
   ArrowDownRight,
   Bot,
+  Building2,
   FolderKanban,
   Landmark,
   Loader2,
@@ -188,6 +189,7 @@ export function DashboardOverview() {
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[
+            { href: ROUTES.operations, label: "Business Operations", icon: Building2 },
             { href: ROUTES.hr, label: "Human Resources", icon: UserCog },
             { href: ROUTES.projects, label: "Projects & Tasks", icon: FolderKanban },
             { href: ROUTES.procurement, label: "Procurement", icon: Package },

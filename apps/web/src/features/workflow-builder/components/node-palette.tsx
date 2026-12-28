@@ -11,7 +11,7 @@ export function NodePalette({ onAdd }: NodePaletteProps) {
   const groups = ["trigger", "condition", "action"] as const;
 
   return (
-    <aside className="border-border bg-card flex w-56 shrink-0 flex-col gap-4 border-r p-3">
+    <aside className="border-border bg-card flex w-56 shrink-0 flex-col gap-4 overflow-y-auto border-r p-3">
       <div>
         <h2 className="text-sm font-semibold">Node palette</h2>
         <p className="text-muted-foreground text-xs">Click to add a node to the canvas</p>

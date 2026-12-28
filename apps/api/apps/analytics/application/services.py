@@ -1,11 +1,17 @@
-"""Analytics application services."""
+"""Analytics application services — real database metrics only.
+
+No metric is fabricated or seeded with a baseline. When an organization has no
+underlying records for a metric, the response says so explicitly (``available``
+false / empty series / ``None``) so the UI can show an honest empty state.
+"""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from uuid import UUID
 
 from django.db.models import Sum
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from apps.organizations.domain.exceptions import NotOrganizationMemberError
@@ -21,8 +27,11 @@ class AnalyticsService:
         mrr = self._mrr_cents(organization_id)
         arr = mrr * 12
         customers = self._active_subscriptions(organization_id)
+        total_subscriptions = self._total_subscriptions(organization_id)
         churn = self._churn_rate(organization_id)
         ai_tokens = self._ai_tokens(organization_id)
+        paid_invoices = self._paid_invoice_totals(organization_id)
+        csat = self._csat(organization_id)
         return {
             "organization_id": str(organization_id),
             "revenue": mrr,  # current monthly revenue cents
@@ -30,20 +39,46 @@ class AnalyticsService:
             "arr": arr,
             "customers": customers,
             "churn_rate": churn,
+            "churn_available": total_subscriptions > 0,
             "ai_tokens": ai_tokens,
+            "paid_invoice_total_cents": paid_invoices["total_cents"],
+            "paid_invoice_count": paid_invoices["count"],
+            "csat": csat,
         }
 
     def revenue_series(self, actor_id: UUID, organization_id: UUID) -> list[dict]:
+        """Monthly paid-invoice revenue for the last 12 months (real records only)."""
         self._require_member(actor_id, organization_id)
-        mrr = self._mrr_cents(organization_id)
-        now = timezone.now().date()
-        series = []
-        for i in range(11, -1, -1):
-            month = (now.replace(day=1) - timedelta(days=30 * i)).replace(day=1)
-            factor = 1 - (i * 0.02)
-            series.append(
-                {"period": month.isoformat(), "amount_cents": int(mrr * max(factor, 0.5))}
+        try:
+            from apps.billing.infrastructure.models import Invoice
+        except Exception:
+            return []
+        now = timezone.now()
+        current_month = now.date().replace(day=1)
+        start_index = current_month.year * 12 + (current_month.month - 1) - 11
+        start_date = date(start_index // 12, start_index % 12 + 1, 1)
+        rows = (
+            Invoice.objects.filter(
+                organization_id=organization_id,
+                status=Invoice.Status.PAID,
+                paid_at__gte=start_date,
             )
+            .annotate(month=TruncMonth("paid_at"))
+            .values("month")
+            .annotate(amount_cents=Sum("amount_cents"))
+            .order_by("month")
+        )
+        by_month = {
+            row["month"].date().replace(day=1).isoformat(): int(row["amount_cents"] or 0)
+            for row in rows
+            if row["month"] is not None
+        }
+        # Fill missing calendar months with real zero revenue (not a synthetic curve).
+        series: list[dict] = []
+        for offset in range(12):
+            index = start_index + offset
+            key = date(index // 12, index % 12 + 1, 1).isoformat()
+            series.append({"period": key, "amount_cents": by_month.get(key, 0)})
         return series
 
     def mrr(self, actor_id: UUID, organization_id: UUID) -> dict:
@@ -56,12 +91,27 @@ class AnalyticsService:
 
     def retention(self, actor_id: UUID, organization_id: UUID) -> dict:
         self._require_member(actor_id, organization_id)
+        total = self._total_subscriptions(organization_id)
         churn = self._churn_rate(organization_id)
-        return {"retention_rate": round(1 - churn, 4), "cohorts": self._stub_cohorts()}
+        return {
+            "retention_rate": round(1 - churn, 4) if total else 0.0,
+            "churn_rate": churn,
+            "available": total > 0,
+            "cohorts": [],
+            "reason": None
+            if total
+            else "Cohort retention requires subscription history; none recorded yet.",
+        }
 
     def churn(self, actor_id: UUID, organization_id: UUID) -> dict:
         self._require_member(actor_id, organization_id)
-        return {"churn_rate": self._churn_rate(organization_id)}
+        total = self._total_subscriptions(organization_id)
+        return {
+            "churn_rate": self._churn_rate(organization_id),
+            "available": total > 0,
+            "cancelled": self._cancelled_subscriptions(organization_id),
+            "total_subscriptions": total,
+        }
 
     def ai_usage(self, actor_id: UUID, organization_id: UUID) -> dict:
         self._require_member(actor_id, organization_id)
@@ -72,17 +122,30 @@ class AnalyticsService:
 
     def performance(self, actor_id: UUID, organization_id: UUID) -> dict:
         self._require_member(actor_id, organization_id)
-        success_rate = self._automation_success_rate(organization_id)
+        success_rate, total_runs = self._automation_success_rate(organization_id)
         return {
-            "avg_latency_ms": 120 + (abs(hash(str(organization_id))) % 80),
+            "avg_latency_ms": None,
+            "p95_latency_ms": None,
+            "latency_available": False,
+            "latency_reason": "Request latency is not instrumented on this deployment.",
             "automation_success_rate": success_rate,
-            "p95_latency_ms": 280 + (abs(hash(str(organization_id))) % 100),
+            "automation_runs": total_runs,
+            "automation_available": total_runs > 0,
         }
 
     def satisfaction(self, actor_id: UUID, organization_id: UUID) -> dict:
         self._require_member(actor_id, organization_id)
-        csat = self._csat(organization_id)
-        return {"csat": csat, "nps": round((csat - 3) * 25, 1), "source": "support_tickets_stub"}
+        csat, count = self._csat_with_count(organization_id)
+        return {
+            "csat": csat,
+            "nps": None,
+            "available": count > 0,
+            "sample_size": count,
+            "source": "client_feedback_ratings",
+            "reason": None if count else "No rated client feedback has been recorded yet.",
+        }
+
+    # ── Real metric helpers ────────────────────────────────────
 
     def _mrr_cents(self, organization_id: UUID) -> int:
         try:
@@ -111,19 +174,39 @@ class AnalyticsService:
         except Exception:
             return 0
 
-    def _churn_rate(self, organization_id: UUID) -> float:
+    def _total_subscriptions(self, organization_id: UUID) -> int:
         try:
             from apps.billing.infrastructure.models import Subscription
 
-            cancelled = Subscription.objects.filter(
+            return Subscription.objects.filter(organization_id=organization_id).count()
+        except Exception:
+            return 0
+
+    def _cancelled_subscriptions(self, organization_id: UUID) -> int:
+        try:
+            from apps.billing.infrastructure.models import Subscription
+
+            return Subscription.objects.filter(
                 organization_id=organization_id, status="cancelled"
             ).count()
-            total = Subscription.objects.filter(organization_id=organization_id).count()
-            if total == 0:
-                return 0.05  # deterministic stub baseline
-            return round(cancelled / total, 4)
         except Exception:
-            return 0.05
+            return 0
+
+    def _churn_rate(self, organization_id: UUID) -> float:
+        total = self._total_subscriptions(organization_id)
+        if total == 0:
+            return 0.0
+        return round(self._cancelled_subscriptions(organization_id) / total, 4)
+
+    def _paid_invoice_totals(self, organization_id: UUID) -> dict:
+        try:
+            from apps.billing.infrastructure.models import Invoice
+
+            qs = Invoice.objects.filter(organization_id=organization_id, status=Invoice.Status.PAID)
+            total = qs.aggregate(total=Sum("amount_cents")).get("total") or 0
+            return {"total_cents": int(total), "count": qs.count()}
+        except Exception:
+            return {"total_cents": 0, "count": 0}
 
     def _ai_tokens(self, organization_id: UUID) -> int:
         try:
@@ -134,54 +217,63 @@ class AnalyticsService:
             )
             return int(result["total"] or 0)
         except Exception:
-            return abs(hash(str(organization_id))) % 10000
+            return 0
 
     def _ai_series(self, organization_id: UUID) -> list[dict]:
-        base = max(100, self._ai_tokens(organization_id) // 12)
-        now = timezone.now().date()
-        return [
-            {
-                "period": (now - timedelta(days=30 * i)).replace(day=1).isoformat(),
-                "tokens": base + (i * 37),
-            }
-            for i in range(5, -1, -1)
-        ]
+        try:
+            from apps.dashboard.infrastructure.models import AiUsageRecord
 
-    def _automation_success_rate(self, organization_id: UUID) -> float:
+            now = timezone.now()
+            start = (now.replace(day=1) - timedelta(days=150)).replace(day=1)
+            rows = (
+                AiUsageRecord.objects.filter(organization_id=organization_id, created_at__gte=start)
+                .annotate(month=TruncMonth("created_at"))
+                .values("month")
+                .annotate(tokens=Sum("tokens"))
+                .order_by("month")
+            )
+            return [
+                {
+                    "period": row["month"].date().replace(day=1).isoformat(),
+                    "tokens": int(row["tokens"] or 0),
+                }
+                for row in rows
+                if row["month"] is not None
+            ]
+        except Exception:
+            return []
+
+    def _automation_success_rate(self, organization_id: UUID) -> tuple[float | None, int]:
         try:
             from apps.automations.infrastructure.models import AutomationRun
 
             qs = AutomationRun.objects.filter(organization_id=organization_id)
             total = qs.count()
             if total == 0:
-                return 0.96
-            ok = qs.filter(status__in=["succeeded", "success", "completed"]).count()
-            return round(ok / total, 4)
+                return None, 0
+            ok = qs.filter(status="succeeded").count()
+            return round(ok / total, 4), total
         except Exception:
-            return 0.96
+            return None, 0
 
-    def _csat(self, organization_id: UUID) -> float:
+    def _csat_with_count(self, organization_id: UUID) -> tuple[float | None, int]:
         try:
-            from apps.support.infrastructure.models import Ticket
+            from apps.crm.infrastructure.models import ClientFeedback
 
-            closed = Ticket.objects.filter(
-                organization_id=organization_id, status__in=["resolved", "closed"]
-            ).count()
-            total = Ticket.objects.filter(organization_id=organization_id).count()
-            if total == 0:
-                return 4.2
-            ratio = closed / total
-            return round(3.5 + ratio * 1.5, 2)
+            qs = ClientFeedback.objects.filter(
+                organization_id=organization_id, rating__isnull=False
+            )
+            count = qs.count()
+            if count == 0:
+                return None, 0
+            total = qs.aggregate(total=Sum("rating")).get("total") or 0
+            return round(float(total) / count, 2), count
         except Exception:
-            return 4.2
+            return None, 0
 
-    @staticmethod
-    def _stub_cohorts() -> list[dict]:
-        return [
-            {"cohort": "2026-01", "retention": [1.0, 0.82, 0.74, 0.68]},
-            {"cohort": "2026-02", "retention": [1.0, 0.85, 0.77]},
-            {"cohort": "2026-03", "retention": [1.0, 0.88]},
-        ]
+    def _csat(self, organization_id: UUID) -> float | None:
+        csat, _ = self._csat_with_count(organization_id)
+        return csat
 
     def _require_member(self, user_id: UUID, organization_id: UUID) -> None:
         if self._memberships.get(user_id, organization_id) is None:

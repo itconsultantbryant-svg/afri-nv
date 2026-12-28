@@ -9,7 +9,11 @@ from django.conf import settings
 from django.core import signing
 from django.utils import timezone
 
-from apps.core.domain.exceptions import ServiceUnavailableError, ValidationError
+from apps.core.domain.exceptions import (
+    NotFoundError,
+    ServiceUnavailableError,
+    ValidationError,
+)
 from apps.marketing.application.dto import AssetDTO, CampaignDTO
 from apps.marketing.domain.exceptions import (
     AssetNotFoundError,
@@ -460,22 +464,84 @@ class MarketingService:
                 "clicks": 0,
                 "progress": 0,
                 "performance": "pending",
+                "external_ad_id": str(data.get("external_ad_id") or "").strip() or None,
             },
             created_by_id=actor_id,
         )
         return self._fb_ad_dict(ad)
 
     def refresh_facebook_ad_metrics(self, actor_id: UUID, ad_id: UUID) -> dict:
-        ad = FacebookAdCampaign.objects.get(pk=ad_id)
+        """Refresh live ad insights from Meta Graph; never fabricate metrics."""
+        ad = FacebookAdCampaign.objects.filter(pk=ad_id).select_related("connection").first()
+        if ad is None:
+            raise NotFoundError("Facebook ad not found.")
         self._require_member(actor_id, ad.organization_id)
-        # Live-style metrics tick (real Graph API when tokens wired).
         metrics = dict(ad.metrics or {})
-        metrics["reach"] = int(metrics.get("reach") or 0) + 17
-        metrics["leads"] = int(metrics.get("leads") or 0) + (1 if ad.automation_enabled else 0)
-        metrics["impressions"] = int(metrics.get("impressions") or 0) + 41
-        metrics["clicks"] = int(metrics.get("clicks") or 0) + 3
-        metrics["progress"] = min(100, int(metrics.get("progress") or 0) + 5)
+        external_ad_id = str(metrics.get("external_ad_id") or "").strip()
+
+        def _unavailable(reason: str) -> dict:
+            metrics["performance"] = "unavailable"
+            metrics["unavailable_reason"] = reason
+            metrics["updated_at"] = timezone.now().isoformat()
+            ad.metrics = metrics
+            ad.save(update_fields=["metrics", "updated_at"])
+            return {**self._fb_ad_dict(ad), "available": False, "reason": reason}
+
+        connection = ad.connection
+        if connection is None:
+            connection = (
+                SocialConnection.objects.filter(
+                    organization_id=ad.organization_id,
+                    platform="facebook",
+                    status=SocialConnection.Status.CONNECTED,
+                )
+                .order_by("-created_at")
+                .first()
+            )
+        token = ""
+        if (
+            connection is not None
+            and connection.status == SocialConnection.Status.CONNECTED
+            and connection.access_token
+        ):
+            try:
+                token = decrypt_value(connection.access_token)
+            except Exception:
+                token = ""
+
+        if not external_ad_id:
+            return _unavailable(
+                "This ad is not linked to a Meta Ads Manager ad id "
+                "(set metrics.external_ad_id). Live insights are unavailable."
+            )
+        if not connection or not token:
+            return _unavailable(
+                "No connected Facebook Page with a valid access token. "
+                "Reconnect Meta with ads_read permission to refresh live insights."
+            )
+        graph = MetaGraphClient(token)
+        result = graph.get_ad_insights(external_ad_id, access_token=token)
+        if not result.get("ok"):
+            return _unavailable(
+                f"Meta Graph insights request failed: {result.get('error') or 'unknown error'}"
+            )
+        live = result.get("metrics") or {}
+        metrics["reach"] = int(live.get("reach") or 0)
+        metrics["impressions"] = int(live.get("impressions") or 0)
+        metrics["clicks"] = int(live.get("clicks") or 0)
+        metrics["leads"] = int(live.get("leads") or 0)
+        try:
+            spend = float(live.get("spend") or 0)
+        except (TypeError, ValueError):
+            spend = 0.0
+        metrics["spend"] = spend
+        budget_dollars = (ad.budget_cents or 0) / 100
+        metrics["progress"] = (
+            min(100, round((spend / budget_dollars) * 100)) if budget_dollars > 0 else 0
+        )
         metrics["performance"] = "live"
+        metrics.pop("unavailable_reason", None)
+        metrics["external_ad_id"] = external_ad_id
         metrics["updated_at"] = timezone.now().isoformat()
         ad.metrics = metrics
         if ad.status == FacebookAdCampaign.Status.SCHEDULED and (
@@ -483,6 +549,73 @@ class MarketingService:
         ):
             ad.status = FacebookAdCampaign.Status.ACTIVE
         ad.save(update_fields=["metrics", "status", "updated_at"])
+        return {**self._fb_ad_dict(ad), "available": True, "reason": None}
+
+    def update_facebook_ad(self, actor_id: UUID, ad_id: UUID, data: dict) -> dict:
+        """Update ad metadata or link a Meta Ads Manager ad id for live insights."""
+        ad = FacebookAdCampaign.objects.filter(pk=ad_id).select_related("connection").first()
+        if ad is None:
+            raise NotFoundError("Facebook ad not found.")
+        self._require_member(actor_id, ad.organization_id)
+        if "name" in data:
+            name = str(data.get("name") or "").strip()
+            if not name:
+                raise ValidationError("Ad name cannot be empty.")
+            ad.name = name[:255]
+        if "caption_prompt" in data:
+            ad.caption_prompt = str(data.get("caption_prompt") or "")
+        if "caption" in data:
+            ad.caption = str(data.get("caption") or "")
+        if "status" in data:
+            status_value = str(data.get("status") or "").lower()
+            valid = {choice.value for choice in FacebookAdCampaign.Status}
+            if status_value not in valid:
+                raise ValidationError("Unsupported ad status.")
+            ad.status = status_value
+        if "scheduled_at" in data:
+            raw = data.get("scheduled_at")
+            if raw in (None, ""):
+                ad.scheduled_at = None
+            elif isinstance(raw, str):
+                from django.utils.dateparse import parse_datetime
+
+                ad.scheduled_at = parse_datetime(raw)
+            else:
+                ad.scheduled_at = raw
+        if "automation_enabled" in data:
+            ad.automation_enabled = bool(data.get("automation_enabled"))
+        if "target_audience" in data and isinstance(data.get("target_audience"), dict):
+            ad.target_audience = data["target_audience"]
+        if "budget_cents" in data:
+            try:
+                ad.budget_cents = max(0, int(data.get("budget_cents") or 0))
+            except (TypeError, ValueError) as exc:
+                raise ValidationError("budget_cents must be an integer.") from exc
+        if "currency" in data:
+            ad.currency = (str(data.get("currency") or "usd").strip().lower() or "usd")[:8]
+        if "connection_id" in data:
+            connection_id = data.get("connection_id") or None
+            if connection_id:
+                connection = SocialConnection.objects.filter(
+                    pk=connection_id, organization_id=ad.organization_id
+                ).first()
+                if connection is None:
+                    raise ValidationError("Social connection not found for this organization.")
+                ad.connection = connection
+            else:
+                ad.connection = None
+        if "external_ad_id" in data:
+            metrics = dict(ad.metrics or {})
+            external_id = str(data.get("external_ad_id") or "").strip()
+            if external_id:
+                metrics["external_ad_id"] = external_id
+            else:
+                metrics.pop("external_ad_id", None)
+            # Previous metrics belong to a different (or no) ad; hide until refreshed.
+            metrics["performance"] = "pending"
+            metrics.pop("unavailable_reason", None)
+            ad.metrics = metrics
+        ad.save()
         return self._fb_ad_dict(ad)
 
     def list_social_posts(self, actor_id: UUID, organization_id: UUID) -> list[dict]:

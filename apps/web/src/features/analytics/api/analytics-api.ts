@@ -1,8 +1,14 @@
 import { api } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
-import { pickNumber, withOrg } from "@/lib/api/org";
+import { withOrg } from "@/lib/api/org";
 import { isDemoMode } from "@/lib/constants";
-import type { AnalyticsKpis, AnalyticsOverview, TimeseriesPoint } from "@/features/analytics/types";
+import type {
+  AnalyticsAvailability,
+  AnalyticsKpis,
+  AnalyticsOverview,
+  AnalyticsReasons,
+  TimeseriesPoint,
+} from "@/features/analytics/types";
 
 function demoOverview(): AnalyticsOverview {
   const series: TimeseriesPoint[] = Array.from({ length: 12 }).map((_, i) => {
@@ -11,120 +17,246 @@ function demoOverview(): AnalyticsOverview {
     return {
       date: d.toISOString().slice(0, 7),
       revenue: 320000 + i * 18000 + (i % 3) * 4000,
-      mrr: 118000 + i * 4200,
       aiUsage: 28000 + i * 2500,
-      churn: Math.max(1.2, 4.5 - i * 0.2),
     };
   });
   const last = series[series.length - 1];
   return {
     kpis: {
-      revenue: last.revenue,
-      mrr: last.mrr,
-      arr: last.mrr * 12,
-      churn: last.churn,
-      retention: 100 - last.churn,
+      mrr: 118000,
+      arr: 118000 * 12,
+      paidRevenue: last.revenue,
+      paidInvoiceCount: 12,
       aiUsage: last.aiUsage,
+      churn: 1.2,
+      retention: 98.8,
       csat: 4.6,
+      automationSuccessRate: 96,
+      automationRuns: 25,
     },
     series,
+    availability: {
+      revenue: true,
+      churn: true,
+      retention: true,
+      aiUsage: true,
+      csat: true,
+      automation: true,
+    },
+    reasons: {},
   };
 }
 
-function mapKpis(
-  overview: Record<string, unknown>,
-  extras?: {
-    retention?: number;
-    churn?: number;
-    aiUsage?: number;
-    csat?: number;
-  },
-): AnalyticsKpis {
-  const rawChurn = extras?.churn ?? pickNumber(overview, "churn", "churn_rate");
-  const churn = rawChurn > 0 && rawChurn <= 1 ? rawChurn * 100 : rawChurn;
-  const rawRetention = extras?.retention ?? pickNumber(overview, "retention", "retention_rate");
-  const retention =
-    rawRetention > 0
-      ? rawRetention <= 1
-        ? rawRetention * 100
-        : rawRetention
-      : Math.max(0, 100 - churn);
-  return {
-    revenue: pickNumber(overview, "revenue"),
-    mrr: pickNumber(overview, "mrr"),
-    arr: pickNumber(overview, "arr") || pickNumber(overview, "mrr") * 12,
-    churn,
-    retention,
-    aiUsage: extras?.aiUsage ?? pickNumber(overview, "aiUsage", "ai_usage", "ai_tokens"),
-    csat: extras?.csat ?? pickNumber(overview, "csat"),
-  };
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
-function mapRevenueSeries(payload: unknown, fallbackMrr: number): TimeseriesPoint[] {
+function numeric(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function mapRevenueSeries(payload: unknown): TimeseriesPoint[] {
   const rows = Array.isArray(payload)
     ? payload
-    : ((payload as { results?: unknown[] })?.results ?? []);
-  return rows.map((row, i) => {
-    const r = (row ?? {}) as Record<string, unknown>;
-    const amount = pickNumber(r, "amount_cents", "revenue", "amount") || fallbackMrr;
-    const date =
-      String(r.period ?? r.date ?? "").slice(0, 10) ||
-      new Date(Date.now() - (rows.length - 1 - i) * 30 * 86400000).toISOString().slice(0, 7);
-    return {
-      date,
-      revenue: amount,
-      mrr: amount,
-      aiUsage: 0,
-      churn: 0,
-    };
-  });
+    : ((payload as { results?: unknown[] } | null)?.results ?? []);
+  return rows
+    .map((row) => {
+      const record = asRecord(row);
+      const period = stringValue(record.period) ?? stringValue(record.date);
+      if (!period) return null;
+      const amount = numeric(record.amount_cents) ?? numeric(record.amount) ?? 0;
+      return {
+        date: period.slice(0, 7),
+        revenue: amount,
+        aiUsage: 0,
+      };
+    })
+    .filter((point): point is TimeseriesPoint => point !== null)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function mapAiSeries(payload: unknown): TimeseriesPoint[] {
+  const rows = Array.isArray(payload)
+    ? payload
+    : ((payload as { results?: unknown[] } | null)?.results ?? []);
+  return rows
+    .map((row) => {
+      const record = asRecord(row);
+      const period = stringValue(record.period) ?? stringValue(record.date);
+      if (!period) return null;
+      const tokens = numeric(record.tokens) ?? numeric(record.ai_tokens) ?? 0;
+      return {
+        date: period.slice(0, 7),
+        revenue: 0,
+        aiUsage: tokens,
+      };
+    })
+    .filter((point): point is TimeseriesPoint => point !== null);
+}
+
+function mergeSeries(
+  revenuePoints: TimeseriesPoint[],
+  aiPoints: TimeseriesPoint[],
+): TimeseriesPoint[] {
+  const merged = new Map<string, TimeseriesPoint>();
+  for (const point of revenuePoints) {
+    merged.set(point.date, { ...point });
+  }
+  for (const point of aiPoints) {
+    const existing = merged.get(point.date);
+    if (existing) existing.aiUsage = point.aiUsage;
+    else merged.set(point.date, { ...point });
+  }
+  return [...merged.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function ratioToPercent(value: unknown): number | null {
+  const parsed = numeric(value);
+  if (parsed === null) return null;
+  return parsed <= 1 ? parsed * 100 : parsed;
 }
 
 export async function fetchAnalyticsOverview(
   organizationId?: string | null,
 ): Promise<AnalyticsOverview> {
   if (isDemoMode()) return demoOverview();
-  try {
-    const [overview, revenue, retention, churn, aiUsage, satisfaction] = await Promise.all([
-      api.get<Record<string, unknown>>(withOrg(API_ENDPOINTS.analytics.overview, organizationId)),
-      api.get<unknown>(withOrg(API_ENDPOINTS.analytics.revenue, organizationId)).catch(() => []),
-      api
-        .get<Record<string, unknown>>(withOrg(API_ENDPOINTS.analytics.retention, organizationId))
-        .catch(() => ({})),
-      api
-        .get<Record<string, unknown>>(withOrg(API_ENDPOINTS.analytics.churn, organizationId))
-        .catch(() => ({})),
-      api
-        .get<Record<string, unknown>>(withOrg(API_ENDPOINTS.analytics.aiUsage, organizationId))
-        .catch(() => ({})),
-      api
-        .get<Record<string, unknown>>(withOrg(API_ENDPOINTS.analytics.satisfaction, organizationId))
-        .catch(() => ({})),
-    ]);
 
-    const kpis = mapKpis(overview, {
-      churn: pickNumber(churn, "churn_rate", "churn") || undefined,
-      retention: pickNumber(retention, "retention_rate", "retention") || undefined,
-      aiUsage: pickNumber(aiUsage, "tokens", "ai_tokens", "aiUsage") || undefined,
-      csat: pickNumber(satisfaction, "csat") || undefined,
-    });
+  const [
+    overviewResult,
+    revenueResult,
+    retentionResult,
+    aiUsageResult,
+    satisfactionResult,
+    performanceResult,
+  ] = await Promise.allSettled([
+    api.get<Record<string, unknown>>(withOrg(API_ENDPOINTS.analytics.overview, organizationId)),
+    api.get<unknown>(withOrg(API_ENDPOINTS.analytics.revenue, organizationId)),
+    api.get<Record<string, unknown>>(withOrg(API_ENDPOINTS.analytics.retention, organizationId)),
+    api.get<Record<string, unknown>>(withOrg(API_ENDPOINTS.analytics.aiUsage, organizationId)),
+    api.get<Record<string, unknown>>(withOrg(API_ENDPOINTS.analytics.satisfaction, organizationId)),
+    api.get<Record<string, unknown>>(withOrg(API_ENDPOINTS.analytics.performance, organizationId)),
+  ]);
 
-    return {
-      kpis,
-      series: mapRevenueSeries(revenue, kpis.mrr),
-    };
-  } catch {
-    return {
-      kpis: {
-        revenue: 0,
-        mrr: 0,
-        arr: 0,
-        churn: 0,
-        retention: 0,
-        aiUsage: 0,
-        csat: 0,
-      },
-      series: [],
-    };
+  // The overview is the primary request; surface a real error state when it fails.
+  if (overviewResult.status === "rejected") {
+    throw overviewResult.reason;
   }
+  const overview = asRecord(overviewResult.value);
+
+  const revenueData = revenueResult.status === "fulfilled" ? revenueResult.value : null;
+  const retention = retentionResult.status === "fulfilled" ? asRecord(retentionResult.value) : null;
+  const aiUsage = aiUsageResult.status === "fulfilled" ? asRecord(aiUsageResult.value) : null;
+  const satisfaction =
+    satisfactionResult.status === "fulfilled" ? asRecord(satisfactionResult.value) : null;
+  const performance =
+    performanceResult.status === "fulfilled" ? asRecord(performanceResult.value) : null;
+
+  const reasons: AnalyticsReasons = {};
+  const availability: AnalyticsAvailability = {
+    revenue: false,
+    churn: false,
+    retention: false,
+    aiUsage: false,
+    csat: false,
+    automation: false,
+  };
+
+  const paidInvoiceCount = numeric(overview.paid_invoice_count) ?? 0;
+  const paidRevenue = numeric(overview.paid_invoice_total_cents) ?? 0;
+  availability.revenue = paidInvoiceCount > 0;
+  if (!availability.revenue) {
+    reasons.revenue =
+      revenueResult.status === "rejected"
+        ? "Could not load invoice revenue."
+        : "No paid invoices have been recorded yet.";
+  }
+
+  const churnRate = numeric(overview.churn_rate);
+  const churnAvailable = overview.churn_available === true;
+  const churn = churnAvailable ? ratioToPercent(churnRate) : null;
+  availability.churn = churnAvailable && churn !== null;
+  if (!availability.churn) {
+    reasons.churn = "No subscriptions have been recorded yet.";
+  }
+
+  const retentionRaw = retention ? numeric(retention.retention_rate) : null;
+  const retentionAvailable = retention?.available === true && retentionRaw !== null;
+  const retentionPercent = retentionAvailable ? ratioToPercent(retentionRaw) : null;
+  availability.retention = retentionAvailable && retentionPercent !== null;
+  if (!availability.retention) {
+    reasons.retention =
+      retentionResult.status === "rejected"
+        ? "Could not load retention data."
+        : (stringValue(retention?.reason) ?? "No subscription history is available yet.");
+  }
+
+  const aiTokens = numeric(aiUsage?.tokens) ?? numeric(overview.ai_tokens) ?? 0;
+  const aiSeries = mapAiSeries(aiUsage?.series ?? []);
+  const revenueSeries = mapRevenueSeries(revenueData ?? []);
+  const hasAiSeries = aiSeries.some((point) => point.aiUsage > 0);
+  availability.aiUsage = aiTokens > 0 || hasAiSeries;
+  if (!availability.aiUsage) {
+    reasons.aiUsage =
+      aiUsageResult.status === "rejected"
+        ? "Could not load AI usage."
+        : "No AI usage has been recorded yet.";
+  }
+
+  const csatValue = numeric(satisfaction?.csat);
+  const csatAvailable = satisfaction?.available === true && csatValue !== null;
+  availability.csat = csatAvailable;
+  if (!availability.csat) {
+    reasons.csat =
+      satisfactionResult.status === "rejected"
+        ? "Could not load client satisfaction."
+        : (stringValue(satisfaction?.reason) ?? "No rated client feedback has been recorded yet.");
+  }
+
+  const automationRateRaw = numeric(performance?.automation_success_rate);
+  const automationAvailable =
+    performance?.automation_available === true && automationRateRaw !== null;
+  const automationSuccessRate = automationAvailable ? ratioToPercent(automationRateRaw) : null;
+  availability.automation = automationAvailable && automationSuccessRate !== null;
+  if (!availability.automation) {
+    reasons.automation =
+      performanceResult.status === "rejected"
+        ? "Could not load automation performance."
+        : "No workflow runs have been recorded yet.";
+  }
+  if (performance?.latency_available !== true) {
+    reasons.latency =
+      stringValue(performance?.latency_reason) ??
+      "Request latency is not instrumented on this deployment.";
+  }
+
+  const kpis: AnalyticsKpis = {
+    mrr: numeric(overview.mrr) ?? 0,
+    arr: numeric(overview.arr) ?? 0,
+    paidRevenue,
+    paidInvoiceCount,
+    aiUsage: aiTokens,
+    churn,
+    retention: retentionPercent,
+    csat: csatAvailable ? csatValue : null,
+    automationSuccessRate,
+    automationRuns: numeric(performance?.automation_runs) ?? 0,
+  };
+
+  return {
+    kpis,
+    series: mergeSeries(revenueSeries, aiSeries),
+    availability,
+    reasons,
+  };
 }

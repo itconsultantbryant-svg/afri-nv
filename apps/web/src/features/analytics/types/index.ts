@@ -1,22 +1,44 @@
 export type AnalyticsKpis = {
-  revenue: number;
   mrr: number;
   arr: number;
-  churn: number;
-  retention: number;
+  paidRevenue: number;
+  paidInvoiceCount: number;
   aiUsage: number;
-  csat: number;
+  churn: number | null;
+  retention: number | null;
+  csat: number | null;
+  automationSuccessRate: number | null;
+  automationRuns: number;
 };
 
 export type TimeseriesPoint = {
   date: string;
   revenue: number;
-  mrr: number;
   aiUsage: number;
-  churn: number;
+};
+
+export type AnalyticsAvailability = {
+  revenue: boolean;
+  churn: boolean;
+  retention: boolean;
+  aiUsage: boolean;
+  csat: boolean;
+  automation: boolean;
+};
+
+export type AnalyticsReasons = {
+  revenue?: string;
+  churn?: string;
+  retention?: string;
+  aiUsage?: string;
+  csat?: string;
+  automation?: string;
+  latency?: string;
 };
 
 export type AnalyticsOverview = {
   kpis: AnalyticsKpis;
   series: TimeseriesPoint[];
+  availability: AnalyticsAvailability;
+  reasons: AnalyticsReasons;
 };

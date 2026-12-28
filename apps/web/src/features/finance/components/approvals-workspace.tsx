@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BadgeCheck, ShieldCheck } from "lucide-react";
+import { BadgeCheck, Bot, Building2, ShieldCheck, Users, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,7 +25,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useApprovals, useAuditLogs, useDecision } from "@/features/finance/hooks/use-finance";
+import { useAuditLogs } from "@/features/finance/hooks/use-finance";
+import {
+  useApprovalItems,
+  useApprovalSummary,
+  useDecideApproval,
+} from "@/features/approvals/hooks";
+import type { ApprovalItem } from "@/features/approvals/types";
 import {
   EmptyState,
   ErrorState,
@@ -33,28 +40,65 @@ import {
   formatMoney,
   humanize,
 } from "@/features/finance/components/finance-ui";
+import { getErrorMessage } from "@/lib/api/errors";
+
+const SOURCES = [
+  { value: "", label: "All sources" },
+  { value: "finance", label: "Finance" },
+  { value: "hr", label: "HR" },
+  { value: "procurement", label: "Procurement" },
+  { value: "ai", label: "AI actions" },
+];
+
+const SOURCE_ICONS: Record<string, typeof Wallet> = {
+  finance: Wallet,
+  hr: Users,
+  procurement: Building2,
+  ai: Bot,
+};
 
 function DecisionDialog({
-  approvalId,
+  item,
   decision,
-  title,
   open,
   onOpenChange,
 }: {
-  approvalId: string;
+  item: ApprovalItem;
   decision: "approve" | "reject";
-  title: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const decide = useDecision();
+  const decide = useDecideApproval();
   const [notes, setNotes] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function submit() {
+    setError(null);
+    decide.mutate(
+      {
+        source: item.source,
+        recordId: item.source_id,
+        decision,
+        notes,
+      },
+      {
+        onSuccess: () => {
+          setNotes("");
+          onOpenChange(false);
+        },
+        onError: (err) => setError(getErrorMessage(err)),
+      },
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{decision === "approve" ? "Approve" : "Reject"} request</DialogTitle>
-          <DialogDescription>{title}</DialogDescription>
+          <DialogDescription>
+            {item.title} · {humanize(item.source)}
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
           <Label>Notes</Label>
@@ -64,18 +108,14 @@ function DecisionDialog({
             placeholder="Optional comment recorded in the audit trail"
           />
         </div>
+        {error ? <p className="text-sm text-red-600">{error}</p> : null}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button
             variant={decision === "reject" ? "destructive" : "default"}
-            onClick={() =>
-              decide.mutate(
-                { id: approvalId, decision, notes },
-                { onSuccess: () => onOpenChange(false) },
-              )
-            }
+            onClick={submit}
             disabled={decide.isPending}
           >
             {decide.isPending ? "Saving…" : decision === "approve" ? "Approve" : "Reject"}
@@ -87,17 +127,48 @@ function DecisionDialog({
 }
 
 function ApprovalsTab() {
-  const { data, isLoading, isError, error } = useApprovals();
+  const [source, setSource] = useState("");
+  const [status, setStatus] = useState("pending");
+  const { data, isLoading, isError, error } = useApprovalItems({
+    source: source || undefined,
+    status: status || undefined,
+  });
   const [pending, setPending] = useState<{
-    id: string;
+    item: ApprovalItem;
     decision: "approve" | "reject";
-    title: string;
   } | null>(null);
 
   const approvals = data ?? [];
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <Select
+          className="w-44"
+          value={source}
+          onChange={(e) => setSource(e.target.value)}
+          aria-label="Filter by source"
+        >
+          {SOURCES.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+        <Select
+          className="w-44"
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          aria-label="Filter by status"
+        >
+          <option value="">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="cancelled">Cancelled</option>
+        </Select>
+      </div>
+
       {isError ? (
         <ErrorState
           message={error instanceof Error ? error.message : "Unable to load approvals."}
@@ -107,7 +178,7 @@ function ApprovalsTab() {
       ) : approvals.length === 0 ? (
         <EmptyState
           title="No approval requests"
-          description="Expenses, budgets, and bills that need a second pair of eyes appear here."
+          description="Finance records, leave requests, purchase requests, and AI-prepared actions that need a human decision appear here."
         />
       ) : (
         <div className="border-border overflow-hidden rounded-xl border">
@@ -115,74 +186,71 @@ function ApprovalsTab() {
             <TableHeader>
               <TableRow>
                 <TableHead>Request</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Action</TableHead>
+                <TableHead>Source</TableHead>
+                <TableHead>Requested by</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
                 <TableHead className="text-right">Decision</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {approvals.map((approval) => (
-                <TableRow key={approval.id}>
-                  <TableCell>
-                    <p className="font-medium">{approval.title}</p>
-                    <p className="text-muted-foreground max-w-[280px] truncate text-xs">
-                      {approval.description || humanize(approval.entity_type)}
-                    </p>
-                  </TableCell>
-                  <TableCell>{humanize(approval.entity_type)}</TableCell>
-                  <TableCell>{humanize(approval.action)}</TableCell>
-                  <TableCell>
-                    <StatusPill status={approval.status} />
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatMoney(approval.amount, approval.currency)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {approval.status === "pending" ? (
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            setPending({
-                              id: approval.id,
-                              decision: "reject",
-                              title: approval.title,
-                            })
-                          }
-                        >
-                          Reject
-                        </Button>
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            setPending({
-                              id: approval.id,
-                              decision: "approve",
-                              title: approval.title,
-                            })
-                          }
-                        >
-                          Approve
-                        </Button>
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground text-xs">—</span>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {approvals.map((item) => {
+                const Icon = SOURCE_ICONS[item.source] ?? BadgeCheck;
+                return (
+                  <TableRow key={item.id}>
+                    <TableCell>
+                      <p className="font-medium">{item.title}</p>
+                      <p className="text-muted-foreground max-w-[320px] truncate text-xs">
+                        {item.description || humanize(item.action)}
+                      </p>
+                    </TableCell>
+                    <TableCell>
+                      <span className="inline-flex items-center gap-1.5 text-sm">
+                        <Icon className="text-muted-foreground h-3.5 w-3.5" />
+                        {humanize(item.source)}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {item.requested_by?.name || item.requested_by?.email || "—"}
+                    </TableCell>
+                    <TableCell>
+                      <StatusPill status={item.status} />
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {item.amount != null ? formatMoney(item.amount, item.currency ?? "USD") : "—"}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {item.status === "pending" ? (
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setPending({ item, decision: "reject" })}
+                          >
+                            Reject
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => setPending({ item, decision: "approve" })}
+                          >
+                            Approve
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground text-xs">—</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </div>
       )}
       {pending ? (
         <DecisionDialog
-          approvalId={pending.id}
+          item={pending.item}
           decision={pending.decision}
-          title={pending.title}
           open={Boolean(pending)}
           onOpenChange={(next) => {
             if (!next) setPending(null);
@@ -238,23 +306,29 @@ function AuditTab() {
 }
 
 export function ApprovalsWorkspace() {
-  const approvals = useApprovals();
-  const awaiting = (approvals.data ?? []).filter((approval) => approval.status === "pending");
+  const summary = useApprovalSummary();
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Approvals"
-        description="Maker-checker queue for expenses, budgets, bills, and other sensitive finance actions."
+        description="Unified maker-checker queue for finance, HR, procurement, and AI-prepared actions."
       />
-      <div className="grid gap-4 sm:grid-cols-3">
-        <KpiCard label="Total requests" value={approvals.data?.length ?? 0} icon={BadgeCheck} />
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Awaiting decision"
-          value={awaiting.length}
-          tone={awaiting.length > 0 ? "warning" : "default"}
+          value={summary.data?.pending ?? 0}
+          tone={(summary.data?.pending ?? 0) > 0 ? "warning" : "default"}
+          icon={BadgeCheck}
         />
-        <KpiCard label="Audit trail" value="Live" icon={ShieldCheck} />
+        <KpiCard label="Approved" value={summary.data?.approved ?? 0} icon={ShieldCheck} />
+        <KpiCard label="Rejected" value={summary.data?.rejected ?? 0} icon={ShieldCheck} />
+        <KpiCard
+          label="Total requests"
+          value={summary.data?.total ?? 0}
+          hint={`${summary.data?.pending_by_source?.finance ?? 0} finance · ${summary.data?.pending_by_source?.hr ?? 0} HR · ${summary.data?.pending_by_source?.procurement ?? 0} procurement · ${summary.data?.pending_by_source?.ai ?? 0} AI`}
+          icon={BadgeCheck}
+        />
       </div>
       <Tabs defaultValue="queue">
         <TabsList className="mb-4">

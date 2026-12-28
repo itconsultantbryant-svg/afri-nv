@@ -6,6 +6,8 @@ import type {
   ConnectSocialInput,
   CreateFacebookAdInput,
   FacebookAd,
+  FacebookAdMetrics,
+  FacebookAdRefreshResult,
   GenerateMarketingInput,
   MarketingAsset,
   MarketingAssetType,
@@ -18,6 +20,7 @@ import type {
   PublishSocialPostInput,
   SocialConnection,
   SocialPost,
+  UpdateFacebookAdInput,
 } from "@/features/marketing/types";
 import { ASSET_TYPE_LABELS } from "@/features/marketing/types";
 
@@ -192,7 +195,19 @@ function mapConnection(raw: Record<string, unknown>): SocialConnection {
 
 function mapFacebookAd(raw: Record<string, unknown>): FacebookAd {
   const metrics =
-    raw.metrics && typeof raw.metrics === "object" ? (raw.metrics as FacebookAd["metrics"]) : {};
+    raw.metrics && typeof raw.metrics === "object"
+      ? ({ ...(raw.metrics as Record<string, unknown>) } as FacebookAdMetrics)
+      : {};
+  const topExternal = pickString(raw, "external_ad_id", "externalAdId");
+  const metricExternal = pickString(
+    metrics as Record<string, unknown>,
+    "external_ad_id",
+    "externalAdId",
+  );
+  const externalAdId = topExternal || metricExternal;
+  if (externalAdId && !metrics.external_ad_id) {
+    metrics.external_ad_id = externalAdId;
+  }
   return {
     id: String(raw.id),
     name: pickString(raw, "name") || "Facebook Ad",
@@ -210,6 +225,7 @@ function mapFacebookAd(raw: Record<string, unknown>): FacebookAd {
       {},
     budgetCents: Number(raw.budget_cents ?? raw.budgetCents ?? 0),
     currency: pickString(raw, "currency") || "usd",
+    externalAdId,
     metrics,
     createdAt: pickIso(raw, "createdAt", "created_at"),
     updatedAt: pickIso(raw, "updatedAt", "updated_at"),
@@ -381,7 +397,8 @@ export async function createFacebookAd(
       targetAudience: { note: input.targetAudience || "" },
       budgetCents: input.budgetCents || 0,
       currency: "usd",
-      metrics: { reach: 0, leads: 0, progress: 0, performance: "pending" },
+      externalAdId: input.externalAdId || "",
+      metrics: { progress: 0, performance: "pending" },
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -395,35 +412,79 @@ export async function createFacebookAd(
     automation_enabled: Boolean(input.automationEnabled),
     scheduled_at: input.scheduledAt || null,
     status: input.status || "draft",
+    external_ad_id: input.externalAdId?.trim() || null,
   });
+  return mapFacebookAd(raw);
+}
+
+export async function updateFacebookAd(
+  adId: string,
+  input: UpdateFacebookAdInput,
+  organizationId?: string | null,
+): Promise<FacebookAd> {
+  if (!organizationId) throw new Error("organization_id is required");
+  if (isDemoMode()) {
+    return {
+      id: adId,
+      name: input.name || "Demo Ad",
+      captionPrompt: "",
+      caption: "",
+      status: input.status || "active",
+      automationEnabled: true,
+      targetAudience: {},
+      budgetCents: 0,
+      currency: "usd",
+      externalAdId: input.externalAdId || "",
+      metrics: { performance: "pending" },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  const payload: Record<string, unknown> = {};
+  if (input.externalAdId !== undefined) payload.external_ad_id = input.externalAdId.trim() || null;
+  if (input.name !== undefined) payload.name = input.name;
+  if (input.status !== undefined) payload.status = input.status;
+  const raw = await api.patch<Record<string, unknown>>(
+    withOrg(API_ENDPOINTS.marketing.facebookAd(adId), organizationId),
+    payload,
+  );
   return mapFacebookAd(raw);
 }
 
 export async function refreshFacebookAdMetrics(
   adId: string,
   _organizationId?: string | null,
-): Promise<FacebookAd> {
+): Promise<FacebookAdRefreshResult> {
   if (isDemoMode()) {
     return {
-      id: adId,
-      name: "Demo Ad",
-      captionPrompt: "",
-      caption: "",
-      status: "active",
-      automationEnabled: true,
-      targetAudience: {},
-      budgetCents: 0,
-      currency: "usd",
-      metrics: { reach: 120, leads: 4, progress: 35, performance: "live" },
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      ad: {
+        id: adId,
+        name: "Demo Ad",
+        captionPrompt: "",
+        caption: "",
+        status: "active",
+        automationEnabled: true,
+        targetAudience: {},
+        budgetCents: 0,
+        currency: "usd",
+        externalAdId: "",
+        metrics: { performance: "unavailable" },
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      available: false,
+      reason: "Demo mode does not connect to Meta Graph.",
     };
   }
   const raw = await api.post<Record<string, unknown>>(
     API_ENDPOINTS.marketing.facebookAdMetrics(adId),
     {},
   );
-  return mapFacebookAd(raw);
+  return {
+    ad: mapFacebookAd(raw),
+    available: raw.available === true,
+    reason: typeof raw.reason === "string" && raw.reason ? raw.reason : undefined,
+  };
 }
 
 export async function fetchSocialPosts(organizationId?: string | null): Promise<SocialPost[]> {

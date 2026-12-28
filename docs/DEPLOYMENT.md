@@ -70,10 +70,10 @@ SECRET_KEY=<random>
 JWT_SIGNING_KEY=<random>
 DATABASE_URL=postgresql://USER:PASSWORD@ep-xxxx-pooler.region.aws.neon.tech/neondb?sslmode=require
 ALLOWED_HOSTS=localhost,127.0.0.1,.vercel.app
-FRONTEND_URL=https://novixa-omega.vercel.app
-CORS_ALLOWED_ORIGINS=https://novixa-omega.vercel.app
-CSRF_TRUSTED_ORIGINS=https://novixa-omega.vercel.app
-TRIAL_DAYS=14
+FRONTEND_URL=https://www.novixaai.site
+CORS_ALLOWED_ORIGINS=https://www.novixaai.site
+CSRF_TRUSTED_ORIGINS=https://www.novixaai.site
+TRIAL_DAYS=30
 TRIAL_REQUIRES_CARD=False
 ```
 
@@ -97,6 +97,27 @@ DATABASE_URL="..." python manage.py shell -c \
 ```
 
 Vercel does not run migrations automatically. Run them on every schema change.
+Phase 2 requires applying at least `operations.0001_initial` and
+`documents.0002_alter_documentjob_job_type` (in addition to earlier apps). From
+`apps/api` with production env loaded:
+
+```bash
+DJANGO_ENV=production .venv/bin/python manage.py migrate --noinput
+```
+
+Post-deploy smoke checks:
+
+- `GET /api/v1/health/` → `status: ok`
+- `GET /api/v1/operations/` and `GET /api/v1/approvals/` → 200 for an authenticated workspace user
+- Web routes: `/operations`, `/approvals`, `/analytics`, `/marketing`, `/workflows/[id]/builder`
+
+### Meta production variables (required for live posting and ad insights)
+
+Set `META_APP_ID`, `META_APP_SECRET`, `FRONTEND_URL=https://www.novixaai.site`
+(redirect URI `https://www.novixaai.site/marketing/callback`), and optionally
+`META_CONFIG_ID`, `META_OAUTH_SCOPES`, `META_GRAPH_VERSION`. Meta App
+Review/Advanced Access, Live mode, and Business Verification must be completed
+in the Meta dashboard before real Pages/Instagram/WhatsApp assets can be used.
 
 ### Deploy
 
@@ -124,7 +145,7 @@ Environment variables (Production and Preview):
 ```
 NEXT_PUBLIC_API_URL=/api/v1
 API_PROXY_TARGET=https://novixa-api.vercel.app
-NEXT_PUBLIC_APP_URL=https://novixa-omega.vercel.app
+NEXT_PUBLIC_APP_URL=https://www.novixaai.site
 NEXT_PUBLIC_DEMO_MODE=false
 ```
 

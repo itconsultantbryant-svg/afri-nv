@@ -37,18 +37,20 @@ import {
   useSocialConnections,
   useSocialPosts,
   useStartMetaOAuth,
+  useUpdateFacebookAd,
 } from "@/features/marketing/hooks/use-marketing";
 import { useMarketingStore } from "@/features/marketing/stores/marketing-store";
 import {
   ASSET_TYPE_LABELS,
   META_SOCIAL_PLATFORMS,
   TONE_LABELS,
+  type FacebookAd,
   type MarketingAssetType,
   type MarketingTone,
   type MetaPlatform,
 } from "@/features/marketing/types";
 import { getErrorMessage } from "@/lib/api/errors";
-import { formatRelative } from "@/lib/utils/format";
+import { formatNumber, formatRelative } from "@/lib/utils/format";
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -514,13 +516,109 @@ function SocialConnectionsPanel() {
   );
 }
 
+function usd(value: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
+}
+
+function FacebookAdCard({ ad }: { ad: FacebookAd }) {
+  const refresh = useRefreshFacebookAd();
+  const update = useUpdateFacebookAd();
+  const [externalId, setExternalId] = useState(ad.externalAdId || ad.metrics.external_ad_id || "");
+  const isLive = ad.metrics.performance === "live";
+  const isUnavailable =
+    ad.metrics.performance === "unavailable" || Boolean(ad.metrics.unavailable_reason);
+
+  return (
+    <li className="border-border bg-card space-y-3 rounded-xl border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-medium">{ad.name}</h3>
+          <Badge variant="secondary">{ad.status}</Badge>
+          {ad.automationEnabled ? <Badge variant="outline">Automation</Badge> : null}
+          <Badge variant={isLive ? "success" : isUnavailable ? "warning" : "secondary"}>
+            {isLive ? "Live Meta metrics" : isUnavailable ? "Metrics unavailable" : "Not synced"}
+          </Badge>
+        </div>
+      </div>
+      <pre className="bg-muted/40 whitespace-pre-wrap rounded-lg p-3 text-sm">{ad.caption}</pre>
+
+      {isLive ? (
+        <div className="text-muted-foreground grid grid-cols-2 gap-2 text-xs sm:grid-cols-6">
+          <span>Reach: {formatNumber(ad.metrics.reach ?? 0)}</span>
+          <span>Impressions: {formatNumber(ad.metrics.impressions ?? 0)}</span>
+          <span>Clicks: {formatNumber(ad.metrics.clicks ?? 0)}</span>
+          <span>Leads: {formatNumber(ad.metrics.leads ?? 0)}</span>
+          <span>Spend: {usd(ad.metrics.spend ?? 0)}</span>
+          <span>Budget used: {ad.metrics.progress ?? 0}%</span>
+        </div>
+      ) : isUnavailable ? (
+        <p
+          role="status"
+          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+        >
+          {ad.metrics.unavailable_reason ||
+            "Live Meta insights are unavailable for this ad. No metrics were fabricated."}
+        </p>
+      ) : (
+        <p className="text-muted-foreground text-xs">
+          Metrics have not been synced from Meta yet. Link the Meta Ads Manager ad ID and refresh to
+          load live insights.
+        </p>
+      )}
+
+      {isLive && ad.metrics.updated_at ? (
+        <p className="text-muted-foreground text-xs">
+          Last synced {formatRelative(ad.metrics.updated_at)}
+        </p>
+      ) : null}
+
+      <div className="border-border flex flex-wrap items-end gap-2 border-t pt-3">
+        <div className="min-w-[220px] flex-1 space-y-1">
+          <Label htmlFor={`ad-external-${ad.id}`} className="text-xs">
+            Meta Ads Manager ad ID
+          </Label>
+          <Input
+            id={`ad-external-${ad.id}`}
+            value={externalId}
+            onChange={(e) => setExternalId(e.target.value)}
+            placeholder="e.g. 120210000000000000"
+          />
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={update.isPending}
+          onClick={() => update.mutate({ id: ad.id, payload: { externalAdId: externalId.trim() } })}
+        >
+          Link ad ID
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={refresh.isPending}
+          onClick={() => refresh.mutate(ad.id)}
+        >
+          {refresh.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          Refresh metrics
+        </Button>
+      </div>
+      <p className="text-muted-foreground text-[11px]">
+        Live reach, clicks, and leads come from Meta Graph insights and require a connected Facebook
+        Page with the ads_read permission.
+      </p>
+    </li>
+  );
+}
+
 function FacebookAdsPanel() {
   const { data = [], isLoading } = useFacebookAds();
   const createAd = useCreateFacebookAd();
-  const refresh = useRefreshFacebookAd();
   const [name, setName] = useState("");
   const [captionPrompt, setCaptionPrompt] = useState("");
   const [target, setTarget] = useState("");
+  const [externalAdId, setExternalAdId] = useState("");
   const [automation, setAutomation] = useState(true);
 
   return (
@@ -537,20 +635,23 @@ function FacebookAdsPanel() {
               targetAudience: target.trim(),
               automationEnabled: automation,
               status: "scheduled",
+              externalAdId: externalAdId.trim() || undefined,
             },
             {
               onSuccess: () => {
                 setName("");
                 setCaptionPrompt("");
                 setTarget("");
+                setExternalAdId("");
               },
             },
           );
         }}
       >
         <p className="text-muted-foreground text-sm">
-          Create caption prompts, schedule ads, automate leads, and track reach, target, and
-          progress in realtime.
+          Generate ad captions with AI and schedule campaigns. Performance metrics are read from
+          Meta Graph only when a Meta ad ID and connected Page token are available; otherwise they
+          are shown as unavailable.
         </p>
         <div className="grid gap-3 md:grid-cols-2">
           <div className="space-y-1.5">
@@ -565,6 +666,18 @@ function FacebookAdsPanel() {
               onChange={(e) => setTarget(e.target.value)}
               placeholder="SMBs in West Africa, 25–45"
             />
+          </div>
+          <div className="space-y-1.5 md:col-span-2">
+            <Label htmlFor="ad-external">Meta Ads Manager ad ID (optional)</Label>
+            <Input
+              id="ad-external"
+              value={externalAdId}
+              onChange={(e) => setExternalAdId(e.target.value)}
+              placeholder="120210000000000000"
+            />
+            <p className="text-muted-foreground text-xs">
+              Needed to fetch live insights from Meta Graph for this ad.
+            </p>
           </div>
         </div>
         <div className="space-y-1.5">
@@ -602,33 +715,7 @@ function FacebookAdsPanel() {
       ) : (
         <ul className="space-y-3">
           {data.map((ad) => (
-            <li key={ad.id} className="border-border bg-card space-y-3 rounded-xl border p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-medium">{ad.name}</h3>
-                  <Badge variant="secondary">{ad.status}</Badge>
-                  {ad.automationEnabled ? <Badge variant="outline">Automation</Badge> : null}
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => refresh.mutate(ad.id)}
-                >
-                  Refresh metrics
-                </Button>
-              </div>
-              <pre className="bg-muted/40 whitespace-pre-wrap rounded-lg p-3 text-sm">
-                {ad.caption}
-              </pre>
-              <div className="text-muted-foreground grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
-                <span>Reach: {ad.metrics.reach ?? 0}</span>
-                <span>Leads: {ad.metrics.leads ?? 0}</span>
-                <span>Clicks: {ad.metrics.clicks ?? 0}</span>
-                <span>Progress: {ad.metrics.progress ?? 0}%</span>
-                <span>Perf: {ad.metrics.performance ?? "—"}</span>
-              </div>
-            </li>
+            <FacebookAdCard key={ad.id} ad={ad} />
           ))}
         </ul>
       )}

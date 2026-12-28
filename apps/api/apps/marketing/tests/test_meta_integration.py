@@ -401,3 +401,132 @@ def test_setup_request_records_pilot_metadata() -> None:
     )
     assert default_request.metadata["pilot_interest"] is False
     assert "pilot_program" not in default_request.metadata
+
+
+@pytest.mark.django_db
+@pytest.mark.integration
+def test_facebook_ad_metrics_refresh_is_honest_and_uses_live_graph(monkeypatch) -> None:
+    from apps.accounts.infrastructure.models import User
+    from apps.marketing.infrastructure.models import FacebookAdCampaign
+    from apps.organizations.infrastructure.models import Organization
+
+    user_dto, org_dto = _actor_and_org("meta-ads@novixa.ai", "meta-ads")
+    user = User.objects.get(pk=user_dto.id)
+    org = Organization.objects.get(pk=org_dto.id)
+    service = get_marketing_service()
+
+    # No Meta ad id -> honest unavailable, no fabricated increments.
+    ad = FacebookAdCampaign.objects.create(
+        organization=org,
+        name="No ad id",
+        caption="Test",
+        metrics={"reach": 0, "leads": 0, "impressions": 0, "clicks": 0, "progress": 0},
+        created_by=user,
+    )
+    unavailable = service.refresh_facebook_ad_metrics(user.id, ad.id)
+    assert unavailable["available"] is False
+    assert "reason" in unavailable
+    ad.refresh_from_db()
+    assert ad.metrics["reach"] == 0
+    assert ad.metrics["clicks"] == 0
+    assert ad.metrics["performance"] == "unavailable"
+    assert ad.metrics["unavailable_reason"]
+
+    connection = SocialConnection.objects.create(
+        organization=org,
+        platform=SocialConnection.Platform.FACEBOOK,
+        account_name="Live Page",
+        account_id="page-1",
+        access_token=encrypt_value("live-token"),
+        status=SocialConnection.Status.CONNECTED,
+    )
+    linked = FacebookAdCampaign.objects.create(
+        organization=org,
+        connection=connection,
+        name="Linked ad",
+        caption="Test",
+        metrics={
+            "reach": 0,
+            "leads": 0,
+            "impressions": 0,
+            "clicks": 0,
+            "progress": 0,
+            "external_ad_id": "ad-123",
+        },
+        created_by=user,
+    )
+
+    captured = {}
+
+    def fake_insights(self, ad_id, access_token=None):
+        captured["ad_id"] = ad_id
+        captured["token"] = access_token
+        return {
+            "ok": True,
+            "empty": False,
+            "metrics": {
+                "impressions": 1000,
+                "reach": 750,
+                "clicks": 45,
+                "leads": 6,
+                "spend": 25.0,
+            },
+        }
+
+    monkeypatch.setattr(MetaGraphClient, "get_ad_insights", fake_insights)
+    live = service.refresh_facebook_ad_metrics(user.id, linked.id)
+    assert captured == {"ad_id": "ad-123", "token": "live-token"}
+    assert live["available"] is True
+    linked.refresh_from_db()
+    assert linked.metrics["impressions"] == 1000
+    assert linked.metrics["reach"] == 750
+    assert linked.metrics["clicks"] == 45
+    assert linked.metrics["leads"] == 6
+    assert linked.metrics["spend"] == 25.0
+    assert linked.metrics["performance"] == "live"
+    assert "unavailable_reason" not in linked.metrics
+
+
+@pytest.mark.django_db
+@pytest.mark.integration
+def test_facebook_ad_update_links_external_id_and_blocks_cross_tenant() -> None:
+    from apps.accounts.infrastructure.models import User
+    from apps.marketing.infrastructure.models import FacebookAdCampaign
+    from apps.organizations.infrastructure.models import Organization
+
+    user_dto, org_dto = _actor_and_org("meta-link@novixa.ai", "meta-link")
+    other_dto, other_org_dto = _actor_and_org("meta-link-other@novixa.ai", "meta-link-other")
+    user = User.objects.get(pk=user_dto.id)
+    org = Organization.objects.get(pk=org_dto.id)
+    other_org = Organization.objects.get(pk=other_org_dto.id)
+    ad = FacebookAdCampaign.objects.create(
+        organization=org,
+        name="Linkable ad",
+        caption="Caption",
+        metrics={"performance": "live", "clicks": 40},
+        created_by=user,
+    )
+
+    client = APIClient()
+    client.force_authenticate(user=user)
+    response = client.patch(
+        f"/api/v1/marketing/facebook/ads/{ad.id}/?organization_id={org.id}",
+        {"external_ad_id": "ad-999", "name": "Linked ad"},
+        format="json",
+    )
+    assert response.status_code == 200, response.data
+    assert response.data["name"] == "Linked ad"
+    assert response.data["metrics"]["external_ad_id"] == "ad-999"
+    assert response.data["metrics"]["performance"] == "pending"
+
+    # Another tenant cannot mutate this ad even when requesting its own org scope.
+    other_user = User.objects.get(pk=other_dto.id)
+    client.force_authenticate(user=other_user)
+    denied = client.patch(
+        f"/api/v1/marketing/facebook/ads/{ad.id}/?organization_id={other_org.id}",
+        {"external_ad_id": "hijack"},
+        format="json",
+    )
+    assert denied.status_code in {403, 404}
+    ad.refresh_from_db()
+    assert ad.metrics["external_ad_id"] == "ad-999"

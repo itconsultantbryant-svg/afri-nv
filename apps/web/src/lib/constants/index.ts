@@ -115,6 +115,7 @@ export const ROUTES = {
   projects: "/projects",
   procurement: "/procurement",
   compliance: "/compliance",
+  operations: "/operations",
   integrations: "/integrations",
   marketing: "/marketing",
   documents: "/documents",
@@ -181,6 +182,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: "Business Operations",
     icon: "Building2",
     items: [
+      { title: "Business Operations", href: ROUTES.operations, icon: "Building2" },
       { title: "Projects & Tasks", href: ROUTES.projects, icon: "FolderKanban" },
       { title: "Procurement & Inventory", href: ROUTES.procurement, icon: "Package" },
       { title: "Human Resources", href: ROUTES.hr, icon: "UserCog" },

@@ -97,6 +97,19 @@ export type PublishChannelResult = {
   detail?: string;
 };
 
+export type FacebookAdMetrics = {
+  reach?: number;
+  leads?: number;
+  impressions?: number;
+  clicks?: number;
+  spend?: number;
+  progress?: number;
+  performance?: string;
+  unavailable_reason?: string;
+  external_ad_id?: string | null;
+  updated_at?: string;
+};
+
 export type FacebookAd = {
   id: string;
   name: string;
@@ -108,17 +121,22 @@ export type FacebookAd = {
   targetAudience: Record<string, unknown>;
   budgetCents: number;
   currency: string;
-  metrics: {
-    reach?: number;
-    leads?: number;
-    impressions?: number;
-    clicks?: number;
-    progress?: number;
-    performance?: string;
-    updated_at?: string;
-  };
+  externalAdId: string;
+  metrics: FacebookAdMetrics;
   createdAt: string;
   updatedAt: string;
+};
+
+export type FacebookAdRefreshResult = {
+  ad: FacebookAd;
+  available: boolean;
+  reason?: string;
+};
+
+export type UpdateFacebookAdInput = {
+  externalAdId?: string;
+  name?: string;
+  status?: string;
 };
 
 export type SocialPost = {
@@ -147,6 +165,7 @@ export type CreateFacebookAdInput = {
   automationEnabled?: boolean;
   scheduledAt?: string;
   status?: string;
+  externalAdId?: string;
 };
 
 export type PublishSocialPostInput = {

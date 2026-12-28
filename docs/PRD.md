@@ -142,17 +142,20 @@ Staff are added by Owner/Admin from **Settings → Team & access** using a real 
 - Authentication: email/password, JWT sessions, Google Sign-In, phone OTP via Winlib SMS, 2FA (TOTP), password reset/change, avatar, session listing/revocation.
 - Organisations, memberships, staff onboarding, RBAC, organisation switcher, onboarding.
 - Dashboard, proactive insights, notifications (in-app, native device notifications, realtime polling).
-- AI Assistant (streaming chat, uploads, model rotation/failover), AI Employees (catalog, tasks, approvals, goals, performance, runs), Command Center.
+- AI Assistant (streaming chat, uploads, model rotation/failover), AI Employees (catalog, tasks, approvals, goals, performance, runs, per-agent memory and permission/tool scopes), Command Center.
+- Unified Approvals Center aggregating finance approval requests, HR leave requests, procurement purchase requests, and AI agent tasks into one queue with source/status filtering, summary counts, and role-checked decisions (owner/admin/approver, maker–checker blocks self-approval).
+- Business Operations module: departments, assets, software licenses, contracts, and business objectives with summary metrics, org isolation, RBAC, and audit logs.
 - Finance & accounting: accounts, periods, journals, income, expenses, budgets, invoices/AR, vendors/bills/AP, petty cash, bank accounts/reconciliation, tax rates, approvals, audit log, trial balance, income statement, balance sheet, cash flow, AI snapshot, finance AI tools.
 - CRM: companies, contacts, leads and conversion, opportunities, pipeline, notes, activities, calls, feedback, client insights, recommendations.
 - Support: channels, tickets, messages, AI replies, assignment, canned responses, stats.
-- Marketing: assets, generation, campaigns, social connections/posts, Facebook ads, setup requests.
+- Marketing: assets, generation, campaigns, social connections/posts, Facebook ads (caption generation/scheduling, optional Meta ad ID linking, live Meta Graph insights refresh or explicit unavailable state), setup requests.
+- Additional department workspaces: HR (employees, leave requests), Projects & Tasks, Procurement & Inventory (vendors, purchase requests, inventory), Compliance & Risk, Integrations Marketplace.
 - Creative Studio: template-based flyer/postcard/brochure/square PNG rendering and AI image generation (OpenRouter).
 - Documents, Knowledge (upload, chunks, RAG chat), Reports, Exports (PDF, DOCX, PPTX).
 - Meetings (Google Meet only), Google Calendar connect/events/reminders, booking links and public booking page.
 - Gmail integration: connect/status, inbox list/search, message read, AI draft, send, reply.
-- Workflows: visual builder node registry, validation, publish, run, run history; Automations runs.
-- Analytics (overview, revenue, MRR, ARR, retention, churn, AI usage, performance, satisfaction; 15s polling on overview).
+- Workflows: visual builder node registry, validation, publish, run, run history; real graph execution from trigger nodes with condition branching (true/false handles), retries, `on_error=continue`, AI generation, in-app notifications, task creation, CRM contact/company create or update, and approval-gated email (sent only after a human approves the queued finance `ApprovalRequest`); HTTP requests are restricted to public http(s) URLs (private/loopback/reserved IPs blocked). Automations runs.
+- Analytics (overview, revenue, MRR, ARR, retention, churn, AI usage, performance, satisfaction; 15s polling on overview): real database values only; missing data returns explicit `available: false`, `null`, or empty series with a reason instead of zeros/fabricated baselines, and revenue/AI series are real 12-month calendar-month buckets from paid invoices and `AiUsageRecord`.
 - Security (audit logs, backups record, security status), Developer (API keys, webhooks).
 - Billing: plans/catalog, 30-day no-card trial, subscriptions, coupons (admin create/toggle, user redeem), usage limits, Winlib mobile money/card payments, manual payment requests, invoices/documents, refunds, webhooks (Winlib + Dodo).
 - Admin console: overview, users, organisations, subscriptions, payments, invoices, manual payments, analytics, AI usage, audit logs, coupons, settings.
@@ -160,13 +163,15 @@ Staff are added by Owner/Admin from **Settings → Team & access** using a real 
 
 ### 6.2 Pending external dependencies
 
-| Item                                            | Status                                                                                 | Unblock action                                                                                                                  |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Google Calendar + Gmail live consent            | Works in Google **Testing** mode with added test users; app not yet published/verified | Publish OAuth consent screen / add test users; Calendar verification 1–4 weeks; Gmail restricted scopes add CASA (weeks–months) |
-| OpenRouter AI image generation                  | Client + endpoint implemented; returns 402                                             | Add OpenRouter credits                                                                                                          |
-| Meta (Facebook/Instagram/WhatsApp) live posting | Verified-local stub; needs credentials                                                 | Provide Graph token, Page ID, Instagram Business ID, WhatsApp phone number ID                                                   |
-| Vercel Git auto-deploy                          | Manual `vercel --prod` is used                                                         | Connect repo/deploy hooks in dashboards                                                                                         |
-| Render legacy service/DB cleanup                | Pending dashboard access                                                               | Remove legacy resources                                                                                                         |
+| Item                                            | Status                                                                                                                     | Unblock action                                                                                                                                                              |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google Calendar + Gmail live consent            | Works in Google **Testing** mode with added test users; app not yet published/verified                                     | Publish OAuth consent screen / add test users; Calendar verification 1–4 weeks; Gmail restricted scopes add CASA (weeks–months)                                              |
+| OpenRouter AI image generation                  | Client + endpoint implemented; returns 402                                                                                 | Add OpenRouter credits                                                                                                                                                      |
+| Meta (Facebook/Instagram/WhatsApp) live posting | OAuth/discovery/posting and ad insights code implemented; pending `META_APP_ID`/`META_APP_SECRET` in Vercel production and Meta review | Set Meta app credentials, add redirect URI `https://www.novixaai.site/marketing/callback`, pass App Review/Advanced Access, switch app to Live, complete Business Verification |
+| Sentry observability                            | DSN/org/project/auth token not configured                                                                                  | Create Sentry project and set `SENTRY_DSN` plus source-map upload secrets if desired                                                                                        |
+| Winlib recurring/stored-method renewals         | Renewal job implemented with 7-day grace; Winlib stored-method auto-charge capability unconfirmed                           | Confirm Winlib recurring charge API/saved payment-method support; otherwise subscriptions move to `past_due` and require manual payment                                       |
+| Vercel Git auto-deploy                          | Manual `vercel --prod` is used                                                                                             | Connect repo/deploy hooks in dashboards                                                                                                                                     |
+| Render legacy service/DB cleanup                | Pending dashboard access                                                                                                   | Remove legacy resources                                                                                                                                                     |
 
 ---
 
@@ -214,23 +219,22 @@ Shared infrastructure lives in `apps/api/infrastructure/` (AI client/quota/image
 ### 7.4 Frontend structure
 
 - `src/app/`: App Router routes (public marketing, auth, dashboard route group, callbacks).
-- `src/features/*`: feature modules (api, hooks, components, types): admin, agents, analytics, assistant, auth, automations, billing, creative, crm, dashboard, developer, documents, email, exports, finance, guides, knowledge, marketing, meetings, organizations, reports, security, settings, support, workflow-builder, workflows.
+- `src/features/*`: feature modules (api, hooks, components, types): admin, agents, analytics, approvals, assistant, auth, automations, billing, compliance, creative, crm, dashboard, developer, documents, email, exports, finance, guides, hr, integrations, knowledge, marketing, meetings, operations, organizations, procurement, projects, reports, security, settings, support, workflow-builder, workflows.
 - `src/components/`: UI primitives (shadcn), layout (grouped sidebar, topbar, mobile nav, footer), providers, shared.
 - `src/lib/`: API client/endpoints/errors, constants (routes, nav groups), formatters, validations.
 
 ### 7.5 Navigation map (sidebar groups)
 
-| Group      | Items                                                                                                   |
-| ---------- | ------------------------------------------------------------------------------------------------------- |
-| Command    | Dashboard, Command Center, AI Employees, Goals                                                          |
-| Finance    | Finance Overview, Accounting, Budgets, Invoices, Vendors & Bills, Petty Cash, Reconciliation, Approvals |
-| Customers  | CRM, Support, Marketing                                                                                 |
-| Workspaces | Human Resources, Operations, Projects, Sales (department workspaces)                                    |
-| Automation | Assistant, Workflows, Automations, Agent Library                                                        |
-| Knowledge  | Knowledge, Documents, Creative Studio, Email, Meetings                                                  |
-| Insights   | Reports, Analytics                                                                                      |
-| Workspace  | Billing, Security, Developer, Settings                                                                  |
-| Staff only | Admin Console                                                                                           |
+| Group                     | Items                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Command                   | Dashboard, Command Center, Approvals, AI Workforce, Goals                                                                |
+| Finance                   | Finance Overview, Accounting, Budgets, Invoices, Vendors & Bills, Petty Cash, Reconciliation                             |
+| Business Operations       | Business Operations, Projects & Tasks, Procurement & Inventory, Human Resources, CRM, Support, Compliance & Risk          |
+| Automation & AI           | Workflows, Automations, Integrations, Assistant, Agent Library                                                            |
+| Communications & Growth   | Marketing, Email, Meetings, Creative Studio                                                                              |
+| Knowledge                 | Knowledge Base, Documents, Reports, Analytics                                                                             |
+| Workspace & Admin         | Billing, Security, Developer, Settings                                                                                    |
+| Staff only                | Admin Console                                                                                                             |
 
 ---
 
@@ -258,6 +262,9 @@ Shared infrastructure lives in `apps/api/infrastructure/` (AI client/quota/image
 | Marketing             | `MarketingAsset`, `Campaign`, `SocialConnection`, `FacebookAdCampaign`, `SocialPost`, `SetupRequest`                                                                                                                                                                                                                        |
 | Meetings / Email      | `CalendarConnection`, `Meeting`, `BookingLink`, `Booking`, `MeetingReminder`, `GmailConnection`                                                                                                                                                                                                                             |
 | Support               | `SupportChannel`, `Ticket`, `TicketMessage`, `CannedResponse`                                                                                                                                                                                                                                                               |
+| Business Operations   | `Department`, `Asset`, `SoftwareLicense`, `Contract`, `BusinessObjective`                                                                                                                                                                                                                                                   |
+| HR / Projects / Procurement / Compliance | `Employee`, `LeaveRequest`, `Project`, `ProjectTask`, `PurchaseRequest`, `InventoryItem`, `StockMovement`, `ComplianceRecord` (per department app)                                                                                                                                       |
+| Integrations          | `IntegrationConnection`, `IntegrationEvent`                                                                                                                                                                                                                                                                                 |
 | Workflows             | `Workflow`, `AutomationRun`                                                                                                                                                                                                                                                                                                 |
 | Platform / Ops        | `Notification`, `AiUsageRecord`, `AuditLog`, `BackupRecord`, `PlatformSetting`, `WebhookEndpoint`, `WebhookDelivery`, `ApiKey`, `PublicEvent`                                                                                                                                                                               |
 
@@ -396,8 +403,8 @@ Requirement IDs are stable references for design, QA, and traceability. Priority
 | MKT-01 | Marketing assets library with CRUD.                                                                                                              | P1       |
 | MKT-02 | AI generation for campaign copy/assets; campaigns with scheduling/status; setup requests.                                                        | P1       |
 | MKT-03 | Social connections and social posts; Instagram two-step media publish; publishing never reports fake success — failures surface truthful errors. | P1       |
-| MKT-04 | Facebook ads campaign records.                                                                                                                   | P2       |
-| MKT-05 | Live Meta publishing requires configured Graph token, Page ID, Instagram Business ID, and WhatsApp phone number ID.                              | P2       |
+| MKT-04 | Facebook ads records with AI caption generation and scheduling; link an optional Meta Ads Manager ad ID via `PATCH /marketing/facebook/ads/<id>/`; refresh calls Meta Graph insights with the connected Facebook token and `ads_read` scope, or returns `available: false` with a reason and leaves metrics unchanged (no fabricated/zeroed data). | P2       |
+| MKT-05 | Live Meta publishing requires configured Graph token/OAuth app, per-org Facebook Page, Instagram Business account, and WhatsApp Business number; failures are reported per channel. | P2       |
 | CRE-01 | Creative Studio renders template assets to PNG: flyer, postcard, brochure, square, with title/subtitle/body/contact/brand/accent.                | P0       |
 | CRE-02 | Creative Studio AI image tab calls `/exports/ai-image/` and displays results/errors.                                                             | P1       |
 | CRE-03 | Export endpoints validate membership and input schema; return downloadable binary content with sensible filenames and MIME types.                | P0       |
@@ -438,8 +445,8 @@ Requirement IDs are stable references for design, QA, and traceability. Priority
 | ID    | Requirement                                                                                                                                                                                    | Priority |
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
 | WF-01 | Workflow CRUD with draft/published states, validation, and run history.                                                                                                                        | P1       |
-| WF-02 | Visual builder supports node types: triggers (`webhook`, `schedule`, `record_created`), condition (`if_else`), actions (`send_email`, `create_task`, `http_request`, `ai_generate`, `notify`). | P1       |
-| WF-03 | Publishing validates graph structure; runs are recorded with status and outputs; sensitive actions respect approval rules.                                                                     | P1       |
+| WF-02 | Visual builder supports node types: triggers (`manual`, `schedule`, `webhook`, `record_created`), conditions (`if_else`, `filter` with True/False handles and field/operator/value config), actions (`ai_generate`, `notify`, `create_task`, `crm`, approval-gated `send_email`, `http_request`). The node inspector edits label/description/config (text, textarea, number, select, JSON). | P1       |
+| WF-03 | Publishing validates graph structure; runs traverse the real graph from trigger/no-incoming nodes, follow true/false branches, retry failed nodes (capped), support `on_error=continue`, record status/outputs, and mark runs FAILED when processing fails. `send_email` queues a finance `ApprovalRequest` (`entity_type=workflow_email`) and sends via email only after human approval; HTTP nodes block non-http(s) and private/loopback/reserved targets. | P1       |
 | WF-04 | Automation runs list/detail and trigger endpoint; runs remain auditable.                                                                                                                       | P1       |
 | WF-05 | Workflow and automation write actions require Owner/Admin; members can run where permitted.                                                                                                    | P1       |
 
@@ -447,8 +454,8 @@ Requirement IDs are stable references for design, QA, and traceability. Priority
 
 | ID     | Requirement                                                                         | Priority |
 | ------ | ----------------------------------------------------------------------------------- | -------- |
-| ANL-01 | Analytics overview refreshes every 15s and on window focus, using real records.     | P0       |
-| ANL-02 | Revenue, MRR, ARR, retention, churn, AI usage, performance, and satisfaction views. | P1       |
+| ANL-01 | Analytics overview refreshes every 15s and on window focus, using real records only. Missing metrics return `available: false`, `null`, or an empty series with a reason; the UI shows explicit empty/unavailable states rather than fabricated values (demo values appear only under explicit demo mode). | P0       |
+| ANL-02 | Paid invoice revenue (12 calendar-month series), MRR, ARR, retention, churn, AI usage (`AiUsageRecord`), automation success, CSAT (rated client feedback), and performance views. Latency is reported unavailable when not instrumented. | P1       |
 | ANL-03 | Public analytics event capture endpoint for anonymous marketing events.             | P2       |
 | SEC-01 | Audit log listing (organisation-scoped) for significant actions; append-only.       | P0       |
 | SEC-02 | Security status endpoint summarising posture; backup records/trigger endpoint.      | P1       |
@@ -508,6 +515,17 @@ Gated by `is_staff` (`AdminGate`) and DRF `IsAdminUser`.
 | PUB-04 | Pricing page lists Solo $19, Business $49, Agency $99 in USD with a Monthly/Yearly toggle (annual $190, $490, $990 — two months free), trial terms, payment methods (card, MTN MoMo, Orange Money where configured), and FAQs. | P0       |
 | PUB-05 | Legal pages: privacy, terms, refund policy; about page; public booking page.                                                                                                                                           | P1       |
 | PUB-06 | Public catalog data is cached briefly and reflects current plan pricing and trial settings.                                                                                                                            | P1       |
+
+### 9.17 Business Operations & Unified Approvals
+
+| ID      | Requirement                                                                                                                                                                                                                                   | Priority |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| OPS-01  | Business Operations workspace with summary metrics and CRUD for departments, assets, software licenses (renewal/seat tracking), contracts, and business objectives; organisation-scoped and soft-deletable.                                    | P1       |
+| OPS-02  | Operations writes require Owner/Admin/Member (or module permission); reads require organisation membership; all mutations are audited.                                                                                                         | P0       |
+| APR-01  | Unified approvals endpoint aggregates finance `ApprovalRequest`, HR `LeaveRequest`, procurement `PurchaseRequest`, and AI `AgentTask` into one list with source/status filters (`GET /approvals/`, `GET /approvals/summary/`).                  | P0       |
+| APR-02  | Unified decisions (`POST /approvals/<source>/<id>/decide/`) require Owner/Admin/Approver, block maker–checker self-approval, route to each module's real service, and preserve backward-compatible module endpoints.                           | P0       |
+| AI-01   | AI agents support per-agent memory CRUD and permission/tool scopes: empty permissions default to `read` + `prepare`, `read` gates record access, `prepare` gates drafting/recording, `execute` gates explicit execute mode, and a non-empty `tools` allowlist restricts tool categories. | P1       |
+| AI-02   | AI task approvals decide linked pending finance approval requests (with role checks), log execution/failure, and never silently complete a task when the underlying finance approval fails.                                                     | P0       |
 
 ---
 
@@ -812,12 +830,23 @@ All endpoints under `/api/v1/`, JSON unless noted, JWT bearer auth except public
 
 ## 20. Roadmap & Open Items
 
+### Phase 2 shipped (in production migration queue)
+
+- Business Operations workspace (`/operations`): departments, assets, licenses, contracts, objectives.
+- Unified Approvals Center (`/approvals`): finance, HR, procurement, AI tasks with role-checked decisions and maker–checker.
+- Real workflow graph execution: branching, retries, notifications, tasks, CRM, AI generation, approval-gated email, SSRF-safe HTTP.
+- AI agent memory and permission/tool scope enforcement; approved AI tasks decide linked finance approvals.
+- Honest analytics (real DB values or explicit unavailable states; 12-month paid-invoice revenue) and honest Meta ad insights with external ad ID linking.
+- Workflow builder node palette, True/False condition handles, and config inspector.
+
 ### Immediate / operational
 
-1. Add Google test users or publish OAuth consent screen; submit Calendar verification and Gmail/CASA verification.
-2. Add OpenRouter credits and verify AI image generation live.
-3. Connect Vercel Git auto-deploy; decommission legacy Render service/DB.
-4. Provide Meta credentials to enable live social/WhatsApp publishing.
+1. Set `META_APP_ID`/`META_APP_SECRET` in Vercel production, add redirect URI `https://www.novixaai.site/marketing/callback`, complete Meta App Review/Advanced Access, switch Live mode, Business Verification.
+2. Add Google test users or publish OAuth consent screen; submit Calendar verification and Gmail/CASA verification.
+3. Add OpenRouter credits and verify AI image generation live.
+4. Configure Sentry DSN/org/project/auth token and verify events/source maps.
+5. Confirm Winlib recurring/stored-method renewals; otherwise keep manual payment follow-up for `past_due`.
+6. Connect Vercel Git auto-deploy; decommission legacy Render service/DB.
 
 ### Near-term enhancements
 
@@ -831,8 +860,8 @@ All endpoints under `/api/v1/`, JSON unless noted, JWT bearer auth except public
 
 - Multi-currency reporting for customer finance (Novixa billing stays USD).
 - Advanced reconciliation auto-matching rules and bank feed imports.
-- Richer workflow node library (finance actions, CRM actions with approvals).
-- Deeper HR/Projects department workspaces with templates.
+- Richer workflow node library (finance actions, approval-gated CRM deletes, etc.).
+- Deeper HR/Projects/Procurement/Compliance templates and cross-module automations.
 - Mobile/PWA installable experience with push notifications (iOS web push).
 
 ---
@@ -843,7 +872,7 @@ All endpoints under `/api/v1/`, JSON unless noted, JWT bearer auth except public
 
 - **Public:** `/` (landing), `/pricing`, `/about`, `/privacy`, `/terms`, `/refund-policy`, `/book/[slug]`
 - **Auth:** `/login`, `/register`, `/forgot-password`, `/reset-password`, `/verify-email`, `/two-factor`, `/invite`, `/onboarding`, `/auth/callback/google`, `/auth/callback/github`, `/calendar/callback`
-- **Dashboard:** `/dashboard`, `/command-center`, `/ai-employees`, `/goals`, `/agents`, `/assistant`, `/finance`, `/finance/accounting`, `/budgets`, `/invoices`, `/vendors`, `/petty-cash`, `/reconciliation`, `/approvals`, `/crm`, `/support`, `/marketing`, `/creative`, `/departments/[department]`, `/workflows`, `/workflows/[id]`, `/workflows/[id]/builder`, `/automations`, `/knowledge`, `/documents`, `/email`, `/meetings`, `/reports`, `/analytics`, `/billing`, `/billing/checkout/[sessionId]`, `/security`, `/developer`, `/settings`, `/admin`
+- **Dashboard:** `/dashboard`, `/command-center`, `/ai-employees`, `/goals`, `/agents`, `/assistant`, `/operations`, `/finance`, `/finance/accounting`, `/budgets`, `/invoices`, `/vendors`, `/petty-cash`, `/reconciliation`, `/approvals`, `/crm`, `/support`, `/marketing`, `/marketing/callback`, `/creative`, `/hr`, `/projects`, `/procurement`, `/compliance`, `/integrations`, `/departments/[department]`, `/workflows`, `/workflows/[id]`, `/workflows/[id]/builder`, `/automations`, `/knowledge`, `/documents`, `/email`, `/meetings`, `/reports`, `/analytics`, `/billing`, `/billing/checkout/[sessionId]`, `/security`, `/developer`, `/settings`, `/admin`
 
 ### 21.2 Key environment variables (reference)
 
@@ -858,7 +887,8 @@ All endpoints under `/api/v1/`, JSON unless noted, JWT bearer auth except public
 | Google     | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET`                                                                                                                                                                                                                                                                   |
 | GitHub     | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`                                                                                                                                                                                                                                                                                                                                 |
 | Email/SMTP | `EMAIL_HOST*`, `DEFAULT_FROM_EMAIL`, `SETUP_NOTIFICATION_EMAIL`                                                                                                                                                                                                                                                                                                                        |
-| Meta       | `META_GRAPH_ACCESS_TOKEN`, `META_WHATSAPP_PHONE_NUMBER_ID`, `META_WHATSAPP_DEFAULT_TO`                                                                                                                                                                                                                                                                                                 |
+| Meta       | `META_APP_ID`, `META_APP_SECRET`, `META_OAUTH_REDIRECT_URI`, `META_CONFIG_ID`, `META_OAUTH_SCOPES`, `META_GRAPH_ACCESS_TOKEN`, `META_WHATSAPP_PHONE_NUMBER_ID`, `META_WHATSAPP_DEFAULT_TO`, `META_GRAPH_VERSION`                                                                                                                                                                     |
+| Observability | `SENTRY_DSN`, `SENTRY_ENVIRONMENT`                                                                                                                                                                                                                                                                                                                                              |
 
 ### 21.3 Glossary
 

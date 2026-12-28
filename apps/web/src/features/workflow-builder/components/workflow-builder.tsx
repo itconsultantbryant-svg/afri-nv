@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -14,7 +14,7 @@ import {
   type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { ArrowLeft, CheckCircle2, Play, Rocket, Save } from "lucide-react";
+import { ArrowLeft, CheckCircle2, GitBranch, Play, Rocket, Save } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/shared/empty-state";
 import { WorkflowNode } from "@/features/workflow-builder/components/workflow-node";
 import { NodePalette } from "@/features/workflow-builder/components/node-palette";
+import { NodeInspector } from "@/features/workflow-builder/components/node-inspector";
 import {
   usePublishWorkflow,
   useRunWorkflow,
@@ -29,14 +30,15 @@ import {
   useValidateWorkflow,
   useWorkflowDetail,
 } from "@/features/workflow-builder/hooks/use-workflow-builder";
-import type {
-  PaletteItem,
-  WorkflowDefinition,
-  WorkflowFlowEdge,
-  WorkflowFlowNode,
+import {
+  NODE_DEFAULT_CONFIG,
+  type PaletteItem,
+  type WorkflowDefinition,
+  type WorkflowFlowEdge,
+  type WorkflowFlowNode,
+  type WorkflowNodeData,
 } from "@/features/workflow-builder/types";
 import { ROUTES } from "@/lib/constants";
-import { GitBranch } from "lucide-react";
 
 const nodeTypes: NodeTypes = {
   workflow: WorkflowNode,
@@ -55,19 +57,50 @@ export function WorkflowBuilder({ workflowId }: WorkflowBuilderProps) {
 
   const [nodes, setNodes, onNodesChange] = useNodesState<WorkflowFlowNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<WorkflowFlowEdge>([]);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   useEffect(() => {
     if (data?.definition) {
-      setNodes(data.definition.nodes);
-      setEdges(data.definition.edges);
+      setNodes(
+        (data.definition.nodes ?? []).map((node) => ({
+          ...node,
+          type: node.type ?? "workflow",
+          data: {
+            ...node.data,
+            config:
+              node.data.config && typeof node.data.config === "object" ? node.data.config : {},
+          },
+        })),
+      );
+      setEdges(data.definition.edges ?? []);
+      setSelectedNodeId(null);
     }
   }, [data, setNodes, setEdges]);
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      setEdges((eds) => addEdge({ ...connection, animated: true }, eds));
+      const sourceNode = nodes.find((node) => node.id === connection.source);
+      const branchLabel =
+        connection.sourceHandle === "true"
+          ? "True"
+          : connection.sourceHandle === "false"
+            ? "False"
+            : undefined;
+      const isCondition =
+        sourceNode?.data.kind === "condition" ||
+        ["if", "if_else", "filter", "condition"].includes(sourceNode?.data.subtype ?? "");
+      setEdges((eds) =>
+        addEdge(
+          {
+            ...connection,
+            animated: true,
+            label: isCondition ? branchLabel : undefined,
+          },
+          eds,
+        ),
+      );
     },
-    [setEdges],
+    [nodes, setEdges],
   );
 
   const currentDefinition = useMemo<WorkflowDefinition>(
@@ -82,24 +115,56 @@ export function WorkflowBuilder({ workflowId }: WorkflowBuilderProps) {
   const handleAdd = useCallback(
     (item: PaletteItem) => {
       const id = `${item.kind}-${Date.now()}`;
+      const defaultConfig = {
+        ...(NODE_DEFAULT_CONFIG[item.subtype] ?? {}),
+        ...(item.defaultConfig ?? {}),
+      };
       const node: WorkflowFlowNode = {
         id,
         type: "workflow",
         position: {
-          x: 120 + (nodes.length % 4) * 200,
-          y: 80 + Math.floor(nodes.length / 4) * 120,
+          x: 120 + (nodes.length % 4) * 220,
+          y: 80 + Math.floor(nodes.length / 4) * 140,
         },
         data: {
           label: item.label,
           kind: item.kind,
           subtype: item.subtype,
           description: item.description,
+          config: defaultConfig,
         },
       };
       setNodes((prev) => [...prev, node]);
+      setSelectedNodeId(id);
     },
     [nodes.length, setNodes],
   );
+
+  const selectedNode = useMemo(
+    () => nodes.find((node) => node.id === selectedNodeId) ?? null,
+    [nodes, selectedNodeId],
+  );
+
+  const updateSelectedNode = useCallback(
+    (patch: Partial<WorkflowNodeData>) => {
+      if (!selectedNodeId) return;
+      setNodes((prev) =>
+        prev.map((node) =>
+          node.id === selectedNodeId ? { ...node, data: { ...node.data, ...patch } } : node,
+        ),
+      );
+    },
+    [selectedNodeId, setNodes],
+  );
+
+  const deleteSelectedNode = useCallback(() => {
+    if (!selectedNodeId) return;
+    setNodes((prev) => prev.filter((node) => node.id !== selectedNodeId));
+    setEdges((prev) =>
+      prev.filter((edge) => edge.source !== selectedNodeId && edge.target !== selectedNodeId),
+    );
+    setSelectedNodeId(null);
+  }, [selectedNodeId, setNodes, setEdges]);
 
   if (isLoading) {
     return (
@@ -186,6 +251,8 @@ export function WorkflowBuilder({ workflowId }: WorkflowBuilderProps) {
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
+              onNodeClick={(_event, node) => setSelectedNodeId(node.id)}
+              onPaneClick={() => setSelectedNodeId(null)}
               nodeTypes={nodeTypes}
               fitView
               proOptions={{ hideAttribution: true }}
@@ -195,6 +262,15 @@ export function WorkflowBuilder({ workflowId }: WorkflowBuilderProps) {
               <MiniMap pannable zoomable />
             </ReactFlow>
           </div>
+          {selectedNode ? (
+            <NodeInspector
+              key={selectedNode.id}
+              nodeId={selectedNode.id}
+              data={selectedNode.data}
+              onChange={updateSelectedNode}
+              onDelete={deleteSelectedNode}
+            />
+          ) : null}
         </div>
       </div>
     </ReactFlowProvider>
