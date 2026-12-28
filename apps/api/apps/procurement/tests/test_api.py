@@ -25,6 +25,9 @@ def _tenant(email: str, slug: str):
 @pytest.mark.integration
 def test_purchase_request_approval_and_inventory_movements() -> None:
     _, org, client = _tenant("proc@novixa.ai", "proc-org")
+    empty_summary = client.get(f"/api/v1/procurement/summary/?organization_id={org.id}")
+    assert empty_summary.status_code == status.HTTP_200_OK
+    assert empty_summary.data["inventory_value"] == "0.00"
     pr = client.post(
         "/api/v1/procurement/requests/",
         {

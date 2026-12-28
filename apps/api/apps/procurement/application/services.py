@@ -245,7 +245,8 @@ class ProcurementService:
         items = InventoryItem.objects.filter(organization_id=organization_id, is_active=True)
         pending = requests.filter(status=PurchaseRequest.Status.PENDING)
         value = sum(
-            (item.quantity or Decimal("0")) * (item.unit_cost or Decimal("0")) for item in items
+            ((item.quantity or Decimal("0")) * (item.unit_cost or Decimal("0")) for item in items),
+            Decimal("0.00"),
         )
         return {
             "purchase_requests": requests.count(),
