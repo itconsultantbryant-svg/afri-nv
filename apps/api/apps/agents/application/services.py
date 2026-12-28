@@ -476,7 +476,39 @@ class AgentService:
                         "read_only": read_only,
                     },
                 )
-                task.result = output
+                # Structure the LLM output into a clear answer.
+                # The body may contain reasoned text, conclusions, or tool results.
+                # Extract the primary helpful answer or the full body if no clear
+                # conclusion is apparent.
+                if output and output.strip():
+                    # Try to find a sentence that looks like a conclusion or answer.
+                    lines = [line.strip() for line in output.strip().splitlines() if line.strip()]
+                    # Heuristic: take the last non-empty line, or the longest line,
+                    # or the first sentence if very short.
+                    if lines:
+                        # Filter out lines that are clearly system prompts or markers
+                        meaningful = [
+                            item
+                            for item in lines
+                            if not item.startswith("[")
+                            and not item.startswith("---")
+                            and len(item) > 5
+                        ]
+                        if meaningful:
+                            # Pick the line that seems most like a conclusion:
+                            # - longest line that doesn't look like a marker
+                            # - or the last meaningful line
+                            best = meaningful[-1]
+                            # If the last line is very long, maybe the first is the conclusion
+                            if len(best) > 300:
+                                best = meaningful[0] if meaningful else output.strip()
+                            task.result = best.strip()
+                        else:
+                            task.result = output.strip()
+                    else:
+                        task.result = output.strip()
+                else:
+                    task.result = ""
                 task.progress = 100
                 task.status = AgentTask.Status.COMPLETED
                 task.completed_at = timezone.now()

@@ -15,6 +15,7 @@ from apps.billing.infrastructure.dependencies import get_billing_service
 from apps.billing.infrastructure.models import Invoice
 from apps.billing.interfaces.serializers.serializers import (
     AttachCardSerializer,
+    CancelSubscriptionSerializer,
     CheckoutSerializer,
     CouponRedeemSerializer,
     CouponValidateSerializer,
@@ -24,9 +25,11 @@ from apps.billing.interfaces.serializers.serializers import (
     OnlinePaymentCreateSerializer,
     PlanSerializer,
     PortalSerializer,
+    ReactivateSubscriptionSerializer,
     RefundSerializer,
     StartTrialSerializer,
     SubscriptionSerializer,
+    UpdatePaymentMethodSerializer,
     UsageLimitUpdateSerializer,
     UsageSerializer,
 )
@@ -388,3 +391,51 @@ class ManualPaymentSubmitView(APIView):
                 notes=data.get("notes", ""),
             )
         )
+
+
+class UpdatePaymentMethodView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(request=UpdatePaymentMethodSerializer, tags=["billing"])
+    def post(self, request: Request) -> Response:
+        serializer = UpdatePaymentMethodSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        sub = get_billing_service().update_payment_method(
+            request.user.id,
+            data["organization_id"],
+            payment_method_ref=data["payment_method_ref"],
+            card_last4=data.get("card_last4", ""),
+            card_brand=data.get("card_brand", ""),
+        )
+        return Response(SubscriptionSerializer(sub).data)
+
+
+class CancelSubscriptionView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(request=CancelSubscriptionSerializer, tags=["billing"])
+    def post(self, request: Request) -> Response:
+        serializer = CancelSubscriptionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        result = get_billing_service().cancel_subscription(
+            request.user.id,
+            data["organization_id"],
+        )
+        return Response(result)
+
+
+class ReactivateSubscriptionView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(request=ReactivateSubscriptionSerializer, tags=["billing"])
+    def post(self, request: Request) -> Response:
+        serializer = ReactivateSubscriptionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        result = get_billing_service().reactivate_subscription(
+            request.user.id,
+            data["organization_id"],
+        )
+        return Response(result)

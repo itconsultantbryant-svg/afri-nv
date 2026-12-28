@@ -40,6 +40,9 @@ class KnowledgeConversationDTO:
     organization_id: UUID
     user_id: UUID
     title: str
+    kind: str = "general"
+    model: str = ""
+    preview: str = ""
     created_at: datetime
     updated_at: datetime
 

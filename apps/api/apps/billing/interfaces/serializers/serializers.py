@@ -150,3 +150,18 @@ class CouponRedeemSerializer(serializers.Serializer):
     organization_id = serializers.UUIDField()
     code = serializers.CharField(max_length=64)
     plan_code = serializers.CharField(max_length=64)
+
+
+class UpdatePaymentMethodSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    payment_method_ref = serializers.CharField(max_length=255)
+    card_last4 = serializers.CharField(required=False, allow_blank=True, max_length=4, default="")
+    card_brand = serializers.CharField(required=False, allow_blank=True, max_length=32, default="")
+
+
+class CancelSubscriptionSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+
+
+class ReactivateSubscriptionSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()

@@ -143,6 +143,7 @@ class AssistantService:
         return SendMessageResultDTO(
             user_message=self._message_dto(user_message),
             assistant_message=self._message_dto(assistant_message),
+            conversation=self._conversation_dto(conversation),
         )
 
     def upload(self, actor_id: UUID, uploaded: UploadedFile) -> UploadResultDTO:
@@ -295,6 +296,9 @@ class AssistantService:
             organization_id=c.organization_id,
             user_id=c.user_id,
             title=c.title,
+            kind=c.kind,
+            model=c.model,
+            preview=c.preview,
             created_at=c.created_at,
             updated_at=c.updated_at,
         )

@@ -273,6 +273,7 @@ class KnowledgeService:
             user_message=self._message_dto(user_message),
             assistant_message=self._message_dto(assistant_message),
             citations=citations,
+            conversation=self._knowledge_conversation_dto(conversation),
         )
 
     def _retrieve_chunks(
@@ -369,4 +370,17 @@ class KnowledgeService:
             content=m.content,
             citations=m.citations or [],
             created_at=m.created_at,
+        )
+
+    def _knowledge_conversation_dto(self, conversation) -> KnowledgeConversationDTO:
+        return KnowledgeConversationDTO(
+            id=conversation.id,
+            organization_id=conversation.organization_id,
+            user_id=conversation.user_id,
+            title=conversation.title,
+            kind=conversation.kind,
+            model=conversation.model,
+            preview=conversation.preview,
+            created_at=conversation.created_at,
+            updated_at=conversation.updated_at,
         )

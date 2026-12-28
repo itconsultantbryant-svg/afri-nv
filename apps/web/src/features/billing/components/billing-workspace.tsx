@@ -28,6 +28,7 @@ import {
 import {
   useAttachCard,
   useCheckout,
+  useStartTrial,
   useCreateManualPayment,
   useInitiateOnlinePayment,
   useInvoices,
@@ -96,6 +97,7 @@ export function BillingWorkspace() {
   const createPayment = useCreateManualPayment();
   const attachCard = useAttachCard();
   const checkout = useCheckout();
+  const startTrial = useStartTrial();
   const initiateOnline = useInitiateOnlinePayment();
   const queryClient = useQueryClient();
 
@@ -184,9 +186,7 @@ export function BillingWorkspace() {
 
   const usdAmountLabel = useMemo(() => {
     if (!selectedPlan) return "";
-    return formatMoney(
-      selectedPlan.amountCents ?? Math.round(selectedPlan.priceMonthly * 100),
-    );
+    return formatMoney(selectedPlan.amountCents ?? Math.round(selectedPlan.priceMonthly * 100));
   }, [selectedPlan]);
 
   const onlineAmountLabel = useMemo(() => {
@@ -350,9 +350,7 @@ export function BillingWorkspace() {
                   : subscription.planInterval === "month"
                     ? " · billed monthly"
                     : ""}
-                {subscription.lastRenewalError
-                  ? ` · ${subscription.lastRenewalError}`
-                  : ""}
+                {subscription.lastRenewalError ? ` · ${subscription.lastRenewalError}` : ""}
                 {` · ${subscription.seats} seats`}
                 {subscription.cancelAtPeriodEnd ? " · Cancels at period end" : ""}
               </p>
@@ -426,20 +424,7 @@ export function BillingWorkspace() {
                       disabled={current || plan.id === "enterprise" || checkout.isPending}
                       onClick={() => {
                         if (plan.id === "enterprise") return;
-                        checkout.mutate(
-                          { planId: plan.id },
-                          {
-                            onSuccess: (result) => {
-                              if (result.url) {
-                                window.location.href = result.url;
-                                return;
-                              }
-                              toast.success(
-                                "Trial started — add a card before it ends to keep auto-renewal on.",
-                              );
-                            },
-                          },
-                        );
+                        startTrial.mutate(plan.id);
                       }}
                     >
                       {current

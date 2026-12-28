@@ -38,6 +38,9 @@ class ConversationSerializer(serializers.Serializer):
                 "organization_id": str(instance.organization_id),
                 "user_id": str(instance.user_id),
                 "title": instance.title,
+                "kind": instance.kind,
+                "model": instance.model,
+                "preview": instance.preview,
                 "created_at": instance.created_at,
                 "updated_at": instance.updated_at,
             }

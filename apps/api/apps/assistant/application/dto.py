@@ -51,6 +51,7 @@ class MessageDTO:
 class SendMessageResultDTO:
     user_message: MessageDTO
     assistant_message: MessageDTO
+    conversation: ConversationDTO | None = None
 
 
 @dataclass(slots=True)

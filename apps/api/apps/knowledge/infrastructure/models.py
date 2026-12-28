@@ -105,12 +105,28 @@ class KnowledgeConversation(BaseModel):
         related_name="knowledge_conversations",
     )
     title = models.CharField(max_length=255, blank=True, default="New conversation")
+    kind = models.CharField(
+        max_length=64,
+        default="general",
+        help_text="Conversation kind: general, planning, analysis, create, etc.",
+    )
+    model = models.CharField(
+        max_length=128,
+        blank=True,
+        help_text="LLM model used for this conversation",
+    )
+    preview = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text="Preview/summary of the conversation for UI listing",
+    )
 
     class Meta:
         db_table = "knowledge_conversation"
         ordering = ("-updated_at",)
         indexes = [
             models.Index(fields=["organization", "user"]),
+            models.Index(fields=["kind"]),
         ]
 
     def __str__(self) -> str:

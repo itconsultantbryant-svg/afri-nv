@@ -4,6 +4,7 @@ from django.urls import path
 
 from apps.billing.interfaces.api.views import (
     AttachCardView,
+    CancelSubscriptionView,
     CheckoutView,
     CouponRedeemView,
     CouponValidateView,
@@ -18,9 +19,11 @@ from apps.billing.interfaces.api.views import (
     PlanListView,
     PortalView,
     PublicCatalogView,
+    ReactivateSubscriptionView,
     RefundView,
     StartTrialView,
     SubscriptionView,
+    UpdatePaymentMethodView,
     UsageLimitsView,
     UsageView,
     WinlibWebhookView,
@@ -35,6 +38,13 @@ urlpatterns = [
     path("subscription/", SubscriptionView.as_view(), name="subscription"),
     path("checkout/", CheckoutView.as_view(), name="checkout"),
     path("attach-card/", AttachCardView.as_view(), name="attach-card"),
+    path("update-payment-method/", UpdatePaymentMethodView.as_view(), name="update-payment-method"),
+    path("cancel-subscription/", CancelSubscriptionView.as_view(), name="cancel-subscription"),
+    path(
+        "reactivate-subscription/",
+        ReactivateSubscriptionView.as_view(),
+        name="reactivate-subscription",
+    ),
     path("portal/", PortalView.as_view(), name="portal"),
     path("invoices/", InvoiceListView.as_view(), name="invoices"),
     path(

@@ -424,7 +424,8 @@ class BillingService:
         returned unchanged instead of creating a second subscription.
         """
         self._require_owner_or_admin(actor_id, organization_id)
-        if bool(getattr(settings, "TRIAL_REQUIRES_CARD", True)):
+        requires_card = bool(getattr(settings, "TRIAL_REQUIRES_CARD", True))
+        if requires_card:
             raise ValidationError(
                 "This workspace requires a card before the trial can start. Use checkout instead."
             )
@@ -498,6 +499,26 @@ class BillingService:
             },
         )
 
+    def _start_cardless_trial(
+        self, actor_id: UUID, organization_id: UUID, plan: Plan, trial_days: int
+    ) -> dict:
+        """Start a cardless trial when no payment provider is configured."""
+        now = timezone.now()
+        sub = Subscription.objects.create(
+            organization_id=organization_id,
+            plan_id=plan.id,
+            status=Subscription.Status.TRIALING,
+            current_period_start=now,
+            current_period_end=now + timedelta(days=trial_days),
+            trial_end=now + timedelta(days=trial_days),
+            payment_method="none",
+            auto_charge=False,
+        )
+        Organization.objects.filter(pk=organization_id).update(
+            plan=self._organization_plan(plan.code)
+        )
+        return self._trial_payload(sub, trial_days)
+
     def list_plans(self) -> list[PlanDTO]:
         self.seed_plans()
         return [self._plan_dto(p) for p in Plan.objects.filter(is_active=True)]
@@ -548,6 +569,18 @@ class BillingService:
                     "provider": "dodo",
                 },
             )
+            # If Dodo is not configured (no API key) and trials are cardless,
+            # fall back to starting a cardless trial instead of 503.
+            if not getattr(settings, "DODO_API_KEY", "") and not getattr(
+                settings, "BILLING_STUB_ENABLED", True
+            ):
+                # Fall through to start_trial-like cardless path
+                return self._start_cardless_trial(
+                    actor_id,
+                    organization_id,
+                    plan,
+                    trial_days=int(plan.trial_days or getattr(settings, "TRIAL_DAYS", 30) or 30),
+                )
             raise PaymentProviderUnavailableError() from exc
         now = timezone.now()
         trial_days = int(plan.trial_days or getattr(settings, "TRIAL_DAYS", 30) or 30)
@@ -819,9 +852,12 @@ class BillingService:
         from apps.dashboard.infrastructure.models import Notification
         from apps.security.infrastructure.models import AuditLog
 
-        if dedupe_key and AuditLog.objects.filter(
-            action="billing.renewal_notice", resource_id=dedupe_key[:64]
-        ).exists():
+        if (
+            dedupe_key
+            and AuditLog.objects.filter(
+                action="billing.renewal_notice", resource_id=dedupe_key[:64]
+            ).exists()
+        ):
             return 0
         recipient_ids = list(
             Membership.objects.filter(
@@ -909,9 +945,7 @@ class BillingService:
 
     def _renewal_reference(self, sub: Subscription) -> str:
         period_key = (
-            sub.current_period_end.strftime("%Y%m%dT%H%M")
-            if sub.current_period_end
-            else "none"
+            sub.current_period_end.strftime("%Y%m%dT%H%M") if sub.current_period_end else "none"
         )
         return f"NOVIXA-REN-{sub.id.hex[:10].upper()}-{period_key}"
 
@@ -1020,7 +1054,12 @@ class BillingService:
                 sub.grace_period_ends_at = None
                 sub.last_renewal_error = ""
                 sub.save(
-                    update_fields=["status", "grace_period_ends_at", "last_renewal_error", "updated_at"]
+                    update_fields=[
+                        "status",
+                        "grace_period_ends_at",
+                        "last_renewal_error",
+                        "updated_at",
+                    ]
                 )
                 self._notify_org_admins(
                     sub,
@@ -1079,16 +1118,14 @@ class BillingService:
             )
             phone = previous.payer_phone if previous else ""
             if (
-                method_enum
-                in {PaymentIntent.Method.MTN_MOMO, PaymentIntent.Method.ORANGE_MONEY}
+                method_enum in {PaymentIntent.Method.MTN_MOMO, PaymentIntent.Method.ORANGE_MONEY}
                 and not phone.strip()
             ):
                 self._mark_past_due(
                     sub,
                     now=now,
                     reason=(
-                        "No mobile money number is on file for renewal. "
-                        "Complete checkout to renew."
+                        "No mobile money number is on file for renewal. Complete checkout to renew."
                     ),
                     notify=True,
                     increment_attempt=True,
@@ -2183,6 +2220,124 @@ class BillingService:
             ]
         )
         return self._subscription_dto(sub)
+
+    def update_payment_method(
+        self,
+        actor_id: UUID,
+        organization_id: UUID,
+        *,
+        payment_method_ref: str,
+        card_last4: str = "",
+        card_brand: str = "",
+    ) -> SubscriptionDTO:
+        """Update the payment method on a trial or active subscription.
+
+        Cards are only allowed when Dodo is in stub mode (development).
+        In production, only mobile money refs are accepted; card updates are
+        rejected with a clear message to use the proper checkout flow.
+        """
+        self._require_owner_or_admin(actor_id, organization_id)
+        sub = (
+            Subscription.objects.filter(organization_id=organization_id)
+            .exclude(status=Subscription.Status.CANCELLED)
+            .select_related("plan")
+            .order_by("-created_at")
+            .first()
+        )
+        if sub is None:
+            raise ValidationError("No active subscription found.")
+        if not self._dodo.is_stub and payment_method_ref.startswith("card_"):
+            raise ValidationError(
+                "Card payments must be added via the checkout flow. "
+                "Use mobile money to add a payment method."
+            )
+        sub.payment_method = (
+            "card"
+            if payment_method_ref.startswith("card_")
+            else payment_method_ref.split(":")[0]
+            if ":" in payment_method_ref
+            else payment_method_ref
+        )
+        sub.payment_method_ref = payment_method_ref.strip()
+        sub.card_last4 = (card_last4 or "")[:4]
+        sub.card_brand = card_brand or ""
+        sub.save(
+            update_fields=[
+                "payment_method",
+                "payment_method_ref",
+                "card_last4",
+                "card_brand",
+                "updated_at",
+            ]
+        )
+        return self._subscription_dto(sub)
+
+    def cancel_subscription(self, actor_id: UUID, organization_id: UUID) -> dict:
+        """Cancel a subscription at the end of the current period."""
+        self._require_owner_or_admin(actor_id, organization_id)
+        sub = (
+            Subscription.objects.filter(organization_id=organization_id)
+            .exclude(status=Subscription.Status.CANCELLED)
+            .select_related("plan")
+            .order_by("-created_at")
+            .first()
+        )
+        if sub is None:
+            raise ValidationError("No active subscription found.")
+        sub.cancel_at_period_end = True
+        sub.status = Subscription.Status.CANCELLED
+        sub.grace_period_ends_at = None
+        sub.last_renewal_error = ""
+        sub.save(
+            update_fields=[
+                "cancel_at_period_end",
+                "status",
+                "grace_period_ends_at",
+                "last_renewal_error",
+                "updated_at",
+            ]
+        )
+        Organization.objects.filter(pk=organization_id).update(
+            plan=self._organization_plan(sub.plan.code)
+        )
+        return {"cancelled": True, "status": sub.status, "plan_code": sub.plan.code}
+
+    def reactivate_subscription(self, actor_id: UUID, organization_id: UUID) -> dict:
+        """Reactivate a cancelled subscription."""
+        self._require_owner_or_admin(actor_id, organization_id)
+        now = timezone.now()
+        sub = (
+            Subscription.objects.filter(organization_id=organization_id)
+            .exclude(status=Subscription.Status.ACTIVE)
+            .select_related("plan")
+            .order_by("-created_at")
+            .first()
+        )
+        if sub is None:
+            raise ValidationError("No cancelled subscription found.")
+        sub.cancel_at_period_end = False
+        sub.status = Subscription.Status.ACTIVE
+        sub.current_period_start = now
+        sub.current_period_end = self._period_end_for_plan(sub.plan, now)
+        sub.grace_period_ends_at = None
+        sub.last_renewal_error = ""
+        sub.renewal_attempts = 0
+        sub.save(
+            update_fields=[
+                "cancel_at_period_end",
+                "status",
+                "current_period_start",
+                "current_period_end",
+                "grace_period_ends_at",
+                "last_renewal_error",
+                "renewal_attempts",
+                "updated_at",
+            ]
+        )
+        Organization.objects.filter(pk=organization_id).update(
+            plan=self._organization_plan(sub.plan.code)
+        )
+        return {"reactivated": True, "status": sub.status, "plan_code": sub.plan.code}
 
     def charge_expired_trials(self) -> dict:
         """

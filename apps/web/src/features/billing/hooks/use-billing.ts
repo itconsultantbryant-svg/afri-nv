@@ -44,7 +44,7 @@ export const billingKeys = {
   usageLimits: (orgId: string | null) => [...billingKeys.all, "usage-limits", orgId] as const,
 };
 
-function useOrgId() {
+export function useOrgId() {
   const storeId = useOrganizationsStore((s) => s.activeOrganizationId);
   const authOrgId = useAuthStore((s) => s.organization?.id ?? null);
   return storeId ?? authOrgId;
