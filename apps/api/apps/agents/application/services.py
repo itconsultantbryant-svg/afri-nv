@@ -14,7 +14,7 @@ from apps.agents.domain.entities import (
     DEFAULT_PROMPTS,
 )
 from apps.agents.domain.exceptions import AgentNotFoundError
-from apps.agents.infrastructure.models import Agent, AgentRun, AgentTask, Goal
+from apps.agents.infrastructure.models import Agent, AgentRun, AgentTask, AIActivity, Goal
 from apps.finance.application.services import FinanceService
 from apps.organizations.domain.exceptions import NotOrganizationMemberError
 from apps.organizations.domain.repositories import AbstractMembershipRepository
@@ -323,6 +323,9 @@ class AgentService:
         task.started_at = task.started_at or timezone.now()
         task.save(update_fields=["status", "started_at", "updated_at"])
         log = list(task.execution_log or [])
+        metadata = dict(task.metadata or {})
+        mode = str(metadata.get("mode") or "auto")
+        read_only = mode in {"ask", "analyze"}
         try:
             routed = self._route(
                 message=task.title,
@@ -334,15 +337,23 @@ class AgentService:
             if agent and task.agent is None:
                 task.agent = agent
             prompt = task.description or task.title
-            tool_result = self._system_action(actor_id, organization_id, prompt)
+            tool_result = None
+            if not read_only:
+                tool_result = self._system_action(actor_id, organization_id, prompt)
+            if tool_result is None and mode == "automate":
+                tool_result = self._automate_tool(actor_id, organization_id, prompt)
             if tool_result is None:
-                finance = self._finance_tool(actor_id, organization_id, prompt)
+                finance = self._finance_tool(actor_id, organization_id, prompt, read_only=read_only)
                 if finance and finance.get("intent") != "unrecognized":
                     tool_result = finance
             if tool_result:
                 result = tool_result
                 task.result = result.get("answer", "")
-                task.metadata = {**(task.metadata or {}), "tool": result.get("intent")}
+                task.metadata = {
+                    **metadata,
+                    "tool": result.get("intent"),
+                    "tool_status": result.get("status", ""),
+                }
                 if result.get("requires_approval"):
                     task.status = AgentTask.Status.AWAITING_APPROVAL
                     task.requires_approval = True
@@ -351,12 +362,27 @@ class AgentService:
                     task.status = AgentTask.Status.COMPLETED
                     task.progress = 100
                     task.completed_at = timezone.now()
+                log.append(
+                    {
+                        "at": timezone.now().isoformat(),
+                        "action": "tool.call",
+                        "tool": result.get("intent"),
+                        "status": result.get("status", ""),
+                    }
+                )
             else:
                 if agent is None:
                     agent = self._orchestrator(organization_id)
                     task.agent = agent
                 output, tokens, citations = self._specialize_response(
-                    agent, prompt, {"task_id": str(task.id), "department": task.department}
+                    agent,
+                    prompt,
+                    {
+                        "task_id": str(task.id),
+                        "department": task.department,
+                        "mode": mode,
+                        "read_only": read_only,
+                    },
                 )
                 task.result = output
                 task.progress = 100
@@ -401,7 +427,108 @@ class AgentService:
         )
         task.execution_log = log
         task.save()
+        AIActivity.objects.filter(task=task).update(
+            status=AIActivity.Status.COMPLETED if approve else AIActivity.Status.REJECTED
+        )
         return task
+
+    def _activity_status(self, task: AgentTask) -> str:
+        if task.status == AgentTask.Status.AWAITING_APPROVAL:
+            return AIActivity.Status.AWAITING_APPROVAL
+        if task.status == AgentTask.Status.FAILED:
+            return AIActivity.Status.FAILED
+        tool_status = str((task.metadata or {}).get("tool_status") or "")
+        if tool_status in {"needs_information", "read_only", "needs_setup"}:
+            return AIActivity.Status.NEEDS_INFORMATION
+        return AIActivity.Status.COMPLETED
+
+    def _record_activity(
+        self,
+        actor_id: UUID,
+        organization_id: UUID,
+        task: AgentTask,
+        mode: str,
+    ) -> AIActivity:
+        metadata = task.metadata or {}
+        return AIActivity.objects.create(
+            organization_id=organization_id,
+            actor_id=actor_id,
+            agent_id=task.agent_id,
+            task=task,
+            mode=mode if mode in AIActivity.Mode.values else AIActivity.Mode.AUTO,
+            instruction=task.description or task.title,
+            summary=(task.result or task.error or "")[:2000],
+            status=self._activity_status(task),
+            tool=str(metadata.get("tool") or "")[:64],
+            requires_approval=task.requires_approval,
+            data_retrieved=list(metadata.get("data_sources") or []),
+            metadata={
+                "task_status": task.status,
+                "approval_status": task.approval_status,
+                "plan": metadata.get("plan") or {},
+            },
+        )
+
+    def _automate_tool(self, actor_id: UUID, organization_id: UUID, message: str) -> dict:
+        """Create an editable draft workflow from an automation instruction."""
+        from apps.workflows.infrastructure.models import Workflow
+
+        clean = message.strip()
+        name = clean[:120] or "AI drafted workflow"
+        workflow = Workflow.objects.create(
+            organization_id=organization_id,
+            name=f"Draft: {name}",
+            description=clean,
+            status=Workflow.Status.DRAFT,
+            definition={
+                "nodes": [
+                    {
+                        "id": "trigger-1",
+                        "type": "trigger",
+                        "position": {"x": 80, "y": 120},
+                        "data": {
+                            "kind": "trigger",
+                            "subtype": "webhook",
+                            "label": "Webhook Trigger",
+                            "config": {"path": f"novixa/{str(organization_id)[:8]}"},
+                        },
+                    },
+                    {
+                        "id": "notify-1",
+                        "type": "action",
+                        "position": {"x": 380, "y": 120},
+                        "data": {
+                            "kind": "action",
+                            "subtype": "notify",
+                            "label": "Notify approver",
+                            "config": {
+                                "message": clean[:500],
+                                "user_id": str(actor_id),
+                            },
+                        },
+                    },
+                ],
+                "edges": [
+                    {
+                        "id": "edge-1",
+                        "source": "trigger-1",
+                        "target": "notify-1",
+                    }
+                ],
+            },
+            created_by_id=actor_id,
+        )
+        return {
+            "intent": "create_workflow_draft",
+            "status": "draft",
+            "answer": (
+                f"I prepared a draft workflow “{workflow.name}”. It is saved as a draft and "
+                "not active — open the workflow builder to review the trigger and actions, "
+                "add conditions/approvals, test, and activate it."
+            ),
+            "record": {"id": str(workflow.id), "name": workflow.name},
+            "requires_approval": False,
+        }
 
     # ── Command center ─────────────────────────────────────────
 
@@ -413,8 +540,11 @@ class AgentService:
         *,
         agent_id: UUID | None = None,
         department: str | None = None,
+        mode: str = "auto",
     ) -> dict:
         self._require_member(actor_id, organization_id)
+        if mode not in AIActivity.Mode.values:
+            mode = "auto"
         agent = None
         if agent_id:
             agent = self._get_agent(agent_id)
@@ -431,10 +561,14 @@ class AgentService:
             department=(agent.department if agent else self._department_for(message, department)),
             requested_by_id=actor_id,
             status=AgentTask.Status.ASSIGNED,
+            metadata={"mode": mode},
         )
         task = self.execute_task(actor_id, organization_id, task.id)
+        activity = self._record_activity(actor_id, organization_id, task, mode)
         return {
             "task_id": str(task.id),
+            "activity_id": str(activity.id),
+            "mode": mode,
             "status": task.status,
             "answer": task.result,
             "error": task.error,
@@ -454,6 +588,27 @@ class AgentService:
             "execution_log": task.execution_log,
             "created_at": task.created_at,
         }
+
+    def list_activity(
+        self,
+        actor_id: UUID,
+        organization_id: UUID,
+        filters: dict | None = None,
+    ) -> list[AIActivity]:
+        self._require_member(actor_id, organization_id)
+        qs = AIActivity.objects.filter(organization_id=organization_id).select_related("agent")
+        filters = filters or {}
+        if filters.get("mode"):
+            qs = qs.filter(mode=filters["mode"])
+        if filters.get("status"):
+            qs = qs.filter(status=filters["status"])
+        if filters.get("task_id"):
+            qs = qs.filter(task_id=filters["task_id"])
+        try:
+            limit = min(max(int(filters.get("limit") or 50), 1), 200)
+        except (TypeError, ValueError):
+            limit = 50
+        return list(qs[:limit])
 
     def _department_for(self, message: str, explicit: str | None) -> str:
         if explicit:
@@ -583,7 +738,14 @@ class AgentService:
             }
         return None
 
-    def _finance_tool(self, actor_id: UUID, organization_id: UUID, message: str) -> dict | None:
+    def _finance_tool(
+        self,
+        actor_id: UUID,
+        organization_id: UUID,
+        message: str,
+        *,
+        read_only: bool = False,
+    ) -> dict | None:
         lowered = message.lower()
         finance_terms = (
             "finance",
@@ -610,7 +772,9 @@ class AgentService:
         from apps.organizations.infrastructure.repositories import DjangoMembershipRepository
 
         service = FinanceService(DjangoMembershipRepository())
-        return execute_finance_intent(service, actor_id, organization_id, message)
+        return execute_finance_intent(
+            service, actor_id, organization_id, message, read_only=read_only
+        )
 
     # ── Goals ──────────────────────────────────────────────────
 

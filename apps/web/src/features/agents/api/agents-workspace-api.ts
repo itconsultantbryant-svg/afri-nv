@@ -5,7 +5,9 @@ import type {
   AgentGoal,
   AgentPerformance,
   AgentTask,
+  AIActivity,
   AIEmployee,
+  CommandMode,
   CommandResult,
   EmployeeCatalog,
 } from "@/features/agents/types/workspace";
@@ -87,14 +89,26 @@ export async function decideTask(
 export async function sendCommand(
   orgId: string,
   message: string,
-  options?: { agentId?: string; department?: string },
+  options?: { agentId?: string; department?: string; mode?: CommandMode },
 ): Promise<CommandResult> {
   return api.post<CommandResult>(API_ENDPOINTS.agents.command, {
     organization_id: orgId,
     message,
     agent_id: options?.agentId ?? null,
     department: options?.department ?? "",
+    mode: options?.mode ?? "auto",
   });
+}
+
+export async function fetchActivity(
+  orgId: string,
+  filters?: { mode?: string; status?: string; limit?: number },
+): Promise<AIActivity[]> {
+  let path = withOrg(API_ENDPOINTS.agents.activity, orgId);
+  if (filters?.mode) path += `&mode=${encodeURIComponent(filters.mode)}`;
+  if (filters?.status) path += `&status=${encodeURIComponent(filters.status)}`;
+  if (filters?.limit) path += `&limit=${filters.limit}`;
+  return api.get<AIActivity[]>(path);
 }
 
 export async function fetchGoals(orgId: string): Promise<AgentGoal[]> {

@@ -8,6 +8,7 @@ import {
   createTask,
   decideTask,
   executeTask,
+  fetchActivity,
   fetchEmployeeCatalog,
   fetchEmployees,
   fetchGoals,
@@ -19,6 +20,7 @@ import {
   updateGoal,
 } from "@/features/agents/api/agents-workspace-api";
 import { useActiveOrgId } from "@/features/finance/hooks/use-finance";
+import type { CommandMode } from "@/features/agents/types/workspace";
 import { getErrorMessage } from "@/lib/api/errors";
 
 export const workspaceKeys = {
@@ -30,6 +32,8 @@ export const workspaceKeys = {
     ["agent-workspace", "tasks", orgId, filters ?? {}] as const,
   goals: (orgId: string) => ["agent-workspace", "goals", orgId] as const,
   performance: (orgId: string) => ["agent-workspace", "performance", orgId] as const,
+  activity: (orgId: string, filters?: Record<string, string | number | undefined>) =>
+    ["agent-workspace", "activity", orgId, filters ?? {}] as const,
 };
 
 function useOrgId(): string {
@@ -172,10 +176,24 @@ export function useSendCommand() {
   const orgId = useOrgId();
   const invalidate = useWorkspaceInvalidate();
   return useMutation({
-    mutationFn: (input: { message: string; agentId?: string; department?: string }) =>
-      sendCommand(orgId, input.message, input),
+    mutationFn: (input: {
+      message: string;
+      agentId?: string;
+      department?: string;
+      mode?: CommandMode;
+    }) => sendCommand(orgId, input.message, input),
     onError: (error) => toast.error(getErrorMessage(error)),
     onSettled: () => invalidate(),
+  });
+}
+
+export function useActivity(filters?: { mode?: string; status?: string; limit?: number }) {
+  const orgId = useOrgId();
+  return useQuery({
+    queryKey: workspaceKeys.activity(orgId, filters),
+    queryFn: () => fetchActivity(orgId, filters),
+    enabled: Boolean(orgId),
+    refetchInterval: 15_000,
   });
 }
 

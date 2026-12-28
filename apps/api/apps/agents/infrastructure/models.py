@@ -234,3 +234,60 @@ class AgentMemory(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.agent_id}:{self.key}"
+
+
+class AIActivity(BaseModel):
+    """Immutable-style activity trail for AI Command Center instructions."""
+
+    class Mode(models.TextChoices):
+        ASK = "ask", "Ask"
+        ANALYZE = "analyze", "Analyze"
+        CREATE = "create", "Create"
+        EXECUTE = "execute", "Execute"
+        AUTOMATE = "automate", "Automate"
+        AUTO = "auto", "Auto"
+
+    class Status(models.TextChoices):
+        COMPLETED = "completed", "Completed"
+        AWAITING_APPROVAL = "awaiting_approval", "Awaiting approval"
+        NEEDS_INFORMATION = "needs_information", "Needs information"
+        FAILED = "failed", "Failed"
+        REJECTED = "rejected", "Rejected"
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="ai_activities"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_activities",
+    )
+    agent = models.ForeignKey(
+        Agent, on_delete=models.SET_NULL, null=True, blank=True, related_name="activities"
+    )
+    task = models.ForeignKey(
+        AgentTask, on_delete=models.SET_NULL, null=True, blank=True, related_name="activities"
+    )
+    mode = models.CharField(max_length=16, choices=Mode.choices, default=Mode.AUTO, db_index=True)
+    instruction = models.TextField()
+    summary = models.TextField(blank=True, default="")
+    status = models.CharField(
+        max_length=24, choices=Status.choices, default=Status.COMPLETED, db_index=True
+    )
+    tool = models.CharField(max_length=64, blank=True, default="")
+    requires_approval = models.BooleanField(default=False)
+    data_retrieved = models.JSONField(default=list, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = "agents_ai_activity"
+        ordering = ("-created_at",)
+        indexes = [
+            models.Index(fields=["organization", "created_at"]),
+            models.Index(fields=["organization", "mode", "status"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.mode}: {self.instruction[:60]}"

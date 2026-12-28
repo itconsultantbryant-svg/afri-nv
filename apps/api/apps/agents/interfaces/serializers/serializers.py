@@ -182,6 +182,28 @@ class CommandSerializer(serializers.Serializer):
     message = serializers.CharField()
     agent_id = serializers.UUIDField(required=False, allow_null=True)
     department = serializers.CharField(required=False, allow_blank=True, default="")
+    mode = serializers.ChoiceField(
+        choices=["auto", "ask", "analyze", "create", "execute", "automate"],
+        required=False,
+        default="auto",
+    )
+
+
+class AIActivitySerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    organization_id = serializers.UUIDField()
+    actor_id = serializers.UUIDField(allow_null=True)
+    agent = serializers.DictField(allow_null=True)
+    task_id = serializers.UUIDField(allow_null=True)
+    mode = serializers.CharField()
+    instruction = serializers.CharField()
+    summary = serializers.CharField()
+    status = serializers.CharField()
+    tool = serializers.CharField()
+    requires_approval = serializers.BooleanField()
+    data_retrieved = serializers.ListField()
+    metadata = serializers.DictField()
+    created_at = serializers.DateTimeField()
 
 
 # ── Goals ─────────────────────────────────────────────────────

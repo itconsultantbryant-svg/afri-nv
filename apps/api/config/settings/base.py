@@ -99,6 +99,11 @@ LOCAL_APPS = [
     "apps.security",
     "apps.platform_admin",
     "apps.developer",
+    "apps.hr",
+    "apps.projects",
+    "apps.procurement",
+    "apps.compliance",
+    "apps.integrations",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS

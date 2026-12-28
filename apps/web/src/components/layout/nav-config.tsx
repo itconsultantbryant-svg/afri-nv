@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMemo, useState } from "react";
-import type { LucideIcon } from "lucide-react";
 import {
   BadgeCheck,
   BarChart3,
@@ -24,9 +23,13 @@ import {
   LineChart,
   Mail,
   Megaphone,
+  Package,
+  Palette,
   PieChart,
+  Plug,
   Radar,
   Receipt,
+  Scale,
   Settings,
   Settings2,
   Shield,
@@ -40,12 +43,17 @@ import {
   Video,
   Wallet,
   Zap,
+  type LucideIcon as LucideIconType,
 } from "lucide-react";
 import { ADMIN_NAV_ITEM, NAV_GROUPS, type NavGroup, type NavItem } from "@/lib/constants";
 import { cn } from "@/lib/utils/cn";
 
-export const NAV_ICONS: Record<string, LucideIcon> = {
+export const NAV_ICONS: Record<string, LucideIconType> = {
   LayoutDashboard,
+  Package,
+  Palette,
+  Plug,
+  Scale,
   Radar,
   Bot,
   Target,

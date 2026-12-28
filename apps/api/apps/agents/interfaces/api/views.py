@@ -16,6 +16,7 @@ from apps.agents.interfaces.serializers.serializers import (
     AgentSerializer,
     AgentUpdateSerializer,
     AgentWriteSerializer,
+    AIActivitySerializer,
     CommandSerializer,
     GoalSerializer,
     GoalUpdateSerializer,
@@ -324,8 +325,55 @@ class CommandView(APIView):
             data["message"],
             agent_id=data.get("agent_id"),
             department=data.get("department") or None,
+            mode=data.get("mode") or "auto",
         )
         return Response(result, status=status.HTTP_201_CREATED)
+
+
+class AIActivityListView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["agents"])
+    def get(self, request: Request) -> Response:
+        activities = get_agent_service().list_activity(
+            request.user.id,
+            _require_org(request),
+            {
+                "mode": request.query_params.get("mode"),
+                "status": request.query_params.get("status"),
+                "task_id": request.query_params.get("task_id") or None,
+                "limit": request.query_params.get("limit"),
+            },
+        )
+        payload = [
+            {
+                "id": item.id,
+                "organization_id": item.organization_id,
+                "actor_id": item.actor_id,
+                "agent": (
+                    {
+                        "id": item.agent.id,
+                        "name": item.agent.name,
+                        "job_title": item.agent.job_title,
+                        "department": item.agent.department,
+                    }
+                    if item.agent
+                    else None
+                ),
+                "task_id": item.task_id,
+                "mode": item.mode,
+                "instruction": item.instruction,
+                "summary": item.summary,
+                "status": item.status,
+                "tool": item.tool,
+                "requires_approval": item.requires_approval,
+                "data_retrieved": item.data_retrieved,
+                "metadata": item.metadata,
+                "created_at": item.created_at,
+            }
+            for item in activities
+        ]
+        return Response(AIActivitySerializer(payload, many=True).data)
 
 
 # ── Goals ─────────────────────────────────────────────────────

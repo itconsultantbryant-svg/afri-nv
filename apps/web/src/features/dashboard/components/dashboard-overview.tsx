@@ -5,16 +5,21 @@ import { useMemo, useState } from "react";
 import {
   ArrowDownRight,
   Bot,
+  FolderKanban,
   Landmark,
   Loader2,
+  Package,
   Play,
+  Plug,
   Radar,
   Receipt,
+  Scale,
   Send,
   ShieldCheck,
   Sparkles,
   Target,
   TrendingUp,
+  UserCog,
   Wallet,
 } from "lucide-react";
 import {
@@ -179,6 +184,28 @@ export function DashboardOverview() {
               <Wallet className="h-4 w-4" /> Finance
             </Link>
           </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {[
+            { href: ROUTES.hr, label: "Human Resources", icon: UserCog },
+            { href: ROUTES.projects, label: "Projects & Tasks", icon: FolderKanban },
+            { href: ROUTES.procurement, label: "Procurement", icon: Package },
+            { href: ROUTES.compliance, label: "Compliance & Risk", icon: Scale },
+            { href: ROUTES.integrations, label: "Integrations", icon: Plug },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-violet-400/40 hover:bg-violet-500/10"
+              >
+                <Icon className="h-4 w-4 text-violet-300" />
+                <span className="truncate">{item.label}</span>
+              </Link>
+            );
+          })}
         </div>
 
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">

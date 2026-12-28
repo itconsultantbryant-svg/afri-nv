@@ -133,8 +133,12 @@ export type AgentPerformance = {
   employees: AgentPerformanceRow[];
 };
 
+export type CommandMode = "auto" | "ask" | "analyze" | "create" | "execute" | "automate";
+
 export type CommandResult = {
   task_id: string;
+  activity_id?: string;
+  mode?: CommandMode;
   status: string;
   answer: string;
   error: string;
@@ -143,6 +147,23 @@ export type CommandResult = {
   requires_approval: boolean;
   metadata: Record<string, unknown>;
   execution_log: Record<string, unknown>[];
+  created_at: string;
+};
+
+export type AIActivity = {
+  id: string;
+  organization_id: string;
+  actor_id: string | null;
+  agent: AgentTaskAgent | null;
+  task_id: string | null;
+  mode: CommandMode;
+  instruction: string;
+  summary: string;
+  status: string;
+  tool: string;
+  requires_approval: boolean;
+  data_retrieved: string[];
+  metadata: Record<string, unknown>;
   created_at: string;
 };
 

@@ -101,7 +101,12 @@ def _fmt(value: object) -> str:
 
 
 def execute_finance_intent(
-    service: FinanceService, actor_id: UUID, organization_id: UUID, message: str
+    service: FinanceService,
+    actor_id: UUID,
+    organization_id: UUID,
+    message: str,
+    *,
+    read_only: bool = False,
 ) -> dict:
     """Route a natural-language finance instruction to a real operation."""
     text = message.strip()
@@ -125,6 +130,17 @@ def execute_finance_intent(
             "setup",
         )
     )
+    if read_only and wants_create:
+        return {
+            "intent": "read_only_blocked",
+            "status": "read_only",
+            "answer": (
+                "Ask and Analyze modes are read-only. Switch to Create or Execute mode "
+                "to draft or perform a workspace action; sensitive finance actions will "
+                "still require human approval."
+            ),
+            "requires_approval": False,
+        }
     wants_report = any(
         word in lowered
         for word in (

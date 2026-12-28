@@ -101,6 +101,8 @@ class OrgRolePermission(IsAuthenticated):
             return True
         if role == Membership.Role.VIEWER:
             return False
-        if role in {Membership.Role.ACCOUNTANT, Membership.Role.APPROVER}:
+        if role == Membership.Role.ACCOUNTANT:
             return app_module == "finance"
+        if role == Membership.Role.APPROVER:
+            return app_module in {"finance", "hr", "procurement"}
         return False

@@ -35,4 +35,9 @@ urlpatterns = [
     path("security/", include("apps.security.interfaces.api.urls")),
     path("webhooks/", include((webhook_urlpatterns, "webhooks"))),
     path("api-keys/", include((api_key_urlpatterns, "api-keys"))),
+    path("hr/", include("apps.hr.interfaces.api.urls")),
+    path("projects/", include("apps.projects.interfaces.api.urls")),
+    path("procurement/", include("apps.procurement.interfaces.api.urls")),
+    path("compliance/", include("apps.compliance.interfaces.api.urls")),
+    path("integrations/", include("apps.integrations.interfaces.api.urls")),
 ]

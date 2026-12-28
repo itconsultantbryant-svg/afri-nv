@@ -26,7 +26,7 @@ export function Sidebar() {
     >
       <div
         className={cn(
-          "flex h-16 items-center px-4",
+          "from-primary/10 flex h-16 items-center bg-gradient-to-r to-transparent px-4",
           sidebarCollapsed ? "justify-center" : "justify-between",
         )}
       >
@@ -67,7 +67,12 @@ export function Sidebar() {
           <div className="border-sidebar-border border-t p-2">
             <AdminNavLink collapsed={sidebarCollapsed} isStaff={isStaff} />
             {!sidebarCollapsed ? (
-              <p className="text-muted-foreground px-3 py-2 text-[11px]">AI Business OS</p>
+              <div className="flex items-center justify-between px-3 py-2">
+                <p className="text-muted-foreground text-[11px] font-medium">AI Business OS</p>
+                <span className="flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Live
+                </span>
+              </div>
             ) : null}
           </div>
         }
