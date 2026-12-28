@@ -19,6 +19,7 @@ from apps.operations.interfaces.api.views import (
 app_name = "operations"
 
 urlpatterns = [
+    path("", OperationsSummaryView.as_view(), name="overview"),
     path("summary/", OperationsSummaryView.as_view(), name="summary"),
     path("departments/", DepartmentListCreateView.as_view(), name="departments"),
     path(

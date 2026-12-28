@@ -128,6 +128,10 @@ def test_operations_crud_summary_and_isolation() -> None:
     assert summary.data["objectives"] == 1
     assert summary.data["average_objective_progress"] == 40.0
 
+    root_overview = client.get(f"/api/v1/operations/?organization_id={org_param}")
+    assert root_overview.status_code == status.HTTP_200_OK
+    assert root_overview.data["departments"] == 1
+
     patched = client.patch(
         f"/api/v1/operations/assets/{asset_id}/?organization_id={org_param}",
         {"status": "in_maintenance"},
