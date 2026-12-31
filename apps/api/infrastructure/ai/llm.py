@@ -50,6 +50,12 @@ def _openai_failure_message(exc: BaseException) -> str:
             "reserved max_tokens). Add credits at https://openrouter.ai/settings/credits "
             f"or lower AI_MAX_TOKENS (currently {getattr(settings, 'AI_MAX_TOKENS', 1024)})."
         )
+    if "Rate limit exceeded" in text or "free-models-per-day" in text or '"code": 429' in text:
+        return (
+            "[ai-rate-limited] The AI provider has reached its daily free-model limit. "
+            "Add credits at https://openrouter.ai/settings/credits or try again later. "
+            "Your request was recorded as a task."
+        )
     if "insufficient_quota" in text or "exceeded your current quota" in text:
         return (
             "[openai-quota] OpenAI returned insufficient_quota. "
