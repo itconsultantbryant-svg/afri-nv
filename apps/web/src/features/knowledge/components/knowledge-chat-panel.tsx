@@ -73,7 +73,13 @@ export function KnowledgeChatPanel() {
                 onClick={() => setActiveConversationId(conversation.id)}
               >
                 <span className="line-clamp-1 font-medium">{conversation.title}</span>
+                {conversation.preview ? (
+                  <span className="text-muted-foreground mt-0.5 line-clamp-1 block text-[11px]">
+                    {conversation.preview}
+                  </span>
+                ) : null}
                 <span className="text-muted-foreground mt-0.5 block text-[11px]">
+                  {conversation.model ? `${conversation.model} · ` : ""}
                   {formatRelative(conversation.updatedAt)}
                 </span>
               </button>

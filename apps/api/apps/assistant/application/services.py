@@ -125,12 +125,17 @@ class AssistantService:
             citations=citations,
         )
 
+        from infrastructure.ai.client import resolve_chat_model
+
         conversation.updated_at = timezone.now()
+        conversation.model = resolve_chat_model()
+        conversation.preview = (reply_content.strip()[:200] if reply_content else "").replace(
+            "\n", " "
+        )
         if conversation.title == "New conversation":
             conversation.title = data.content.strip()[:80]
-        conversation.save(update_fields=["title", "updated_at"])
+        conversation.save(update_fields=["title", "updated_at", "model", "preview"])
 
-        from infrastructure.ai.client import resolve_chat_model
         from infrastructure.ai.quota import record_ai_usage
 
         record_ai_usage(
@@ -241,11 +246,35 @@ class AssistantService:
         from infrastructure.ai.organization_context import with_organization_context
 
         # Free tier: keep history short to stay within the small completion budget.
+        # Recall this conversation's most recent turns (the just-saved user message
+        # is appended separately below, so drop it here to avoid duplication).
         history_limit = 6 if max_tokens <= 256 else 20
         history = list(
-            Message.objects.filter(conversation=conversation).order_by("created_at")[:history_limit]
+            Message.objects.filter(conversation=conversation).order_by("-created_at")[
+                : history_limit + 1
+            ]
         )
+        history.reverse()
+        if history and history[-1].role == "user" and history[-1].content == user_content:
+            history = history[:-1]
+        # Cross-conversation recall: titles/previews of this user's recent other
+        # chats in the same organization, so related requests can build on them.
+        prior_bits = [
+            f"- {c.title}: {c.preview[:160]}"
+            for c in Conversation.objects.filter(
+                organization_id=conversation.organization_id,
+                user_id=conversation.user_id,
+            )
+            .exclude(pk=conversation.pk)
+            .order_by("-updated_at")[:5]
+            if c.preview
+        ]
         system = "You are Novixa, an AI business operating system assistant. Reply in markdown."
+        if prior_bits:
+            system += (
+                "\n\nRecent related conversations by this user (reference only):\n"
+                + "\n".join(prior_bits)
+            )
         if max_tokens <= 256:
             system += " Keep answers under 3 short sentences. No long lists."
         else:

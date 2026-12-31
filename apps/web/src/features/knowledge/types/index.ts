@@ -42,6 +42,8 @@ export type KnowledgeConversation = {
   id: string;
   title: string;
   preview?: string;
+  kind?: string;
+  model?: string;
   createdAt: string;
   updatedAt: string;
 };

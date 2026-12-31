@@ -31,6 +31,8 @@ export type AssistantConversation = {
   updatedAt: string;
   createdAt: string;
   preview?: string;
+  kind?: string;
+  model?: string;
 };
 
 export type AssistantModelInfo = {

@@ -15,7 +15,7 @@ export type Subscription = {
   id: string;
   planId: string;
   planName: string;
-  status: "active" | "trialing" | "past_due" | "canceled" | "none";
+  status: "active" | "trialing" | "past_due" | "cancelled" | "none";
   currentPeriodEnd: string;
   renewsAt?: string;
   seats: number;

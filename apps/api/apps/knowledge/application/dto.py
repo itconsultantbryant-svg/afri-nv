@@ -40,11 +40,11 @@ class KnowledgeConversationDTO:
     organization_id: UUID
     user_id: UUID
     title: str
+    created_at: datetime
+    updated_at: datetime
     kind: str = "general"
     model: str = ""
     preview: str = ""
-    created_at: datetime
-    updated_at: datetime
 
 
 @dataclass(slots=True)
@@ -73,3 +73,4 @@ class SendMessageResultDTO:
     user_message: KnowledgeMessageDTO
     assistant_message: KnowledgeMessageDTO
     citations: list = field(default_factory=list)
+    conversation: KnowledgeConversationDTO | None = None

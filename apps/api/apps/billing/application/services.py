@@ -502,8 +502,15 @@ class BillingService:
     def _start_cardless_trial(
         self, actor_id: UUID, organization_id: UUID, plan: Plan, trial_days: int
     ) -> dict:
-        """Start a cardless trial when no payment provider is configured."""
+        """Start a cardless trial when no payment provider is configured.
+
+        Returns the checkout-shaped payload (no checkout URL) so existing
+        checkout consumers handle it as "trial started, no payment taken".
+        """
         now = timezone.now()
+        Subscription.objects.filter(organization_id=organization_id).exclude(
+            status=Subscription.Status.CANCELLED
+        ).update(status=Subscription.Status.CANCELLED)
         sub = Subscription.objects.create(
             organization_id=organization_id,
             plan_id=plan.id,
@@ -517,7 +524,18 @@ class BillingService:
         Organization.objects.filter(pk=organization_id).update(
             plan=self._organization_plan(plan.code)
         )
-        return self._trial_payload(sub, trial_days)
+        return {
+            "checkout_url": None,
+            "session_id": None,
+            "subscription_id": str(sub.id),
+            "plan_code": plan.code,
+            "trial_days": trial_days,
+            "trial_end": sub.trial_end.isoformat() if sub.trial_end else None,
+            "card_required": False,
+            "auto_charge": False,
+            "stub": False,
+            "trial_started": True,
+        }
 
     def list_plans(self) -> list[PlanDTO]:
         self.seed_plans()
@@ -571,8 +589,10 @@ class BillingService:
             )
             # If Dodo is not configured (no API key) and trials are cardless,
             # fall back to starting a cardless trial instead of 503.
-            if not getattr(settings, "DODO_API_KEY", "") and not getattr(
-                settings, "BILLING_STUB_ENABLED", True
+            if (
+                not getattr(settings, "DODO_API_KEY", "")
+                and not getattr(settings, "BILLING_STUB_ENABLED", False)
+                and not bool(getattr(settings, "TRIAL_REQUIRES_CARD", True))
             ):
                 # Fall through to start_trial-like cardless path
                 return self._start_cardless_trial(
@@ -1117,6 +1137,9 @@ class BillingService:
                 .first()
             )
             phone = previous.payer_phone if previous else ""
+            if not phone.strip() and ":" in (sub.payment_method_ref or ""):
+                # Stored as "mtn_momo:<phone>" via update-payment-method.
+                phone = sub.payment_method_ref.split(":", 1)[1].strip()
             if (
                 method_enum in {PaymentIntent.Method.MTN_MOMO, PaymentIntent.Method.ORANGE_MONEY}
                 and not phone.strip()
@@ -2166,11 +2189,34 @@ class BillingService:
         card_brand: str = "",
         plan_code: str | None = None,
     ) -> SubscriptionDTO:
-        """Attach a card on file so the trial can auto-debit when it ends."""
+        """Attach a payment method so the trial auto-charges when it ends.
+
+        Production accepts mobile-money refs ("mtn_momo:<phone>" /
+        "orange_money:<phone>"); card refs are only accepted in Dodo stub
+        mode — in production cards must go through checkout.
+        """
         self._require_owner_or_admin(actor_id, organization_id)
-        if not self._dodo.is_stub:
+        ref = (payment_method_ref or "").strip()
+        method_prefix = ref.split(":", 1)[0]
+        is_mobile_ref = (
+            method_prefix
+            in {
+                PaymentIntent.Method.MTN_MOMO.value,
+                PaymentIntent.Method.ORANGE_MONEY.value,
+            }
+            and ":" in ref
+            and ref.split(":", 1)[1].strip()
+        )
+        is_card_ref = ref.startswith(("card_", "pm_"))
+        if is_card_ref and not self._dodo.is_stub:
             raise ValidationError(
-                "Cards must be confirmed by Dodo Payments checkout in production."
+                "Cards must be added via checkout in production. "
+                "Use mobile money (mtn_momo:<phone>) to add a payment method."
+            )
+        if not is_mobile_ref and not is_card_ref:
+            raise ValidationError(
+                "Use a card reference from checkout, or mobile money as "
+                "'mtn_momo:<phone>' / 'orange_money:<phone>'."
             )
         self.seed_plans()
         sub = (
@@ -2198,16 +2244,23 @@ class BillingService:
                 current_period_start=now,
                 current_period_end=self._period_end_for_plan(plan, now),
                 trial_end=now + timedelta(days=trial_days) if trial_days else None,
-                payment_method="card",
+                payment_method=method_prefix if is_mobile_ref else "card",
                 auto_charge=True,
             )
             Organization.objects.filter(pk=organization_id).update(
                 plan=self._organization_plan(plan.code)
             )
-        sub.payment_method = "card"
-        sub.payment_method_ref = payment_method_ref.strip()
-        sub.card_last4 = (card_last4 or "")[:4]
-        sub.card_brand = card_brand or ""
+        if is_mobile_ref:
+            sub.payment_method = method_prefix
+            sub.payment_method_ref = ref
+            sub.card_last4 = ""
+            sub.card_brand = ""
+        else:
+            sub.payment_method = "card"
+            sub.payment_method_ref = ref
+            sub.card_last4 = (card_last4 or "")[:4]
+            sub.card_brand = card_brand or ""
+        # A stored method means automatic renewal/charge when payment is due.
         sub.auto_charge = True
         sub.save(
             update_fields=[
@@ -2246,34 +2299,56 @@ class BillingService:
         )
         if sub is None:
             raise ValidationError("No active subscription found.")
-        if not self._dodo.is_stub and payment_method_ref.startswith("card_"):
+        ref = (payment_method_ref or "").strip()
+        prefix = ref.split(":", 1)[0]
+        is_mobile_ref = (
+            prefix
+            in {
+                PaymentIntent.Method.MTN_MOMO.value,
+                PaymentIntent.Method.ORANGE_MONEY.value,
+            }
+            and ":" in ref
+            and ref.split(":", 1)[1].strip()
+        )
+        is_card_ref = ref.startswith(("card_", "pm_"))
+        if not self._dodo.is_stub and is_card_ref:
             raise ValidationError(
                 "Card payments must be added via the checkout flow. "
                 "Use mobile money to add a payment method."
             )
-        sub.payment_method = (
-            "card"
-            if payment_method_ref.startswith("card_")
-            else payment_method_ref.split(":")[0]
-            if ":" in payment_method_ref
-            else payment_method_ref
-        )
-        sub.payment_method_ref = payment_method_ref.strip()
-        sub.card_last4 = (card_last4 or "")[:4]
-        sub.card_brand = card_brand or ""
+        if not is_mobile_ref and not is_card_ref:
+            raise ValidationError(
+                "Use mobile money as 'mtn_momo:<phone>' / 'orange_money:<phone>', "
+                "or a card reference from checkout."
+            )
+        sub.payment_method = prefix if is_mobile_ref else "card"
+        sub.payment_method_ref = ref
+        if is_mobile_ref:
+            sub.card_last4 = ""
+            sub.card_brand = ""
+        else:
+            sub.card_last4 = (card_last4 or "")[:4]
+            sub.card_brand = card_brand or ""
+        # A stored method means automatic renewal when payment is due.
+        sub.auto_charge = True
         sub.save(
             update_fields=[
                 "payment_method",
                 "payment_method_ref",
                 "card_last4",
                 "card_brand",
+                "auto_charge",
                 "updated_at",
             ]
         )
         return self._subscription_dto(sub)
 
     def cancel_subscription(self, actor_id: UUID, organization_id: UUID) -> dict:
-        """Cancel a subscription at the end of the current period."""
+        """Schedule cancellation at the end of the current paid/trial period.
+
+        Access continues until the period ends; the renewal job then cancels
+        the subscription without charging. Use reactivate to undo this.
+        """
         self._require_owner_or_admin(actor_id, organization_id)
         sub = (
             Subscription.objects.filter(organization_id=organization_id)
@@ -2285,134 +2360,266 @@ class BillingService:
         if sub is None:
             raise ValidationError("No active subscription found.")
         sub.cancel_at_period_end = True
-        sub.status = Subscription.Status.CANCELLED
-        sub.grace_period_ends_at = None
-        sub.last_renewal_error = ""
-        sub.save(
-            update_fields=[
-                "cancel_at_period_end",
-                "status",
-                "grace_period_ends_at",
-                "last_renewal_error",
-                "updated_at",
-            ]
-        )
-        Organization.objects.filter(pk=organization_id).update(
-            plan=self._organization_plan(sub.plan.code)
-        )
-        return {"cancelled": True, "status": sub.status, "plan_code": sub.plan.code}
+        sub.save(update_fields=["cancel_at_period_end", "updated_at"])
+        effective_end = sub.trial_end or sub.current_period_end
+        return {
+            "cancelled": True,
+            "cancel_at_period_end": True,
+            "status": sub.status,
+            "plan_code": sub.plan.code,
+            "effective_at": effective_end.isoformat() if effective_end else None,
+        }
 
     def reactivate_subscription(self, actor_id: UUID, organization_id: UUID) -> dict:
-        """Reactivate a cancelled subscription."""
+        """Undo a scheduled cancellation. For an already-cancelled or
+        period-expired subscription, a new checkout/payment is required —
+        reactivation never fabricates a paid period."""
         self._require_owner_or_admin(actor_id, organization_id)
-        now = timezone.now()
         sub = (
-            Subscription.objects.filter(organization_id=organization_id)
-            .exclude(status=Subscription.Status.ACTIVE)
+            Subscription.objects.filter(
+                organization_id=organization_id,
+                cancel_at_period_end=True,
+            )
+            .exclude(status=Subscription.Status.CANCELLED)
             .select_related("plan")
             .order_by("-created_at")
             .first()
         )
         if sub is None:
-            raise ValidationError("No cancelled subscription found.")
+            raise ValidationError(
+                "No scheduled cancellation to undo. If your subscription has "
+                "already ended, complete checkout to resubscribe."
+            )
         sub.cancel_at_period_end = False
-        sub.status = Subscription.Status.ACTIVE
-        sub.current_period_start = now
-        sub.current_period_end = self._period_end_for_plan(sub.plan, now)
-        sub.grace_period_ends_at = None
-        sub.last_renewal_error = ""
-        sub.renewal_attempts = 0
-        sub.save(
-            update_fields=[
-                "cancel_at_period_end",
-                "status",
-                "current_period_start",
-                "current_period_end",
-                "grace_period_ends_at",
-                "last_renewal_error",
-                "renewal_attempts",
-                "updated_at",
-            ]
-        )
-        Organization.objects.filter(pk=organization_id).update(
-            plan=self._organization_plan(sub.plan.code)
-        )
-        return {"reactivated": True, "status": sub.status, "plan_code": sub.plan.code}
+        sub.save(update_fields=["cancel_at_period_end", "updated_at"])
+        return {
+            "reactivated": True,
+            "cancel_at_period_end": False,
+            "status": sub.status,
+            "plan_code": sub.plan.code,
+        }
 
     def charge_expired_trials(self) -> dict:
         """
-        Auto-debit cards for trials that ended.
-        Runs on a schedule; charges the selected plan amount in USD.
+        Charge trials that ended. Runs on a schedule.
+        - Dodo stub cards: off-session charge (development only).
+        - Winlib mobile money: a real RENEWAL collection is created for the
+          stored phone; confirmation activates via webhook/renewal refresh,
+          and the subscription sits in grace (past_due) until then.
+        - cancel_at_period_end trials are cancelled without charging.
         """
-        if not self._dodo.is_stub:
-            return {
-                "processed": 0,
-                "charged": 0,
-                "failed": 0,
-                "delegated_to_provider": True,
-            }
         now = timezone.now()
+        summary = {
+            "charged": 0,
+            "failed": 0,
+            "pending": 0,
+            "cancelled": 0,
+            "checked_at": now.isoformat(),
+        }
+
+        # Trials the customer cancelled at period end: cancel, never charge.
+        for sub in Subscription.objects.filter(
+            status=Subscription.Status.TRIALING,
+            cancel_at_period_end=True,
+            trial_end__lte=now,
+        ).select_related("plan"):
+            sub.status = Subscription.Status.CANCELLED
+            sub.save(update_fields=["status", "updated_at"])
+            self._notify_org_admins(
+                sub,
+                title=f"{sub.plan.name} trial ended — subscription cancelled",
+                body=(
+                    "Your trial ended and the subscription was cancelled as requested. "
+                    "Choose a plan to resubscribe."
+                ),
+                notification_type="info",
+                dedupe_key=f"trialcancel:{sub.id.hex[:16]}:{now.strftime('%Y%m%d')}",
+            )
+            summary["cancelled"] += 1
+
         due = (
             Subscription.objects.filter(
                 status=Subscription.Status.TRIALING,
                 auto_charge=True,
+                cancel_at_period_end=False,
                 trial_end__lte=now,
             )
             .exclude(payment_method_ref="")
             .select_related("plan", "organization")
         )
-        charged = 0
-        failed = 0
         for sub in due:
+            # ── Dodo stub cards (development) ──
+            if self._dodo.is_stub and sub.payment_method == "card":
+                try:
+                    result = self._dodo.charge_off_session(
+                        organization_id=str(sub.organization_id),
+                        payment_method_ref=sub.payment_method_ref,
+                        amount_cents=sub.plan.amount_cents,
+                        currency=sub.plan.currency or "usd",
+                        description=f"Novixa {sub.plan.name} after trial",
+                    )
+                    self._issue_paid_documents(
+                        sub,
+                        payment_provider="dodo",
+                        payment_reference=str(result.get("id") or sub.payment_method_ref),
+                        provider_receipt_url=str(result.get("receipt_url") or ""),
+                    )
+                    sub.status = Subscription.Status.ACTIVE
+                    sub.trial_end = None
+                    sub.last_charged_at = now
+                    sub.current_period_start = now
+                    sub.current_period_end = self._period_end_for_plan(sub.plan, now)
+                    sub.grace_period_ends_at = None
+                    sub.renewal_attempts = 0
+                    sub.last_renewal_error = ""
+                    sub.save(
+                        update_fields=[
+                            "status",
+                            "trial_end",
+                            "last_charged_at",
+                            "current_period_start",
+                            "current_period_end",
+                            "grace_period_ends_at",
+                            "renewal_attempts",
+                            "last_renewal_error",
+                            "updated_at",
+                        ]
+                    )
+                    Organization.objects.filter(pk=sub.organization_id).update(
+                        plan=self._organization_plan(sub.plan.code)
+                    )
+                    summary["charged"] += 1
+                except Exception as exc:
+                    self._mark_past_due(
+                        sub,
+                        now=now,
+                        reason="Trial-ending payment failed. Update your payment method.",
+                        notify=True,
+                        increment_attempt=True,
+                    )
+                    sub.last_renewal_error = str(exc)[:1000]
+                    sub.save(update_fields=["last_renewal_error", "updated_at"])
+                    summary["failed"] += 1
+                continue
+
+            # ── Winlib mobile money ──
             try:
-                result = self._dodo.charge_off_session(
-                    organization_id=str(sub.organization_id),
-                    payment_method_ref=sub.payment_method_ref,
-                    amount_cents=sub.plan.amount_cents,
-                    currency=sub.plan.currency or "usd",
-                    description=f"Novixa {sub.plan.name} after trial",
+                method_enum = PaymentIntent.Method(sub.payment_method)
+            except ValueError:
+                method_enum = None
+            phone = ""
+            if sub.payment_method_ref and ":" in sub.payment_method_ref:
+                suffix = sub.payment_method_ref.split(":", 1)[1].strip()
+                if suffix and suffix != sub.payment_method_ref:
+                    phone = suffix
+            if not phone:
+                previous = (
+                    PaymentIntent.objects.filter(
+                        organization_id=sub.organization_id,
+                        status=PaymentIntent.Status.SUCCEEDED,
+                    )
+                    .exclude(payer_phone="")
+                    .order_by("-paid_at", "-created_at")
+                    .first()
                 )
-                self._issue_paid_documents(
-                    sub,
-                    payment_provider="dodo",
-                    payment_reference=str(result.get("id") or sub.payment_method_ref),
-                    provider_receipt_url=str(result.get("receipt_url") or ""),
-                )
-                sub.status = Subscription.Status.ACTIVE
-                sub.last_charged_at = now
-                sub.current_period_start = now
-                sub.current_period_end = self._period_end_for_plan(sub.plan, now)
-                sub.grace_period_ends_at = None
-                sub.renewal_attempts = 0
-                sub.last_renewal_error = ""
-                sub.save(
-                    update_fields=[
-                        "status",
-                        "last_charged_at",
-                        "current_period_start",
-                        "current_period_end",
-                        "grace_period_ends_at",
-                        "renewal_attempts",
-                        "last_renewal_error",
-                        "updated_at",
-                    ]
-                )
-                Organization.objects.filter(pk=sub.organization_id).update(
-                    plan=self._organization_plan(sub.plan.code)
-                )
-                charged += 1
-            except Exception as exc:
+                phone = previous.payer_phone if previous else ""
+            if method_enum is None or not self._winlib.is_configured or not phone.strip():
                 self._mark_past_due(
                     sub,
                     now=now,
-                    reason="Trial-ending payment failed. Update your payment method.",
+                    reason=(
+                        "Your trial ended and no usable mobile-money method is on file "
+                        "for automatic renewal. Add a payment method or complete checkout."
+                    ),
                     notify=True,
                     increment_attempt=True,
                 )
-                sub.last_renewal_error = str(exc)[:1000]
-                sub.save(update_fields=["last_renewal_error", "updated_at"])
-                failed += 1
-        return {"charged": charged, "failed": failed, "checked_at": now.isoformat()}
+                summary["failed"] += 1
+                continue
+
+            reference = self._renewal_reference(sub)
+            intent = PaymentIntent.objects.filter(reference=reference).first()
+            if intent is None:
+                intent = PaymentIntent.objects.create(
+                    organization_id=sub.organization_id,
+                    plan=sub.plan,
+                    subscription=sub,
+                    purpose=PaymentIntent.Purpose.RENEWAL,
+                    method=method_enum,
+                    amount_cents=sub.plan.amount_cents,
+                    currency="USD",
+                    reference=reference,
+                    payer_phone=phone.strip(),
+                )
+                provider_map = {
+                    PaymentIntent.Method.MTN_MOMO: "mtn",
+                    PaymentIntent.Method.ORANGE_MONEY: "orange",
+                    PaymentIntent.Method.CARD: "stripe",
+                }
+                try:
+                    payment = self._winlib.create_payment(
+                        provider=provider_map[method_enum],
+                        amount_cents=intent.amount_cents,
+                        currency=intent.currency,
+                        external_id=intent.reference,
+                        phone=phone.strip(),
+                        idempotency_key=intent.reference,
+                    )
+                except WinlibError as exc:
+                    intent.status = PaymentIntent.Status.FAILED
+                    intent.provider_payload = {"error": str(exc)[:500]}
+                    intent.save(update_fields=["status", "provider_payload", "updated_at"])
+                    self._mark_past_due(
+                        sub,
+                        now=now,
+                        reason="Could not start your trial-ending Winlib payment. Complete checkout to renew.",
+                        notify=True,
+                        increment_attempt=True,
+                    )
+                    summary["failed"] += 1
+                    continue
+                intent.provider_payment_id = payment.id
+                intent.status = self._intent_status(payment.status)
+                intent.provider_payload = payment.raw
+                if payment.client_secret or payment.publishable_key:
+                    intent.checkout_data = {
+                        "client_secret": payment.client_secret,
+                        "publishable_key": payment.publishable_key,
+                    }
+                intent.save(
+                    update_fields=[
+                        "provider_payment_id",
+                        "status",
+                        "provider_payload",
+                        "checkout_data",
+                        "updated_at",
+                    ]
+                )
+            if intent.status == PaymentIntent.Status.SUCCEEDED:
+                self._activate_payment_intent(intent.id)
+                summary["charged"] += 1
+            elif intent.status == PaymentIntent.Status.FAILED:
+                self._mark_past_due(
+                    sub,
+                    now=now,
+                    reason="Your trial-ending Winlib payment failed. Update your payment method or complete checkout.",
+                    notify=True,
+                    increment_attempt=True,
+                )
+                summary["failed"] += 1
+            else:
+                self._mark_past_due(
+                    sub,
+                    now=now,
+                    reason=(
+                        "Trial-ending payment is awaiting confirmation. Approve the "
+                        "mobile-money prompt to activate your plan."
+                    ),
+                    notify=True,
+                    increment_attempt=True,
+                )
+                summary["pending"] += 1
+        return summary
 
     _RENEWAL_BUCKETS = ((7, 6.0), (3, 2.0), (1, 0.0))
 

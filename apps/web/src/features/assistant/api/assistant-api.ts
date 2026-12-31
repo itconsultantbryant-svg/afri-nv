@@ -19,6 +19,8 @@ type BackendConversation = {
   created_at?: string;
   createdAt?: string;
   preview?: string;
+  kind?: string;
+  model?: string;
 };
 
 type BackendMessage = {
@@ -76,6 +78,8 @@ function mapConversation(raw: BackendConversation, index = 0): AssistantConversa
     id,
     title: raw.title || "Untitled",
     preview: raw.preview,
+    kind: raw.kind || undefined,
+    model: raw.model || undefined,
     createdAt: raw.createdAt ?? raw.created_at ?? new Date().toISOString(),
     updatedAt: raw.updatedAt ?? raw.updated_at ?? new Date().toISOString(),
   };

@@ -27,8 +27,11 @@ import {
 } from "@/components/ui/table";
 import {
   useAttachCard,
+  useCancelSubscription,
   useCheckout,
+  useReactivateSubscription,
   useStartTrial,
+  useUpdatePaymentMethod,
   useCreateManualPayment,
   useInitiateOnlinePayment,
   useInvoices,
@@ -96,6 +99,10 @@ export function BillingWorkspace() {
   const { data: manualPayments = [] } = useManualPayments();
   const createPayment = useCreateManualPayment();
   const attachCard = useAttachCard();
+  const updatePaymentMethod = useUpdatePaymentMethod();
+  const cancelSubscription = useCancelSubscription();
+  const reactivateSubscription = useReactivateSubscription();
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const checkout = useCheckout();
   const startTrial = useStartTrial();
   const initiateOnline = useInitiateOnlinePayment();
@@ -209,10 +216,10 @@ export function BillingWorkspace() {
         <div className="flex items-start gap-3">
           <CreditCard className="text-muted-foreground mt-0.5 h-5 w-5" />
           <div className="flex-1">
-            <h2 className="font-display text-lg font-semibold">Card on file</h2>
+            <h2 className="font-display text-lg font-semibold">Payment method</h2>
             <p className="text-muted-foreground mt-1 text-sm">
-              Add a card for automatic renewal. If your trial started without one, add it before the
-              trial ends to keep the workspace active.
+              Optional during a trial. Add a card or mobile-money number before the trial ends and
+              renewal runs automatically when payment is due. Change it any time.
             </p>
             {subscription?.cardLast4 ? (
               <p className="mt-3 text-sm">
@@ -223,53 +230,70 @@ export function BillingWorkspace() {
                   ? ` · trial ends ${formatDate(subscription.trialEnd, "PP")}`
                   : ""}
               </p>
-            ) : (
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="card-ref">Payment method reference</Label>
-                  <Input
-                    id="card-ref"
-                    value={cardRef}
-                    onChange={(e) => setCardRef(e.target.value)}
-                    placeholder="pm_… or processor token"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="card-last4">Last 4</Label>
-                  <Input
-                    id="card-last4"
-                    value={cardLast4}
-                    maxLength={4}
-                    onChange={(e) => setCardLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                    placeholder="4242"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="card-brand">Brand</Label>
-                  <Input
-                    id="card-brand"
-                    value={cardBrand}
-                    onChange={(e) => setCardBrand(e.target.value)}
-                    placeholder="visa"
-                  />
-                </div>
-                <div className="sm:col-span-3">
-                  <Button
-                    type="button"
-                    disabled={!cardRef.trim() || attachCard.isPending}
-                    onClick={() =>
-                      attachCard.mutate({
-                        paymentMethodRef: cardRef.trim(),
-                        cardLast4: cardLast4.trim(),
-                        cardBrand: cardBrand.trim(),
-                      })
-                    }
-                  >
-                    Save card for auto-debit
-                  </Button>
-                </div>
+            ) : subscription?.paymentMethod && subscription.paymentMethod !== "none" ? (
+              <p className="mt-3 text-sm">
+                Saved: {subscription.paymentMethod.replaceAll("_", " ")}
+                {subscription.autoCharge ? " · auto-charge on" : ""}
+              </p>
+            ) : null}
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="card-ref">
+                  {subscription ? "Change payment method" : "Payment method reference"}
+                </Label>
+                <Input
+                  id="card-ref"
+                  value={cardRef}
+                  onChange={(e) => setCardRef(e.target.value)}
+                  placeholder="mtn_momo:0888123456 · orange_money:0771234567 · pm_…"
+                />
+                <p className="text-muted-foreground text-xs">
+                  Mobile money format: mtn_momo:&lt;phone&gt; or orange_money:&lt;phone&gt;. Once
+                  saved, renewal runs automatically when payment is due.
+                </p>
               </div>
-            )}
+              <div className="space-y-1.5">
+                <Label htmlFor="card-last4">Last 4 (cards)</Label>
+                <Input
+                  id="card-last4"
+                  value={cardLast4}
+                  maxLength={4}
+                  onChange={(e) => setCardLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                  placeholder="4242"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="card-brand">Brand (cards)</Label>
+                <Input
+                  id="card-brand"
+                  value={cardBrand}
+                  onChange={(e) => setCardBrand(e.target.value)}
+                  placeholder="visa"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <Button
+                  type="button"
+                  disabled={
+                    !cardRef.trim() || attachCard.isPending || updatePaymentMethod.isPending
+                  }
+                  onClick={() => {
+                    const input = {
+                      paymentMethodRef: cardRef.trim(),
+                      cardLast4: cardLast4.trim(),
+                      cardBrand: cardBrand.trim(),
+                    };
+                    if (subscription) {
+                      updatePaymentMethod.mutate(input);
+                    } else {
+                      attachCard.mutate(input);
+                    }
+                  }}
+                >
+                  {subscription ? "Update payment method" : "Save payment method for auto-debit"}
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -354,6 +378,52 @@ export function BillingWorkspace() {
                 {` · ${subscription.seats} seats`}
                 {subscription.cancelAtPeriodEnd ? " · Cancels at period end" : ""}
               </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {subscription.cancelAtPeriodEnd ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={reactivateSubscription.isPending}
+                    onClick={() => reactivateSubscription.mutate()}
+                  >
+                    Undo cancellation
+                  </Button>
+                ) : confirmingCancel ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      disabled={cancelSubscription.isPending}
+                      onClick={() =>
+                        cancelSubscription.mutate(undefined, {
+                          onSettled: () => setConfirmingCancel(false),
+                        })
+                      }
+                    >
+                      Confirm cancel at period end
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setConfirmingCancel(false)}
+                    >
+                      Keep subscription
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setConfirmingCancel(true)}
+                  >
+                    Cancel subscription
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
         ) : (

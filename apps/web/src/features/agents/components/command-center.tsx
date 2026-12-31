@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import rehypeSanitize from "rehype-sanitize";
 import {
   Activity,
   Bot,
@@ -101,6 +104,37 @@ export function CommandCenter() {
         },
       },
     );
+  }
+
+  // Reopen a past command from the activity timeline: restore its instruction
+  // and stored result into the transcript so the user can continue from there.
+  function reopenActivity(item: NonNullable<typeof activity.data>[number]) {
+    const task = (tasks.data ?? []).find((t) => t.id === item.task_id);
+    if (task) {
+      const result: CommandResult = {
+        task_id: task.id,
+        activity_id: item.id,
+        mode: item.mode,
+        status: task.status,
+        answer: task.result || item.summary || "",
+        error: task.error || "",
+        department: task.department,
+        agent: task.agent,
+        requires_approval: Boolean(task.requires_approval),
+        metadata: task.metadata ?? {},
+        execution_log: task.execution_log ?? [],
+        created_at: item.created_at,
+      };
+      setTurns((prev) =>
+        prev.some((t) => t.result.task_id === task.id)
+          ? prev
+          : [
+              { id: `reopen-${task.id}`, prompt: item.instruction, mode: item.mode, result },
+              ...prev,
+            ],
+      );
+    }
+    setPrompt(item.instruction);
   }
 
   function confirmDecision() {
@@ -207,7 +241,11 @@ export function CommandCenter() {
                         </Badge>
                       ) : null}
                     </div>
-                    <p className="whitespace-pre-wrap">{turn.result.answer}</p>
+                    <div className="space-y-2 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h2]:uppercase [&_h3]:font-semibold [&_li]:ml-4 [&_ol]:list-decimal [&_ul]:list-disc">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+                        {turn.result.answer || ""}
+                      </ReactMarkdown>
+                    </div>
                     {turn.result.error ? (
                       <p className="text-destructive mt-1 text-xs">{turn.result.error}</p>
                     ) : null}
@@ -385,9 +423,12 @@ export function CommandCenter() {
         ) : (
           <div className="space-y-2">
             {(activity.data ?? []).map((item) => (
-              <div
+              <button
                 key={item.id}
-                className="border-border flex flex-col gap-1 rounded-lg border p-3 text-sm sm:flex-row sm:items-start sm:gap-3"
+                type="button"
+                onClick={() => reopenActivity(item)}
+                title="Reopen this conversation and continue"
+                className="border-border hover:bg-muted/50 flex w-full cursor-pointer flex-col gap-1 rounded-lg border p-3 text-left text-sm transition-colors sm:flex-row sm:items-start sm:gap-3"
               >
                 <div className="bg-primary/10 text-primary flex h-7 w-7 shrink-0 items-center justify-center rounded-full">
                   {item.status === "completed" ? (
@@ -421,7 +462,7 @@ export function CommandCenter() {
                     </p>
                   ) : null}
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         )}

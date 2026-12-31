@@ -244,7 +244,22 @@ class KnowledgeService:
             )
             if tier.is_free:
                 system += " Keep the answer under 3 short sentences."
+            # Recall this conversation's recent turns so follow-ups ("and what
+            # about X?") resolve against earlier questions and answers.
+            prior = list(
+                KnowledgeMessage.objects.filter(conversation=conversation)
+                .exclude(pk=user_message.pk)
+                .order_by("-created_at")[:8]
+            )
+            prior.reverse()
+            history_text = ""
+            if prior:
+                history_text = "Conversation so far:\n" + "\n".join(
+                    f"{'User' if m.role == 'user' else 'Assistant'}: {m.content[:600]}"
+                    for m in prior
+                )
             answer = complete(
+                f"{history_text + chr(10) + chr(10) if history_text else ''}"
                 f"Question: {data.content}\n\nContext:\n{context}\n\n"
                 "Answer using the context. Cite sources as [1], [2], etc. Be detailed when asked.",
                 system=system,
@@ -258,10 +273,14 @@ class KnowledgeService:
             content=answer,
             citations=citations,
         )
+        from infrastructure.ai.client import resolve_chat_model
+
         conversation.updated_at = timezone.now()
+        conversation.model = resolve_chat_model()
+        conversation.preview = (answer.strip()[:200] if answer else "").replace("\n", " ")
         if conversation.title == "New conversation":
             conversation.title = data.content.strip()[:80]
-        conversation.save(update_fields=["title", "updated_at"])
+        conversation.save(update_fields=["title", "updated_at", "model", "preview"])
 
         record_ai_usage(
             conversation.organization_id,
@@ -359,6 +378,9 @@ class KnowledgeService:
             title=c.title,
             created_at=c.created_at,
             updated_at=c.updated_at,
+            kind=c.kind,
+            model=c.model,
+            preview=c.preview,
         )
 
     @staticmethod
@@ -373,14 +395,4 @@ class KnowledgeService:
         )
 
     def _knowledge_conversation_dto(self, conversation) -> KnowledgeConversationDTO:
-        return KnowledgeConversationDTO(
-            id=conversation.id,
-            organization_id=conversation.organization_id,
-            user_id=conversation.user_id,
-            title=conversation.title,
-            kind=conversation.kind,
-            model=conversation.model,
-            preview=conversation.preview,
-            created_at=conversation.created_at,
-            updated_at=conversation.updated_at,
-        )
+        return self._conversation_dto(conversation)

@@ -23,8 +23,11 @@ import {
   fetchTokenUsageLimits,
   fetchUsage,
   initiateOnlinePayment,
+  cancelSubscription,
+  reactivateSubscription,
   redeemCoupon,
   startTrial,
+  updatePaymentMethod,
   updateDailyTokenLimit,
 } from "@/features/billing/api/billing-api";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
@@ -171,6 +174,49 @@ export function useAttachCard() {
     mutationFn: (input: AttachCardInput) => attachCard(input, orgId),
     onSuccess: () => {
       toast.success("Card saved — trial will auto-charge when it ends");
+      void queryClient.invalidateQueries({ queryKey: billingKeys.subscription(orgId) });
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useUpdatePaymentMethod() {
+  const orgId = useOrgId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AttachCardInput) => updatePaymentMethod(input, orgId),
+    onSuccess: () => {
+      toast.success("Payment method updated — automatic renewal is on");
+      void queryClient.invalidateQueries({ queryKey: billingKeys.subscription(orgId) });
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useCancelSubscription() {
+  const orgId = useOrgId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => cancelSubscription(orgId),
+    onSuccess: (result) => {
+      toast.success(
+        result.effectiveAt
+          ? `Subscription will cancel on ${result.effectiveAt.slice(0, 10)}`
+          : "Subscription scheduled to cancel at period end",
+      );
+      void queryClient.invalidateQueries({ queryKey: billingKeys.subscription(orgId) });
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useReactivateSubscription() {
+  const orgId = useOrgId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => reactivateSubscription(orgId),
+    onSuccess: () => {
+      toast.success("Cancellation undone — subscription remains active");
       void queryClient.invalidateQueries({ queryKey: billingKeys.subscription(orgId) });
     },
     onError: (error) => toast.error(getErrorMessage(error)),

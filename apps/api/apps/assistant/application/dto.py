@@ -26,6 +26,9 @@ class ConversationDTO:
     title: str
     created_at: datetime
     updated_at: datetime
+    kind: str = "general"
+    model: str = ""
+    preview: str = ""
 
 
 @dataclass(slots=True)

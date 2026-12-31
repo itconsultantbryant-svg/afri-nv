@@ -84,6 +84,9 @@ class ConversationSerializer(serializers.Serializer):
     organization_id = serializers.UUIDField()
     user_id = serializers.UUIDField()
     title = serializers.CharField()
+    kind = serializers.CharField(required=False, default="general")
+    model = serializers.CharField(required=False, default="")
+    preview = serializers.CharField(required=False, default="")
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
 
@@ -94,6 +97,9 @@ class ConversationSerializer(serializers.Serializer):
                 "organization_id": str(instance.organization_id),
                 "user_id": str(instance.user_id),
                 "title": instance.title,
+                "kind": instance.kind,
+                "model": instance.model,
+                "preview": instance.preview,
                 "created_at": instance.created_at,
                 "updated_at": instance.updated_at,
             }

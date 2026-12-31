@@ -146,6 +146,8 @@ function mapConversation(raw: Record<string, unknown>): KnowledgeConversation {
     id: String(raw.id),
     title: pickString(raw, "title") || "Conversation",
     preview: pickString(raw, "preview") || undefined,
+    kind: pickString(raw, "kind") || undefined,
+    model: pickString(raw, "model") || undefined,
     createdAt: pickIso(raw, "createdAt", "created_at"),
     updatedAt: pickIso(raw, "updatedAt", "updated_at"),
   };

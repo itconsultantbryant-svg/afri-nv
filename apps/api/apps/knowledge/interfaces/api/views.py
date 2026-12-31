@@ -149,6 +149,11 @@ class ConversationMessagesView(APIView):
                 "user_message": MessageSerializer(result.user_message).data,
                 "assistant_message": MessageSerializer(result.assistant_message).data,
                 "citations": result.citations,
+                "conversation": (
+                    ConversationSerializer(result.conversation).data
+                    if result.conversation
+                    else None
+                ),
             },
             status=status.HTTP_201_CREATED,
         )

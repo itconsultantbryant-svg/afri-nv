@@ -142,6 +142,11 @@ class MessageListCreateView(APIView):
             {
                 "user_message": MessageSerializer(result.user_message).data,
                 "assistant_message": MessageSerializer(result.assistant_message).data,
+                "conversation": (
+                    ConversationSerializer(result.conversation).data
+                    if result.conversation
+                    else None
+                ),
             },
             status=status.HTTP_201_CREATED,
         )

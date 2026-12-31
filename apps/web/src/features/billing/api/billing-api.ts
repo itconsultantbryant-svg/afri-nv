@@ -520,6 +520,59 @@ export async function createManualPayment(
   return mapManualPayment(raw);
 }
 
+export async function updatePaymentMethod(
+  input: AttachCardInput,
+  organizationId?: string | null,
+): Promise<Subscription> {
+  if (!organizationId) {
+    throw new Error("organization_id is required to update a payment method");
+  }
+  if (isDemoMode()) {
+    return attachCard(input, organizationId);
+  }
+  const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.billing.updatePaymentMethod, {
+    organization_id: organizationId,
+    payment_method_ref: input.paymentMethodRef,
+    card_last4: input.cardLast4 ?? "",
+    card_brand: input.cardBrand ?? "",
+  });
+  return mapSubscription(raw);
+}
+
+export async function cancelSubscription(
+  organizationId?: string | null,
+): Promise<{ effectiveAt?: string | null; status?: string }> {
+  if (!organizationId) {
+    throw new Error("organization_id is required to cancel a subscription");
+  }
+  if (isDemoMode()) {
+    return { status: "active" };
+  }
+  const raw = await api.post<Record<string, unknown>>(API_ENDPOINTS.billing.cancelSubscription, {
+    organization_id: organizationId,
+  });
+  return {
+    effectiveAt: pickString(raw, "effective_at", "effectiveAt") || null,
+    status: pickString(raw, "status") || undefined,
+  };
+}
+
+export async function reactivateSubscription(
+  organizationId?: string | null,
+): Promise<{ status?: string }> {
+  if (!organizationId) {
+    throw new Error("organization_id is required to reactivate a subscription");
+  }
+  if (isDemoMode()) {
+    return { status: "active" };
+  }
+  const raw = await api.post<Record<string, unknown>>(
+    API_ENDPOINTS.billing.reactivateSubscription,
+    { organization_id: organizationId },
+  );
+  return { status: pickString(raw, "status") || undefined };
+}
+
 export async function attachCard(
   input: AttachCardInput,
   organizationId?: string | null,

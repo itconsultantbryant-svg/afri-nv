@@ -77,6 +77,12 @@ export function ConversationSidebar({ onSelect }: ConversationSidebarProps) {
                     <p className="text-muted-foreground truncate text-xs">
                       {conversation.preview ?? formatRelative(conversation.updatedAt)}
                     </p>
+                    {conversation.model ? (
+                      <p className="text-muted-foreground truncate text-[10px]">
+                        {conversation.kind ? `${conversation.kind} · ` : ""}
+                        {conversation.model} · {formatRelative(conversation.updatedAt)}
+                      </p>
+                    ) : null}
                   </button>
                   <Button
                     type="button"
