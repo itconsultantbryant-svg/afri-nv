@@ -1637,10 +1637,11 @@ class AgentService:
                 from infrastructure.ai.llm import complete
 
                 narrative = complete(
-                    "Write a monthly performance report in markdown from these metrics only. "
+                    f"Write a monthly performance report in markdown for the period "
+                    f"{period_label} using these metrics only. "
                     "Sections: Summary, Finance, Sales, Operations, People, Risks, Next steps. "
-                    "Do not invent figures.\n\nMetrics:\n"
-                    + _json.dumps(metrics, default=str)[:8000],
+                    "Do not invent figures, dates, or events; state when no data was recorded."
+                    "\n\nMetrics:\n" + _json.dumps(metrics, default=str)[:8000],
                     system="You are the AI Business Analyst synthesizing specialist reports.",
                     organization_id=str(organization_id),
                 ).strip()

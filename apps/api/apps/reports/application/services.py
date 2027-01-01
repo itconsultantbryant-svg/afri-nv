@@ -102,7 +102,8 @@ class ReportService:
                 f"Write a concise {report.type} report narrative for period "
                 f"{report.period_start} to {report.period_end}.\n\n"
                 f"Metrics:\n{metrics}\n\n"
-                "Include highlights, risks, and recommended next steps in markdown.",
+                "Include highlights, risks, and recommended next steps in markdown. "
+                "Use only the metrics and dates above; do not invent figures, dates, or events.",
                 system=with_organization_context(
                     "You are a business intelligence analyst for Novixa.",
                     report.organization_id,
