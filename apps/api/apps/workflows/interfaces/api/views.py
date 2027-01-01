@@ -76,6 +76,55 @@ class WorkflowListCreateView(APIView):
         return Response(WorkflowSerializer(workflow).data, status=status.HTTP_201_CREATED)
 
 
+def _require_org_id(request: Request) -> UUID | None:
+    organization_id = request.query_params.get("organization_id")
+    if not organization_id and isinstance(request.data, dict):
+        organization_id = request.data.get("organization_id")
+    return UUID(str(organization_id)) if organization_id else None
+
+
+class WorkflowTemplatesView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["workflows"])
+    def get(self, request: Request) -> Response:
+        organization_id = _require_org_id(request)
+        if organization_id is None:
+            return Response(
+                {
+                    "error": {
+                        "code": "validation_error",
+                        "message": "organization_id query param is required",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(get_workflow_service().list_templates(request.user.id, organization_id))
+
+
+class WorkflowTemplateApplyView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["workflows"])
+    def post(self, request: Request, template_id: str) -> Response:
+        organization_id = _require_org_id(request)
+        if organization_id is None:
+            return Response(
+                {
+                    "error": {
+                        "code": "validation_error",
+                        "message": "organization_id is required",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        name = (request.data.get("name") or "").strip() if isinstance(request.data, dict) else ""
+        workflow = get_workflow_service().apply_template(
+            request.user.id, organization_id, template_id, name or None
+        )
+        return Response(WorkflowSerializer(workflow).data, status=status.HTTP_201_CREATED)
+
+
 class WorkflowDetailView(APIView):
     permission_classes = [OrgRolePermission]
 

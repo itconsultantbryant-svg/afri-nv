@@ -40,3 +40,58 @@ export function useWorkflows() {
     },
   });
 }
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import {
+  applyWorkflowTemplate,
+  createWorkflow,
+  fetchWorkflowTemplates,
+} from "@/features/workflows/api/workflows-api";
+import { getErrorMessage } from "@/lib/api/errors";
+
+export function useWorkflowTemplates() {
+  const orgId = useActiveOrganizationId();
+  return useQuery({
+    queryKey: [...workflowKeys.all, "templates", orgId] as const,
+    enabled: Boolean(orgId),
+    queryFn: async () => {
+      try {
+        return await fetchWorkflowTemplates(orgId);
+      } catch {
+        return [];
+      }
+    },
+  });
+}
+
+export function useApplyWorkflowTemplate() {
+  const orgId = useActiveOrganizationId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (templateId: string) => applyWorkflowTemplate(templateId, orgId),
+    onSuccess: (workflow) => {
+      toast.success(`“${workflow.name}” created as a draft`);
+      void queryClient.invalidateQueries({ queryKey: workflowKeys.lists(orgId) });
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useCreateWorkflowDraft() {
+  const orgId = useActiveOrganizationId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      createWorkflow({
+        name: "Untitled workflow",
+        description: "",
+        status: "draft",
+        organizationId: orgId,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: workflowKeys.lists(orgId) });
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}

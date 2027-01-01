@@ -58,6 +58,48 @@ export async function createWorkflow(
   return mapWorkflow(raw);
 }
 
+export type WorkflowTemplate = {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  step_count: number;
+};
+
+export async function fetchWorkflowTemplates(
+  organizationId?: string | null,
+): Promise<WorkflowTemplate[]> {
+  if (!organizationId) return [];
+  const payload = await api.get<unknown>(
+    withOrg(API_ENDPOINTS.workflows.templates, organizationId),
+  );
+  const items = unwrapList(payload as WorkflowTemplate[] | { results?: WorkflowTemplate[] });
+  return items.map((item) => {
+    const row = item as unknown as Record<string, unknown>;
+    return {
+      id: pickString(row, "id"),
+      name: pickString(row, "name") || "Template",
+      category: pickString(row, "category") || "General",
+      description: pickString(row, "description"),
+      step_count: Number(row.step_count ?? 0),
+    };
+  });
+}
+
+export async function applyWorkflowTemplate(
+  templateId: string,
+  organizationId?: string | null,
+): Promise<Workflow> {
+  if (!organizationId) {
+    throw new Error("organization_id is required to apply a template");
+  }
+  const raw = await api.post<Record<string, unknown>>(
+    withOrg(API_ENDPOINTS.workflows.templateApply(templateId), organizationId),
+    { organization_id: organizationId },
+  );
+  return mapWorkflow(raw);
+}
+
 export async function deleteWorkflow(id: string, organizationId?: string | null): Promise<void> {
   await api.delete(withOrg(API_ENDPOINTS.workflows.delete(id), organizationId));
 }

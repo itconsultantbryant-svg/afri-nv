@@ -36,6 +36,36 @@ class WorkflowService:
         )
         return self._to_dto(workflow)
 
+    def list_templates(self, actor_id: UUID, organization_id: UUID) -> list[dict]:
+        from apps.workflows.domain.templates import list_templates
+
+        self._require_member(actor_id, organization_id)
+        return list_templates()
+
+    def apply_template(
+        self,
+        actor_id: UUID,
+        organization_id: UUID,
+        template_id: str,
+        name_override: str | None = None,
+    ) -> WorkflowDTO:
+        """Create a draft workflow from a catalog template (never activates it)."""
+        from apps.workflows.domain.templates import get_template
+
+        self._require_member(actor_id, organization_id)
+        template = get_template(template_id)
+        if template is None:
+            raise WorkflowNotFoundError()
+        workflow = self._workflows.create(
+            organization_id=organization_id,
+            name=(name_override or "").strip() or template["name"],
+            description=template["description"],
+            definition=template["definition"],
+            status="draft",
+            created_by_id=actor_id,
+        )
+        return self._to_dto(workflow)
+
     def list_for_organization(self, actor_id: UUID, organization_id: UUID) -> list[WorkflowDTO]:
         self._require_member(actor_id, organization_id)
         return [self._to_dto(w) for w in self._workflows.list_for_organization(organization_id)]

@@ -1,14 +1,21 @@
 "use client";
 
-import { GitBranch, Plus } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { GitBranch, LayoutTemplate, Loader2, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
-import { useWorkflows } from "@/features/workflows/hooks/use-workflows";
+import {
+  useApplyWorkflowTemplate,
+  useCreateWorkflowDraft,
+  useWorkflowTemplates,
+  useWorkflows,
+} from "@/features/workflows/hooks/use-workflows";
+import { ROUTES } from "@/lib/constants";
 import { formatRelative } from "@/lib/utils/format";
-import { toast } from "sonner";
 
 const statusVariant: Record<string, "default" | "secondary" | "success" | "warning" | "outline"> = {
   active: "success",
@@ -18,7 +25,11 @@ const statusVariant: Record<string, "default" | "secondary" | "success" | "warni
 };
 
 export function WorkflowsList() {
+  const router = useRouter();
   const { data, isLoading, isError, refetch, isFetching } = useWorkflows();
+  const templates = useWorkflowTemplates();
+  const applyTemplate = useApplyWorkflowTemplate();
+  const createDraft = useCreateWorkflowDraft();
 
   return (
     <div>
@@ -27,17 +38,66 @@ export function WorkflowsList() {
         description="Design and run multi-step AI workflows across your operations."
         actions={
           <Button
+            disabled={createDraft.isPending}
             onClick={() =>
-              toast.message("Create workflow", {
-                description: "Workflow builder connects once the API is live.",
+              createDraft.mutate(undefined, {
+                onSuccess: (workflow) => router.push(ROUTES.workflowBuilder(workflow.id)),
               })
             }
           >
-            <Plus className="h-4 w-4" aria-hidden />
+            {createDraft.isPending ? (
+              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden />
+            ) : (
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden />
+            )}
             New workflow
           </Button>
         }
       />
+
+      {!isLoading && (templates.data?.length ?? 0) > 0 ? (
+        <section className="mb-8">
+          <div className="mb-3 flex items-center gap-2">
+            <LayoutTemplate className="text-primary h-5 w-5" aria-hidden />
+            <h2 className="font-display text-lg font-semibold">Start from a template</h2>
+          </div>
+          <p className="text-muted-foreground mb-4 text-sm">
+            Applying a template creates an editable draft in this workspace. Review the steps, set
+            recipients and thresholds, test it, then publish.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {(templates.data ?? []).map((template) => (
+              <div
+                key={template.id}
+                className="border-border bg-card flex flex-col gap-2 rounded-xl border p-4"
+              >
+                <div className="flex items-center gap-2">
+                  <h3 className="font-medium">{template.name}</h3>
+                  <Badge variant="outline" className="ml-auto">
+                    {template.category}
+                  </Badge>
+                </div>
+                <p className="text-muted-foreground flex-1 text-sm">{template.description}</p>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground text-xs">{template.step_count} steps</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={applyTemplate.isPending}
+                    onClick={() =>
+                      applyTemplate.mutate(template.id, {
+                        onSuccess: (workflow) => router.push(ROUTES.workflowBuilder(workflow.id)),
+                      })
+                    }
+                  >
+                    Use template
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {isLoading ? (
         <div className="space-y-3" aria-busy="true" aria-label="Loading workflows">
@@ -73,8 +133,8 @@ export function WorkflowsList() {
           description="Create your first workflow to orchestrate agents, approvals, and business processes."
           actionLabel="Create workflow"
           onAction={() =>
-            toast.message("Create workflow", {
-              description: "Workflow builder connects once the API is live.",
+            createDraft.mutate(undefined, {
+              onSuccess: (workflow) => router.push(ROUTES.workflowBuilder(workflow.id)),
             })
           }
         />
@@ -101,9 +161,11 @@ export function WorkflowsList() {
                   Updated {formatRelative(workflow.updatedAt)}
                 </p>
               </div>
-              <Button variant="outline" size="sm">
-                Open
-              </Button>
+              <Link href={ROUTES.workflowBuilder(workflow.id)}>
+                <Button variant="outline" size="sm">
+                  Open in builder
+                </Button>
+              </Link>
             </li>
           ))}
         </ul>

@@ -50,6 +50,8 @@ export const API_ENDPOINTS = {
     validate: (id: string) => `/workflows/${id}/validate/`,
     publish: (id: string) => `/workflows/${id}/publish/`,
     nodeTypes: "/workflows/node-types/",
+    templates: "/workflows/templates/",
+    templateApply: (id: string) => `/workflows/templates/${id}/apply/`,
     runs: (id: string) => `/workflows/${id}/runs/`,
     definition: (id: string) => `/workflows/${id}/definition/`,
   },

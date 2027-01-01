@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-01 — Workflow templates
+
+- Template catalog (`GET /workflows/templates/`) with 10 preconfigured, executable templates (onboarding, invoice/expense approvals, follow-ups, payment reminders, project/monthly reporting, meeting prep, procurement, leave routing), built only from registered node types.
+- `POST /workflows/templates/<id>/apply/` creates an editable **draft** workflow in the organization (never activates); every template passes definition validation and the expense template was verified to execute (>$200 → notify + task, ≤$200 stops).
+- Studio list page: template gallery with apply-and-open, real New-workflow creation, and Open-in-builder links (replacing stub toasts).
+
 ## 2027-01-01 — Communication & Collaboration Center
 
 - New `apps.communications` module: organization channels (announcements/general/department, defaults auto-seeded), direct messages between members, per-message read receipts and unread counts.
