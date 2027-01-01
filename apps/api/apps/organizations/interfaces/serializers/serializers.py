@@ -17,6 +17,18 @@ class OrganizationWriteSerializer(serializers.Serializer):
     website = serializers.URLField(required=False, allow_blank=True, default="")
     phone = serializers.CharField(required=False, allow_blank=True, max_length=64, default="")
     address = serializers.CharField(required=False, allow_blank=True, default="")
+    country = serializers.CharField(
+        required=False, allow_blank=True, default="Liberia", max_length=64
+    )
+    base_currency = serializers.ChoiceField(
+        choices=["USD", "LRD", "GHS", "NGN", "SLE", "KES", "ZAR"], required=False, default="USD"
+    )
+    timezone = serializers.CharField(
+        required=False, allow_blank=True, default="Africa/Monrovia", max_length=64
+    )
+    financial_year_start_month = serializers.IntegerField(
+        required=False, default=1, min_value=1, max_value=12
+    )
 
 
 class OrganizationUpdateSerializer(serializers.Serializer):
@@ -29,6 +41,12 @@ class OrganizationUpdateSerializer(serializers.Serializer):
     address = serializers.CharField(required=False, allow_blank=True)
     business_context = serializers.DictField(required=False)
     onboarding_completed = serializers.BooleanField(required=False)
+    country = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    base_currency = serializers.ChoiceField(
+        choices=["USD", "LRD", "GHS", "NGN", "SLE", "KES", "ZAR"], required=False
+    )
+    timezone = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    financial_year_start_month = serializers.IntegerField(required=False, min_value=1, max_value=12)
 
 
 class OrganizationSerializer(serializers.Serializer):
@@ -42,6 +60,10 @@ class OrganizationSerializer(serializers.Serializer):
     phone = serializers.CharField(required=False, allow_blank=True)
     address = serializers.CharField(required=False, allow_blank=True)
     business_context = serializers.DictField(required=False)
+    country = serializers.CharField(required=False, allow_blank=True)
+    base_currency = serializers.CharField(required=False, allow_blank=True)
+    timezone = serializers.CharField(required=False, allow_blank=True)
+    financial_year_start_month = serializers.IntegerField(required=False)
     logo_url = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     onboarding_completed_at = serializers.DateTimeField(required=False, allow_null=True)
     onboarding_completed = serializers.BooleanField(required=False)
@@ -62,6 +84,10 @@ class OrganizationSerializer(serializers.Serializer):
                 "phone": instance.phone,
                 "address": instance.address,
                 "business_context": instance.business_context or {},
+                "country": instance.country,
+                "base_currency": instance.base_currency,
+                "timezone": instance.timezone,
+                "financial_year_start_month": instance.financial_year_start_month,
                 "logo_url": instance.logo_url,
                 "onboarding_completed_at": instance.onboarding_completed_at,
                 "onboarding_completed": instance.onboarding_completed_at is not None,

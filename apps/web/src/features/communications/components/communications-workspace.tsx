@@ -29,18 +29,29 @@ import { useQueryClient } from "@tanstack/react-query";
 import { commKeys } from "@/features/communications/hooks";
 import { useActiveOrgId } from "@/features/finance/hooks/use-finance";
 
-function formatTime(iso: string | null): string {
+function formatTime(iso: string | null, timeZone?: string): string {
   if (!iso) return "";
-  return new Date(iso).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      ...(timeZone ? { timeZone } : {}),
+    });
+  } catch {
+    return new Date(iso).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
 }
 
 export function CommunicationsWorkspace() {
   const user = useAuthStore((s) => s.user);
+  const orgTimezone = useAuthStore((s) => s.organization?.timezone);
   const orgId = useActiveOrgId() ?? "";
   const queryClient = useQueryClient();
 
@@ -372,12 +383,12 @@ export function CommunicationsWorkspace() {
                         <p className="mb-0.5 text-xs font-semibold">
                           {message.sender_name}
                           <span className="text-muted-foreground ml-2 font-normal">
-                            {formatTime(message.created_at)}
+                            {formatTime(message.created_at, orgTimezone)}
                           </span>
                         </p>
                       ) : (
                         <p className="mb-0.5 text-right text-[11px] opacity-70">
-                          {formatTime(message.created_at)}
+                          {formatTime(message.created_at, orgTimezone)}
                         </p>
                       )}
                       <p className="whitespace-pre-wrap">{message.body}</p>

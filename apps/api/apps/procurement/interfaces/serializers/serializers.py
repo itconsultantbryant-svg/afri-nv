@@ -30,7 +30,8 @@ class PurchaseRequestWriteSerializer(serializers.Serializer):
     estimated_unit_cost = serializers.DecimalField(
         max_digits=18, decimal_places=2, required=False, default="0.00"
     )
-    currency = serializers.CharField(required=False, default="USD", max_length=8)
+    # Blank means "use the organization's base currency" (service default).
+    currency = serializers.CharField(required=False, allow_blank=True, default="", max_length=8)
     vendor_name = serializers.CharField(required=False, allow_blank=True, default="")
     required_by = serializers.DateField(required=False, allow_null=True)
 

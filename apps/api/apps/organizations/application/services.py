@@ -41,6 +41,24 @@ from apps.organizations.domain.repositories import (
 
 _ADMIN_ROLES = {MembershipRole.OWNER, MembershipRole.ADMIN}
 
+# Localization preferences (spec §23). Billing stays USD-only; base_currency
+# is the organization's own reporting/transaction preference.
+SUPPORTED_BASE_CURRENCIES = {"USD", "LRD", "GHS", "NGN", "SLE", "KES", "ZAR"}
+
+
+def _validate_localization(country=None, base_currency=None, tz_name=None, fy_month=None) -> None:
+    if country is not None and not (0 < len(str(country).strip()) <= 64):
+        raise ValidationError("Country must be between 1 and 64 characters.")
+    if base_currency is not None and str(base_currency).upper() not in SUPPORTED_BASE_CURRENCIES:
+        raise ValidationError("Base currency must be one of: USD, LRD, GHS, NGN, SLE, KES, ZAR.")
+    if tz_name is not None:
+        from zoneinfo import available_timezones
+
+        if str(tz_name) not in available_timezones():
+            raise ValidationError("Timezone must be a valid IANA timezone (e.g. Africa/Monrovia).")
+    if fy_month is not None and not (1 <= int(fy_month) <= 12):
+        raise ValidationError("Financial year start month must be between 1 and 12.")
+
 
 class OrganizationService:
     def __init__(
@@ -54,15 +72,22 @@ class OrganizationService:
     def create(self, actor_id: UUID, data: CreateOrganizationDTO) -> OrganizationDTO:
         if self._orgs.get_by_slug(data.slug):
             raise OrganizationSlugExistsError()
+        _validate_localization(
+            data.country, data.base_currency, data.timezone, data.financial_year_start_month
+        )
         org = self._orgs.create(name=data.name, slug=data.slug, plan=data.plan)
-        # Seed business profile fields when provided at create time.
+        # Seed business profile + localization fields when provided at create time.
+        org.country = data.country or "Liberia"
+        org.base_currency = (data.base_currency or "USD").upper()
+        org.timezone = data.timezone or "Africa/Monrovia"
+        org.financial_year_start_month = int(data.financial_year_start_month or 1)
         if any([data.description, data.industry, data.website, data.phone, data.address]):
             org.description = data.description or ""
             org.industry = data.industry or ""
             org.website = data.website or ""
             org.phone = data.phone or ""
             org.address = data.address or ""
-            org = self._orgs.update(org)
+        org = self._orgs.update(org)
         self._memberships.create(
             user_id=actor_id,
             organization_id=org.id,
@@ -105,9 +130,7 @@ class OrganizationService:
         organizations: list[OrganizationDTO] = []
         for org in self._orgs.list_for_user(user_id):
             membership = self._memberships.get(user_id, org.id)
-            organizations.append(
-                self._org_dto(org, role=membership.role if membership else None)
-            )
+            organizations.append(self._org_dto(org, role=membership.role if membership else None))
         return organizations
 
     def get(self, actor_id: UUID, org_id: UUID) -> OrganizationDTO:
@@ -138,6 +161,17 @@ class OrganizationService:
             org.address = data.address
         if data.business_context is not None:
             org.business_context = data.business_context
+        _validate_localization(
+            data.country, data.base_currency, data.timezone, data.financial_year_start_month
+        )
+        if data.country is not None:
+            org.country = str(data.country).strip()
+        if data.base_currency is not None:
+            org.base_currency = str(data.base_currency).upper()
+        if data.timezone is not None:
+            org.timezone = str(data.timezone)
+        if data.financial_year_start_month is not None:
+            org.financial_year_start_month = int(data.financial_year_start_month)
         if data.onboarding_completed is True:
             org.onboarding_completed_at = timezone.now()
         elif data.onboarding_completed is False:
@@ -410,6 +444,10 @@ class OrganizationService:
             logo_url=org.logo_url,
             onboarding_completed_at=org.onboarding_completed_at,
             role=role,
+            country=org.country or "Liberia",
+            base_currency=org.base_currency or "USD",
+            timezone=org.timezone or "Africa/Monrovia",
+            financial_year_start_month=org.financial_year_start_month or 1,
         )
 
     @staticmethod

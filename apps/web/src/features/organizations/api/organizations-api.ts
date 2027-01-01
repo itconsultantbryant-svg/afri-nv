@@ -48,6 +48,15 @@ export function normalizeOrganization(raw: Record<string, unknown>): Organizatio
     onboardingCompletedAt:
       pickString(raw, "onboarding_completed_at", "onboardingCompletedAt") || null,
     plan: pickString(raw, "plan") || undefined,
+    country: pickString(raw, "country") || undefined,
+    baseCurrency: pickString(raw, "base_currency", "baseCurrency") || undefined,
+    timezone: pickString(raw, "timezone") || undefined,
+    financialYearStartMonth:
+      typeof raw.financial_year_start_month === "number"
+        ? raw.financial_year_start_month
+        : typeof raw.financialYearStartMonth === "number"
+          ? raw.financialYearStartMonth
+          : undefined,
   };
 }
 

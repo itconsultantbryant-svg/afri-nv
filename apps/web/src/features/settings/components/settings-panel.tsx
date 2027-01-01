@@ -9,6 +9,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -333,6 +334,12 @@ function BusinessProfileSection({ organizationId }: { organizationId: string }) 
   const [website, setWebsite] = useState(organization?.website ?? "");
   const [phone, setPhone] = useState(organization?.phone ?? "");
   const [address, setAddress] = useState(organization?.address ?? "");
+  const [country, setCountry] = useState(organization?.country ?? "Liberia");
+  const [baseCurrency, setBaseCurrency] = useState(organization?.baseCurrency ?? "USD");
+  const [orgTimezone, setOrgTimezone] = useState(organization?.timezone ?? "Africa/Monrovia");
+  const [fyStartMonth, setFyStartMonth] = useState(
+    String(organization?.financialYearStartMonth ?? 1),
+  );
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -341,6 +348,10 @@ function BusinessProfileSection({ organizationId }: { organizationId: string }) 
     setWebsite(organization?.website ?? "");
     setPhone(organization?.phone ?? "");
     setAddress(organization?.address ?? "");
+    setCountry(organization?.country ?? "Liberia");
+    setBaseCurrency(organization?.baseCurrency ?? "USD");
+    setOrgTimezone(organization?.timezone ?? "Africa/Monrovia");
+    setFyStartMonth(String(organization?.financialYearStartMonth ?? 1));
   }, [organization]);
 
   return (
@@ -387,6 +398,121 @@ function BusinessProfileSection({ organizationId }: { organizationId: string }) 
         <div className="space-y-2">
           <Label htmlFor="biz-address">Address</Label>
           <Input id="biz-address" value={address} onChange={(e) => setAddress(e.target.value)} />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="biz-country">Country</Label>
+            <Input
+              id="biz-country"
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              list="biz-country-options"
+              placeholder="Liberia"
+            />
+            <datalist id="biz-country-options">
+              {[
+                "Liberia",
+                "Ghana",
+                "Nigeria",
+                "Sierra Leone",
+                "Kenya",
+                "South Africa",
+                "United States",
+                "United Kingdom",
+              ].map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="biz-currency">Base currency</Label>
+            <Select
+              id="biz-currency"
+              value={baseCurrency}
+              onChange={(e) => setBaseCurrency(e.target.value)}
+            >
+              {[
+                ["USD", "US Dollar (USD)"],
+                ["LRD", "Liberian Dollar (LRD)"],
+                ["GHS", "Ghanaian Cedi (GHS)"],
+                ["NGN", "Nigerian Naira (NGN)"],
+                ["SLE", "Sierra Leonean Leone (SLE)"],
+                ["KES", "Kenyan Shilling (KES)"],
+                ["ZAR", "South African Rand (ZAR)"],
+              ].map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+            <p className="text-muted-foreground text-xs">
+              Used as the default currency for new records. Subscription billing stays in USD.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="biz-timezone">Timezone</Label>
+            <Select
+              id="biz-timezone"
+              value={orgTimezone}
+              onChange={(e) => setOrgTimezone(e.target.value)}
+            >
+              {[
+                "Africa/Monrovia",
+                "Africa/Accra",
+                "Africa/Lagos",
+                "Africa/Freetown",
+                "Africa/Nairobi",
+                "Africa/Johannesburg",
+                "UTC",
+                "Europe/London",
+                "America/New_York",
+              ].map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
+                </option>
+              ))}
+              {![
+                "Africa/Monrovia",
+                "Africa/Accra",
+                "Africa/Lagos",
+                "Africa/Freetown",
+                "Africa/Nairobi",
+                "Africa/Johannesburg",
+                "UTC",
+                "Europe/London",
+                "America/New_York",
+              ].includes(orgTimezone) ? (
+                <option value={orgTimezone}>{orgTimezone}</option>
+              ) : null}
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="biz-fy-month">Financial year starts</Label>
+            <Select
+              id="biz-fy-month"
+              value={fyStartMonth}
+              onChange={(e) => setFyStartMonth(e.target.value)}
+            >
+              {[
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+              ].map((month, index) => (
+                <option key={month} value={String(index + 1)}>
+                  {month}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
         <div className="space-y-2">
           <Label htmlFor="biz-description">About the business</Label>
@@ -455,6 +581,10 @@ function BusinessProfileSection({ organizationId }: { organizationId: string }) 
                 website,
                 phone,
                 address,
+                country,
+                base_currency: baseCurrency,
+                timezone: orgTimezone,
+                financial_year_start_month: Number(fyStartMonth),
                 business_context: {
                   ...(organization?.businessContext ?? {}),
                   summary: description,

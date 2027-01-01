@@ -17,6 +17,10 @@ class CreateOrganizationDTO:
     website: str = ""
     phone: str = ""
     address: str = ""
+    country: str = "Liberia"
+    base_currency: str = "USD"
+    timezone: str = "Africa/Monrovia"
+    financial_year_start_month: int = 1
 
 
 @dataclass(slots=True)
@@ -30,6 +34,10 @@ class UpdateOrganizationDTO:
     address: str | None = None
     business_context: dict | None = None
     onboarding_completed: bool | None = None
+    country: str | None = None
+    base_currency: str | None = None
+    timezone: str | None = None
+    financial_year_start_month: int | None = None
 
 
 @dataclass(slots=True)
@@ -49,6 +57,10 @@ class OrganizationDTO:
     logo_url: str | None = None
     onboarding_completed_at: datetime | None = None
     role: str | None = None
+    country: str = "Liberia"
+    base_currency: str = "USD"
+    timezone: str = "Africa/Monrovia"
+    financial_year_start_month: int = 1
 
 
 @dataclass(slots=True)

@@ -73,11 +73,7 @@ def _bootstrap_payload(user_id: UUID, org_id: UUID | None = None) -> dict:
     )
     entitlement_active = bool(
         subscription
-        and (
-            subscription.status == Subscription.Status.ACTIVE
-            or trial_active
-            or grace_active
-        )
+        and (subscription.status == Subscription.Status.ACTIVE or trial_active or grace_active)
     )
     cardless_trial_ready = bool(
         trial_active and not getattr(settings, "TRIAL_REQUIRES_CARD", False)
@@ -203,6 +199,10 @@ class OrganizationListCreateView(APIView):
                 website=data.get("website", ""),
                 phone=data.get("phone", ""),
                 address=data.get("address", ""),
+                country=data.get("country") or "Liberia",
+                base_currency=data.get("base_currency") or "USD",
+                timezone=data.get("timezone") or "Africa/Monrovia",
+                financial_year_start_month=data.get("financial_year_start_month") or 1,
             ),
         )
         return Response(OrganizationSerializer(org).data, status=status.HTTP_201_CREATED)

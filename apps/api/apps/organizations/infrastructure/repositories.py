@@ -49,6 +49,10 @@ class DjangoOrganizationRepository(AbstractOrganizationRepository):
         orm.address = org.address
         orm.business_context = org.business_context or {}
         orm.onboarding_completed_at = org.onboarding_completed_at
+        orm.country = org.country or "Liberia"
+        orm.base_currency = org.base_currency or "USD"
+        orm.timezone = org.timezone or "Africa/Monrovia"
+        orm.financial_year_start_month = org.financial_year_start_month or 1
         orm.save(
             update_fields=[
                 "name",
@@ -60,6 +64,10 @@ class DjangoOrganizationRepository(AbstractOrganizationRepository):
                 "address",
                 "business_context",
                 "onboarding_completed_at",
+                "country",
+                "base_currency",
+                "timezone",
+                "financial_year_start_month",
                 "updated_at",
             ]
         )
@@ -118,6 +126,10 @@ class DjangoOrganizationRepository(AbstractOrganizationRepository):
             business_context=org.business_context or {},
             logo_url=logo_url,
             onboarding_completed_at=org.onboarding_completed_at,
+            country=org.country or "Liberia",
+            base_currency=org.base_currency or "USD",
+            timezone=org.timezone or "Africa/Monrovia",
+            financial_year_start_month=org.financial_year_start_month or 1,
         )
 
 

@@ -50,6 +50,13 @@ class MeetingService:
 
     def create_meeting(self, actor_id: UUID, organization_id: UUID, data: dict) -> MeetingDTO:
         self._require_member(actor_id, organization_id)
+        if not data.get("timezone"):
+            # Default to the organization's configured timezone.
+            from apps.organizations.infrastructure.models import Organization
+
+            org = Organization.objects.filter(pk=organization_id).first()
+            if org is not None and org.timezone:
+                data = {**data, "timezone": org.timezone}
         starts_at = data["starts_at"]
         ends_at = data.get("ends_at") or (starts_at + timedelta(hours=1))
         provider = data.get("provider", Meeting.Provider.OTHER)

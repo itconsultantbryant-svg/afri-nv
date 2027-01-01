@@ -3,10 +3,24 @@
 from __future__ import annotations
 
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
 from infrastructure.persistence.base import BaseModel
+
+# Base (reporting) currencies an organization can operate in. Subscription
+# billing remains USD-only; this is the org's own transaction/reporting
+# preference (spec §23).
+BASE_CURRENCY_CHOICES = [
+    ("USD", "US Dollar (USD)"),
+    ("LRD", "Liberian Dollar (LRD)"),
+    ("GHS", "Ghanaian Cedi (GHS)"),
+    ("NGN", "Nigerian Naira (NGN)"),
+    ("SLE", "Sierra Leonean Leone (SLE)"),
+    ("KES", "Kenyan Shilling (KES)"),
+    ("ZAR", "South African Rand (ZAR)"),
+]
 
 
 class Organization(BaseModel):
@@ -37,6 +51,16 @@ class Organization(BaseModel):
     phone = models.CharField(max_length=64, blank=True, default="")
     address = models.TextField(blank=True, default="")
     business_context = models.JSONField(default=dict, blank=True)
+    # Localization (spec §21/§23): where the org operates and in what base
+    # currency/timezone its records default to.
+    country = models.CharField(max_length=64, blank=True, default="Liberia")
+    base_currency = models.CharField(max_length=8, choices=BASE_CURRENCY_CHOICES, default="USD")
+    timezone = models.CharField(max_length=64, blank=True, default="Africa/Monrovia")
+    financial_year_start_month = models.PositiveSmallIntegerField(
+        default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(12)],
+        help_text="First month of the organization's financial year (1 = January).",
+    )
     onboarding_completed_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     class Meta:

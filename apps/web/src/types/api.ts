@@ -25,13 +25,7 @@ export type User = {
   updatedAt: string;
 };
 
-export type OrganizationRole =
-  | "owner"
-  | "admin"
-  | "member"
-  | "accountant"
-  | "approver"
-  | "viewer";
+export type OrganizationRole = "owner" | "admin" | "member" | "accountant" | "approver" | "viewer";
 
 export type Organization = {
   id: string;
@@ -49,6 +43,10 @@ export type Organization = {
   onboardingCompleted?: boolean;
   onboardingCompletedAt?: string | null;
   plan?: string;
+  country?: string;
+  baseCurrency?: string;
+  timezone?: string;
+  financialYearStartMonth?: number;
 };
 
 export type AuthTokens = {

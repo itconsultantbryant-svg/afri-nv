@@ -40,6 +40,10 @@ class OrganizationEntity:
     business_context: dict = field(default_factory=dict)
     logo_url: str | None = None
     onboarding_completed_at: datetime | None = None
+    country: str = "Liberia"
+    base_currency: str = "USD"
+    timezone: str = "Africa/Monrovia"
+    financial_year_start_month: int = 1
 
 
 @dataclass(slots=True)

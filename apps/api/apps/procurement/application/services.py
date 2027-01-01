@@ -102,6 +102,12 @@ class ProcurementService:
             count += 1
             request_no = f"PR-{count + 1:05d}"
         payload = {k: data[k] for k in _REQUEST_FIELDS if k in data and data[k] is not None}
+        if not payload.get("currency"):
+            # Default to the organization's base currency (billing stays USD).
+            from apps.organizations.infrastructure.models import Organization
+
+            org = Organization.objects.filter(pk=organization_id).first()
+            payload["currency"] = (org.base_currency if org else "") or "USD"
         return PurchaseRequest.objects.create(
             organization_id=organization_id,
             request_no=request_no,
