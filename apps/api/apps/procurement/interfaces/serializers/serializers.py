@@ -3,7 +3,9 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from apps.procurement.infrastructure.models import (
+    GoodsReceipt,
     InventoryItem,
+    PurchaseOrder,
     PurchaseRequest,
     StockMovement,
 )
@@ -82,6 +84,47 @@ class StockMovementSerializer(serializers.ModelSerializer):
     class Meta:
         model = StockMovement
         fields = "__all__"
+
+
+class PurchaseOrderSerializer(serializers.ModelSerializer):
+    total = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
+    accepted_quantity = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
+    remaining_quantity = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
+    purchase_request_no = serializers.CharField(
+        source="purchase_request.request_no", read_only=True
+    )
+    purchase_request_title = serializers.CharField(source="purchase_request.title", read_only=True)
+    item_name = serializers.CharField(source="item.name", read_only=True, default=None)
+
+    class Meta:
+        model = PurchaseOrder
+        fields = "__all__"
+
+
+class PurchaseOrderWriteSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField(required=False)
+    purchase_request_id = serializers.UUIDField()
+    item_id = serializers.UUIDField(required=False, allow_null=True)
+    vendor_name = serializers.CharField(required=False, allow_blank=True, default="")
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
+    unit_cost = serializers.DecimalField(max_digits=18, decimal_places=2, required=False)
+    expected_date = serializers.DateField(required=False, allow_null=True)
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class GoodsReceiptSerializer(serializers.ModelSerializer):
+    order_no = serializers.CharField(source="purchase_order.order_no", read_only=True)
+
+    class Meta:
+        model = GoodsReceipt
+        fields = "__all__"
+
+
+class GoodsReceiptWriteSerializer(serializers.Serializer):
+    quantity_received = serializers.DecimalField(max_digits=12, decimal_places=2)
+    quantity_accepted = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
+    reference = serializers.CharField(required=False, allow_blank=True, default="")
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class StockMovementWriteSerializer(serializers.Serializer):

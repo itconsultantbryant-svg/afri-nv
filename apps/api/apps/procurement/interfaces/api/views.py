@@ -13,10 +13,14 @@ from apps.core.permissions import OrgRolePermission
 from apps.procurement.infrastructure.dependencies import get_procurement_service
 from apps.procurement.infrastructure.models import StockMovement
 from apps.procurement.interfaces.serializers.serializers import (
+    GoodsReceiptSerializer,
+    GoodsReceiptWriteSerializer,
     InventoryItemSerializer,
     InventoryItemUpdateSerializer,
     InventoryItemWriteSerializer,
     PurchaseDecisionSerializer,
+    PurchaseOrderSerializer,
+    PurchaseOrderWriteSerializer,
     PurchaseRequestSerializer,
     PurchaseRequestWriteSerializer,
     StockMovementSerializer,
@@ -76,6 +80,70 @@ class PurchaseRequestDecisionView(APIView):
             serializer.validated_data.get("notes", ""),
         )
         return Response(PurchaseRequestSerializer(item).data)
+
+
+class PurchaseOrderListCreateView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["procurement"])
+    def get(self, request: Request) -> Response:
+        items = get_procurement_service().list_orders(
+            request.user.id,
+            _org(request),
+            {"status": request.query_params.get("status")},
+        )
+        return Response(PurchaseOrderSerializer(items, many=True).data)
+
+    @extend_schema(request=PurchaseOrderWriteSerializer, tags=["procurement"])
+    def post(self, request: Request) -> Response:
+        serializer = PurchaseOrderWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        org_id = data.pop("organization_id", None) or _org(request)
+        item = get_procurement_service().create_order(request.user.id, org_id, data)
+        return Response(PurchaseOrderSerializer(item).data, status=status.HTTP_201_CREATED)
+
+
+class PurchaseOrderReceiveView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(request=GoodsReceiptWriteSerializer, tags=["procurement"])
+    def post(self, request: Request, order_id: UUID) -> Response:
+        serializer = GoodsReceiptWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        receipt = get_procurement_service().receive_order(
+            request.user.id, _org(request), order_id, dict(serializer.validated_data)
+        )
+        return Response(GoodsReceiptSerializer(receipt).data, status=status.HTTP_201_CREATED)
+
+
+class PurchaseOrderCancelView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(request=PurchaseDecisionSerializer, tags=["procurement"])
+    def post(self, request: Request, order_id: UUID) -> Response:
+        serializer = PurchaseDecisionSerializer(data=request.data or {})
+        serializer.is_valid(raise_exception=True)
+        item = get_procurement_service().cancel_order(
+            request.user.id,
+            _org(request),
+            order_id,
+            serializer.validated_data.get("notes", ""),
+        )
+        return Response(PurchaseOrderSerializer(item).data)
+
+
+class GoodsReceiptListView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["procurement"])
+    def get(self, request: Request) -> Response:
+        items = get_procurement_service().list_receipts(
+            request.user.id,
+            _org(request),
+            {"purchase_order_id": request.query_params.get("purchase_order_id")},
+        )
+        return Response(GoodsReceiptSerializer(items, many=True).data)
 
 
 class InventoryListCreateView(APIView):

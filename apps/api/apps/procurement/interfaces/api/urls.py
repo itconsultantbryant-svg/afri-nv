@@ -3,9 +3,13 @@ from __future__ import annotations
 from django.urls import path
 
 from apps.procurement.interfaces.api.views import (
+    GoodsReceiptListView,
     InventoryDetailView,
     InventoryListCreateView,
     ProcurementSummaryView,
+    PurchaseOrderCancelView,
+    PurchaseOrderListCreateView,
+    PurchaseOrderReceiveView,
     PurchaseRequestDecisionView,
     PurchaseRequestListCreateView,
     StockMovementListCreateView,
@@ -21,6 +25,18 @@ urlpatterns = [
         PurchaseRequestDecisionView.as_view(),
         name="request-decision",
     ),
+    path("orders/", PurchaseOrderListCreateView.as_view(), name="orders"),
+    path(
+        "orders/<uuid:order_id>/receive/",
+        PurchaseOrderReceiveView.as_view(),
+        name="order-receive",
+    ),
+    path(
+        "orders/<uuid:order_id>/cancel/",
+        PurchaseOrderCancelView.as_view(),
+        name="order-cancel",
+    ),
+    path("receipts/", GoodsReceiptListView.as_view(), name="receipts"),
     path("inventory/", InventoryListCreateView.as_view(), name="inventory"),
     path("inventory/<uuid:item_id>/", InventoryDetailView.as_view(), name="inventory-detail"),
     path("movements/", StockMovementListCreateView.as_view(), name="movements"),

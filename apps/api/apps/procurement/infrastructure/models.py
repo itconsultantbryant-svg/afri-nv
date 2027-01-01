@@ -70,6 +70,112 @@ class PurchaseRequest(BaseModel):
         return (self.quantity or Decimal("0")) * (self.estimated_unit_cost or Decimal("0"))
 
 
+class PurchaseOrder(BaseModel):
+    class Status(models.TextChoices):
+        ISSUED = "issued", "Issued"
+        PARTIALLY_RECEIVED = "partially_received", "Partially received"
+        RECEIVED = "received", "Received"
+        CANCELLED = "cancelled", "Cancelled"
+
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        related_name="purchase_orders",
+    )
+    purchase_request = models.ForeignKey(
+        PurchaseRequest,
+        on_delete=models.CASCADE,
+        related_name="purchase_orders",
+    )
+    # Inventory item stocked when goods are received (optional).
+    item = models.ForeignKey(
+        "procurement.InventoryItem",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="purchase_orders",
+    )
+    order_no = models.CharField(max_length=64)
+    vendor_name = models.CharField(max_length=255, blank=True, default="")
+    quantity = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("1.00"))
+    unit_cost = models.DecimalField(**MONEY)
+    currency = models.CharField(max_length=8, default="USD")
+    status = models.CharField(
+        max_length=24, choices=Status.choices, default=Status.ISSUED, db_index=True
+    )
+    expected_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="purchase_orders",
+    )
+
+    class Meta:
+        db_table = "procurement_purchase_order"
+        ordering = ("-created_at",)
+        unique_together = ("organization", "order_no")
+        indexes = [models.Index(fields=["organization", "status"])]
+
+    def __str__(self) -> str:
+        return f"{self.order_no} — {self.vendor_name or self.purchase_request.title}"
+
+    @property
+    def total(self) -> Decimal:
+        return (self.quantity or Decimal("0")) * (self.unit_cost or Decimal("0"))
+
+    @property
+    def accepted_quantity(self) -> Decimal:
+        return sum(
+            (r.quantity_accepted or Decimal("0") for r in self.receipts.all()),
+            Decimal("0.00"),
+        )
+
+    @property
+    def remaining_quantity(self) -> Decimal:
+        remaining = (self.quantity or Decimal("0")) - self.accepted_quantity
+        return remaining if remaining > 0 else Decimal("0.00")
+
+
+class GoodsReceipt(BaseModel):
+    """Goods Received Note: one delivery (full or partial) against a PO."""
+
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        related_name="goods_receipts",
+    )
+    purchase_order = models.ForeignKey(
+        PurchaseOrder,
+        on_delete=models.CASCADE,
+        related_name="receipts",
+    )
+    receipt_no = models.CharField(max_length=64)
+    quantity_received = models.DecimalField(max_digits=12, decimal_places=2)
+    quantity_accepted = models.DecimalField(max_digits=12, decimal_places=2)
+    reference = models.CharField(max_length=128, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+    received_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="goods_receipts",
+    )
+    received_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "procurement_goods_receipt"
+        ordering = ("-created_at",)
+        unique_together = ("organization", "receipt_no")
+        indexes = [models.Index(fields=["organization", "purchase_order"])]
+
+    def __str__(self) -> str:
+        return f"{self.receipt_no} — {self.purchase_order.order_no}"
+
+
 class InventoryItem(BaseModel):
     organization = models.ForeignKey(
         "organizations.Organization",

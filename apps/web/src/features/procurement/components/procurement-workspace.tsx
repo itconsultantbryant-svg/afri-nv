@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import { Boxes, ClipboardList, PackagePlus, Plus, TrendingUp, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -18,14 +18,19 @@ import {
   humanize,
 } from "@/features/finance/components/finance-ui";
 import {
+  useCancelPurchaseOrder,
   useCreateInventoryItem,
   useCreateMovement,
+  useCreatePurchaseOrder,
   useCreatePurchaseRequest,
   useDecidePurchaseRequest,
+  useGoodsReceipts,
   useInventory,
   useMovements,
   useProcurementSummary,
+  usePurchaseOrders,
   usePurchaseRequests,
+  useReceivePurchaseOrder,
 } from "@/features/procurement/hooks";
 import { cn } from "@/lib/utils/cn";
 
@@ -59,9 +64,25 @@ const emptyMovement = {
 };
 
 export function ProcurementWorkspace() {
-  const [tab, setTab] = useState<"requests" | "inventory">("requests");
+  const [tab, setTab] = useState<"requests" | "orders" | "inventory">("requests");
   const [showRequestForm, setShowRequestForm] = useState(false);
   const [showItemForm, setShowItemForm] = useState(false);
+  const [showOrderForm, setShowOrderForm] = useState(false);
+  const [orderForm, setOrderForm] = useState({
+    purchase_request_id: "",
+    vendor_name: "",
+    quantity: "",
+    unit_cost: "",
+    item_id: "",
+    expected_date: "",
+  });
+  const [receivingFor, setReceivingFor] = useState<string | null>(null);
+  const [receiveForm, setReceiveForm] = useState({
+    quantity_received: "",
+    quantity_accepted: "",
+    reference: "",
+  });
+  const [confirmingCancelOrder, setConfirmingCancelOrder] = useState<string | null>(null);
   const [requestForm, setRequestForm] = useState(emptyRequest);
   const [itemForm, setItemForm] = useState(emptyItem);
   const [movementForm, setMovementForm] = useState(emptyMovement);
@@ -70,10 +91,15 @@ export function ProcurementWorkspace() {
   const requests = usePurchaseRequests();
   const inventory = useInventory();
   const movements = useMovements();
+  const orders = usePurchaseOrders();
+  const receipts = useGoodsReceipts();
   const createRequest = useCreatePurchaseRequest();
   const decideRequest = useDecidePurchaseRequest();
   const createItem = useCreateInventoryItem();
   const createMovement = useCreateMovement();
+  const createOrder = useCreatePurchaseOrder();
+  const receiveOrder = useReceivePurchaseOrder();
+  const cancelOrder = useCancelPurchaseOrder();
 
   function submitRequest(event: FormEvent) {
     event.preventDefault();
@@ -108,6 +134,25 @@ export function ProcurementWorkspace() {
     );
   }
 
+  function submitOrder(event: FormEvent) {
+    event.preventDefault();
+    createOrder.mutate(
+      {
+        purchase_request_id: orderForm.purchase_request_id,
+        vendor_name: orderForm.vendor_name || undefined,
+        quantity: orderForm.quantity || undefined,
+        unit_cost: orderForm.unit_cost || undefined,
+        item_id: orderForm.item_id || null,
+        expected_date: orderForm.expected_date || null,
+      },
+      {
+        onSuccess: () => {
+          setShowOrderForm(false);
+        },
+      },
+    );
+  }
+
   function submitMovement(event: FormEvent) {
     event.preventDefault();
     createMovement.mutate(movementForm, {
@@ -136,11 +181,16 @@ export function ProcurementWorkspace() {
           <Button
             onClick={() => {
               if (tab === "requests") setShowRequestForm((value) => !value);
+              else if (tab === "orders") setShowOrderForm((value) => !value);
               else setShowItemForm((value) => !value);
             }}
           >
             <Plus className="mr-1.5 h-4 w-4" />
-            {tab === "requests" ? "New request" : "Add inventory item"}
+            {tab === "requests"
+              ? "New request"
+              : tab === "orders"
+                ? "New purchase order"
+                : "Add inventory item"}
           </Button>
         }
       />
@@ -160,6 +210,7 @@ export function ProcurementWorkspace() {
             <KpiCard
               label="Approved"
               value={summary.data?.approved_requests ?? 0}
+              hint={`${summary.data?.open_orders ?? 0} open orders`}
               tone="positive"
               icon={ClipboardList}
             />
@@ -180,7 +231,7 @@ export function ProcurementWorkspace() {
       </div>
 
       <div className="border-border bg-card flex gap-1 rounded-xl border p-1.5">
-        {(["requests", "inventory"] as const).map((item) => (
+        {(["requests", "orders", "inventory"] as const).map((item) => (
           <button
             key={item}
             type="button"
@@ -192,7 +243,11 @@ export function ProcurementWorkspace() {
                 : "text-muted-foreground hover:bg-muted",
             )}
           >
-            {item === "requests" ? "Purchase requests" : "Inventory & movements"}
+            {item === "requests"
+              ? "Purchase requests"
+              : item === "orders"
+                ? "Orders & receipts"
+                : "Inventory & movements"}
           </button>
         ))}
       </div>
@@ -371,32 +426,377 @@ export function ProcurementWorkspace() {
                             {request.status === "approved" ? (
                               <Button
                                 size="sm"
-                                onClick={() =>
-                                  decideRequest.mutate({
-                                    id: request.id,
-                                    decision: "order",
-                                  })
-                                }
-                                disabled={decideRequest.isPending}
+                                onClick={() => {
+                                  setOrderForm((prev) => ({
+                                    ...prev,
+                                    purchase_request_id: request.id,
+                                    vendor_name: request.vendor_name,
+                                    quantity: request.quantity,
+                                    unit_cost: request.estimated_unit_cost,
+                                  }));
+                                  setTab("orders");
+                                  setShowOrderForm(true);
+                                }}
                               >
-                                Mark ordered
+                                Create PO
                               </Button>
                             ) : null}
                             {request.status === "ordered" ? (
-                              <Button
-                                size="sm"
-                                onClick={() =>
-                                  decideRequest.mutate({
-                                    id: request.id,
-                                    decision: "receive",
-                                  })
-                                }
-                                disabled={decideRequest.isPending}
-                              >
-                                Mark received
+                              <Button size="sm" variant="outline" onClick={() => setTab("orders")}>
+                                Receive in Orders
                               </Button>
                             ) : null}
                           </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      ) : tab === "orders" ? (
+        <>
+          {showOrderForm ? (
+            <form
+              onSubmit={submitOrder}
+              className="border-border bg-card space-y-4 rounded-xl border p-5"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="font-display font-semibold">New purchase order</h2>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setShowOrderForm(false)}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+              <p className="text-muted-foreground text-sm">
+                Created from an approved purchase request. Receiving accepted quantities stocks the
+                linked inventory item.
+              </p>
+              <div className="grid gap-4 md:grid-cols-4">
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label>Approved request *</Label>
+                  <Select
+                    required
+                    value={orderForm.purchase_request_id}
+                    onChange={(e) =>
+                      setOrderForm({ ...orderForm, purchase_request_id: e.target.value })
+                    }
+                  >
+                    <option value="">Select an approved request…</option>
+                    {(requests.data ?? [])
+                      .filter((r) => r.status === "approved")
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.request_no} — {r.title}
+                        </option>
+                      ))}
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Vendor</Label>
+                  <Input
+                    value={orderForm.vendor_name}
+                    onChange={(e) => setOrderForm({ ...orderForm, vendor_name: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Stock into item</Label>
+                  <Select
+                    value={orderForm.item_id}
+                    onChange={(e) => setOrderForm({ ...orderForm, item_id: e.target.value })}
+                  >
+                    <option value="">None (no stock posting)</option>
+                    {(inventory.data ?? []).map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.sku} — {i.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Quantity</Label>
+                  <Input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={orderForm.quantity}
+                    onChange={(e) => setOrderForm({ ...orderForm, quantity: e.target.value })}
+                    placeholder="Defaults to request qty"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Unit cost (USD)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={orderForm.unit_cost}
+                    onChange={(e) => setOrderForm({ ...orderForm, unit_cost: e.target.value })}
+                    placeholder="Defaults to estimate"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Expected date</Label>
+                  <Input
+                    type="date"
+                    value={orderForm.expected_date}
+                    onChange={(e) => setOrderForm({ ...orderForm, expected_date: e.target.value })}
+                  />
+                </div>
+              </div>
+              <Button
+                type="submit"
+                disabled={createOrder.isPending || !orderForm.purchase_request_id}
+              >
+                {createOrder.isPending ? "Issuing…" : "Issue purchase order"}
+              </Button>
+            </form>
+          ) : null}
+
+          <div className="border-border bg-card overflow-hidden rounded-xl border">
+            <div className="border-border border-b p-4">
+              <h2 className="font-display font-semibold">Purchase orders</h2>
+            </div>
+            {orders.isLoading ? (
+              <div className="p-4">
+                <Skeleton className="h-32 w-full" />
+              </div>
+            ) : (orders.data ?? []).length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  title="No purchase orders yet"
+                  description="Approve a purchase request, then create a PO from here or from the request row."
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-muted-foreground text-left text-xs uppercase">
+                    <tr>
+                      <th className="px-4 py-2.5">Order</th>
+                      <th className="px-4 py-2.5">Vendor</th>
+                      <th className="px-4 py-2.5">Ordered / accepted</th>
+                      <th className="px-4 py-2.5">Total</th>
+                      <th className="px-4 py-2.5">Stock item</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(orders.data ?? []).map((order) => (
+                      <Fragment key={order.id}>
+                        <tr className="border-border border-t align-top">
+                          <td className="px-4 py-3">
+                            <p className="font-medium">{order.order_no}</p>
+                            <p className="text-muted-foreground text-xs">
+                              {order.purchase_request_no} · {order.purchase_request_title}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3">{order.vendor_name || "—"}</td>
+                          <td className="px-4 py-3">
+                            {order.quantity} / {order.accepted_quantity} accepted
+                            <p className="text-muted-foreground text-xs">
+                              {order.remaining_quantity} remaining
+                              {order.expected_date ? ` · expected ${order.expected_date}` : ""}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3">{formatMoney(order.total, order.currency)}</td>
+                          <td className="px-4 py-3">{order.item_name || "—"}</td>
+                          <td className="px-4 py-3">
+                            <StatusPill status={order.status} />
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              {order.status === "issued" ||
+                              order.status === "partially_received" ? (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    onClick={() => {
+                                      setReceivingFor(receivingFor === order.id ? null : order.id);
+                                      setReceiveForm({
+                                        quantity_received: order.remaining_quantity,
+                                        quantity_accepted: order.remaining_quantity,
+                                        reference: "",
+                                      });
+                                    }}
+                                  >
+                                    Receive
+                                  </Button>
+                                  {confirmingCancelOrder === order.id ? (
+                                    <>
+                                      <Button
+                                        size="sm"
+                                        variant="destructive"
+                                        disabled={cancelOrder.isPending}
+                                        onClick={() =>
+                                          cancelOrder.mutate(order.id, {
+                                            onSettled: () => setConfirmingCancelOrder(null),
+                                          })
+                                        }
+                                      >
+                                        Confirm cancel
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setConfirmingCancelOrder(null)}
+                                      >
+                                        Keep
+                                      </Button>
+                                    </>
+                                  ) : (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => setConfirmingCancelOrder(order.id)}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  )}
+                                </>
+                              ) : null}
+                            </div>
+                          </td>
+                        </tr>
+                        {receivingFor === order.id ? (
+                          <tr
+                            key={`${order.id}-receive`}
+                            className="border-border bg-muted/30 border-t"
+                          >
+                            <td colSpan={7} className="px-4 py-3">
+                              <form
+                                className="flex flex-wrap items-end gap-3"
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  receiveOrder.mutate(
+                                    {
+                                      orderId: order.id,
+                                      payload: {
+                                        quantity_received: receiveForm.quantity_received,
+                                        quantity_accepted:
+                                          receiveForm.quantity_accepted ||
+                                          receiveForm.quantity_received,
+                                        reference: receiveForm.reference,
+                                      },
+                                    },
+                                    { onSuccess: () => setReceivingFor(null) },
+                                  );
+                                }}
+                              >
+                                <div className="space-y-1.5">
+                                  <Label>Qty received *</Label>
+                                  <Input
+                                    type="number"
+                                    min="0.01"
+                                    step="0.01"
+                                    required
+                                    value={receiveForm.quantity_received}
+                                    onChange={(e) =>
+                                      setReceiveForm({
+                                        ...receiveForm,
+                                        quantity_received: e.target.value,
+                                      })
+                                    }
+                                  />
+                                </div>
+                                <div className="space-y-1.5">
+                                  <Label>Qty accepted</Label>
+                                  <Input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={receiveForm.quantity_accepted}
+                                    onChange={(e) =>
+                                      setReceiveForm({
+                                        ...receiveForm,
+                                        quantity_accepted: e.target.value,
+                                      })
+                                    }
+                                  />
+                                </div>
+                                <div className="space-y-1.5">
+                                  <Label>Delivery note ref</Label>
+                                  <Input
+                                    value={receiveForm.reference}
+                                    onChange={(e) =>
+                                      setReceiveForm({
+                                        ...receiveForm,
+                                        reference: e.target.value,
+                                      })
+                                    }
+                                    placeholder="DLV-…"
+                                  />
+                                </div>
+                                <Button type="submit" size="sm" disabled={receiveOrder.isPending}>
+                                  {receiveOrder.isPending ? "Recording…" : "Record receipt"}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setReceivingFor(null)}
+                                >
+                                  Close
+                                </Button>
+                              </form>
+                            </td>
+                          </tr>
+                        ) : null}
+                      </Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="border-border bg-card overflow-hidden rounded-xl border">
+            <div className="border-border border-b p-4">
+              <h2 className="font-display font-semibold">Goods receipts (GRN)</h2>
+            </div>
+            {receipts.isLoading ? (
+              <div className="p-4">
+                <Skeleton className="h-24 w-full" />
+              </div>
+            ) : (receipts.data ?? []).length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  title="No receipts yet"
+                  description="Receive goods against a purchase order to create a GRN and stock inventory."
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-muted-foreground text-left text-xs uppercase">
+                    <tr>
+                      <th className="px-4 py-2.5">Receipt</th>
+                      <th className="px-4 py-2.5">Order</th>
+                      <th className="px-4 py-2.5">Received / accepted</th>
+                      <th className="px-4 py-2.5">Reference</th>
+                      <th className="px-4 py-2.5">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(receipts.data ?? []).slice(0, 20).map((receipt) => (
+                      <tr key={receipt.id} className="border-border border-t">
+                        <td className="px-4 py-3 font-medium">{receipt.receipt_no}</td>
+                        <td className="px-4 py-3">{receipt.order_no}</td>
+                        <td className="px-4 py-3">
+                          {receipt.quantity_received} / {receipt.quantity_accepted}
+                        </td>
+                        <td className="px-4 py-3">{receipt.reference || "—"}</td>
+                        <td className="px-4 py-3">
+                          {receipt.received_at
+                            ? new Date(receipt.received_at).toLocaleDateString()
+                            : "—"}
                         </td>
                       </tr>
                     ))}

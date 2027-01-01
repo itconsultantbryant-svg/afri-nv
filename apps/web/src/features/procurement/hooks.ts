@@ -3,14 +3,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  cancelPurchaseOrder,
   createInventoryItem,
   createMovement,
+  createPurchaseOrder,
   createPurchaseRequest,
   decidePurchaseRequest,
+  fetchGoodsReceipts,
   fetchInventory,
   fetchMovements,
   fetchProcurementSummary,
+  fetchPurchaseOrders,
   fetchPurchaseRequests,
+  receivePurchaseOrder,
 } from "@/features/procurement/api";
 import { useActiveOrgId } from "@/features/finance/hooks/use-finance";
 import { getErrorMessage } from "@/lib/api/errors";
@@ -23,6 +28,8 @@ export const procurementKeys = {
   inventory: (orgId: string, filters?: Record<string, boolean | undefined>) =>
     ["procurement", "inventory", orgId, filters ?? {}] as const,
   movements: (orgId: string) => ["procurement", "movements", orgId] as const,
+  orders: (orgId: string) => ["procurement", "orders", orgId] as const,
+  receipts: (orgId: string) => ["procurement", "receipts", orgId] as const,
 };
 
 function useOrgId(): string {
@@ -119,6 +126,64 @@ export function useCreateMovement() {
     mutationFn: (payload: Record<string, unknown>) => createMovement(orgId, payload),
     onSuccess: () => {
       toast.success("Stock movement recorded");
+      invalidate();
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function usePurchaseOrders() {
+  const orgId = useOrgId();
+  return useQuery({
+    queryKey: procurementKeys.orders(orgId),
+    queryFn: () => fetchPurchaseOrders(orgId),
+    enabled: Boolean(orgId),
+  });
+}
+
+export function useGoodsReceipts() {
+  const orgId = useOrgId();
+  return useQuery({
+    queryKey: procurementKeys.receipts(orgId),
+    queryFn: () => fetchGoodsReceipts(orgId),
+    enabled: Boolean(orgId),
+  });
+}
+
+export function useCreatePurchaseOrder() {
+  const orgId = useOrgId();
+  const invalidate = useInvalidateProcurement();
+  return useMutation({
+    mutationFn: (payload: Record<string, unknown>) => createPurchaseOrder(orgId, payload),
+    onSuccess: (order) => {
+      toast.success(`Purchase order ${order.order_no} issued`);
+      invalidate();
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useReceivePurchaseOrder() {
+  const orgId = useOrgId();
+  const invalidate = useInvalidateProcurement();
+  return useMutation({
+    mutationFn: (input: { orderId: string; payload: Record<string, unknown> }) =>
+      receivePurchaseOrder(orgId, input.orderId, input.payload),
+    onSuccess: (receipt) => {
+      toast.success(`Goods received (${receipt.receipt_no})`);
+      invalidate();
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useCancelPurchaseOrder() {
+  const orgId = useOrgId();
+  const invalidate = useInvalidateProcurement();
+  return useMutation({
+    mutationFn: (orderId: string) => cancelPurchaseOrder(orgId, orderId),
+    onSuccess: () => {
+      toast.success("Purchase order cancelled — request reopened for approval");
       invalidate();
     },
     onError: (error) => toast.error(getErrorMessage(error)),

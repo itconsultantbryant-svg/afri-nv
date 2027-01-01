@@ -2,8 +2,10 @@ import { api } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { withOrg } from "@/lib/api/org";
 import type {
+  GoodsReceipt,
   InventoryItem,
   ProcurementSummary,
+  PurchaseOrder,
   PurchaseRequest,
   StockMovement,
 } from "@/features/procurement/types";
@@ -41,6 +43,50 @@ export function decidePurchaseRequest(
     withOrg(API_ENDPOINTS.procurement.requestDecision(id, decision), orgId),
     { notes },
   );
+}
+
+export function fetchPurchaseOrders(
+  orgId: string,
+  filters?: { status?: string },
+): Promise<PurchaseOrder[]> {
+  let path = withOrg(API_ENDPOINTS.procurement.orders, orgId);
+  if (filters?.status) path += `&status=${encodeURIComponent(filters.status)}`;
+  return api.get<PurchaseOrder[]>(path);
+}
+
+export function createPurchaseOrder(
+  orgId: string,
+  payload: Record<string, unknown>,
+): Promise<PurchaseOrder> {
+  return api.post<PurchaseOrder>(API_ENDPOINTS.procurement.orders, {
+    ...payload,
+    organization_id: orgId,
+  });
+}
+
+export function receivePurchaseOrder(
+  orgId: string,
+  orderId: string,
+  payload: Record<string, unknown>,
+): Promise<GoodsReceipt> {
+  return api.post<GoodsReceipt>(
+    withOrg(API_ENDPOINTS.procurement.orderReceive(orderId), orgId),
+    payload,
+  );
+}
+
+export function cancelPurchaseOrder(
+  orgId: string,
+  orderId: string,
+  notes = "",
+): Promise<PurchaseOrder> {
+  return api.post<PurchaseOrder>(withOrg(API_ENDPOINTS.procurement.orderCancel(orderId), orgId), {
+    notes,
+  });
+}
+
+export function fetchGoodsReceipts(orgId: string): Promise<GoodsReceipt[]> {
+  return api.get<GoodsReceipt[]>(withOrg(API_ENDPOINTS.procurement.receipts, orgId));
 }
 
 export function fetchInventory(

@@ -342,6 +342,10 @@ export const API_ENDPOINTS = {
     inventory: "/procurement/inventory/",
     item: (id: string) => `/procurement/inventory/${id}/`,
     movements: "/procurement/movements/",
+    orders: "/procurement/orders/",
+    orderReceive: (id: string) => `/procurement/orders/${id}/receive/`,
+    orderCancel: (id: string) => `/procurement/orders/${id}/cancel/`,
+    receipts: "/procurement/receipts/",
   },
   compliance: {
     summary: "/compliance/summary/",

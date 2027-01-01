@@ -12,7 +12,9 @@ from django.utils import timezone
 from apps.core.domain.exceptions import NotFoundError, PermissionDeniedError, ValidationError
 from apps.organizations.domain.repositories import AbstractMembershipRepository
 from apps.procurement.infrastructure.models import (
+    GoodsReceipt,
     InventoryItem,
+    PurchaseOrder,
     PurchaseRequest,
     StockMovement,
 )
@@ -156,6 +158,178 @@ class ProcurementService:
         request.save()
         return request
 
+    # ── Purchase orders & goods receipts ────────────────────
+    @staticmethod
+    def _next_number(model, organization_id: UUID, field: str, prefix: str) -> str:
+        count = model.objects.filter(organization_id=organization_id).count()
+        number = f"{prefix}-{count + 1:05d}"
+        while model.objects.filter(organization_id=organization_id, **{field: number}).exists():
+            count += 1
+            number = f"{prefix}-{count + 1:05d}"
+        return number
+
+    def list_orders(
+        self, actor_id: UUID, organization_id: UUID, filters: dict | None = None
+    ) -> list[PurchaseOrder]:
+        self._require_member(actor_id, organization_id)
+        qs = PurchaseOrder.objects.filter(organization_id=organization_id).select_related(
+            "purchase_request", "item"
+        )
+        filters = filters or {}
+        if filters.get("status"):
+            qs = qs.filter(status=filters["status"])
+        return list(qs[:300])
+
+    @transaction.atomic
+    def create_order(self, actor_id: UUID, organization_id: UUID, data: dict) -> PurchaseOrder:
+        self._require_writer(actor_id, organization_id)
+        request_id = data.get("purchase_request_id")
+        purchase_request = PurchaseRequest.objects.filter(
+            pk=request_id, organization_id=organization_id
+        ).first()
+        if purchase_request is None:
+            raise ValidationError("Select a valid purchase request.")
+        if purchase_request.status != PurchaseRequest.Status.APPROVED:
+            raise ValidationError("Only an approved purchase request can become a purchase order.")
+        item = None
+        item_id = data.get("item_id")
+        if item_id:
+            item = InventoryItem.objects.filter(pk=item_id, organization_id=organization_id).first()
+            if item is None:
+                raise ValidationError("Select a valid inventory item.")
+        quantity = Decimal(str(data.get("quantity", purchase_request.quantity)))
+        if quantity <= 0:
+            raise ValidationError("Order quantity must be greater than zero.")
+        unit_cost = Decimal(str(data.get("unit_cost", purchase_request.estimated_unit_cost)))
+        if unit_cost < 0:
+            raise ValidationError("Unit cost cannot be negative.")
+        order = PurchaseOrder.objects.create(
+            organization_id=organization_id,
+            purchase_request=purchase_request,
+            item=item,
+            order_no=self._next_number(PurchaseOrder, organization_id, "order_no", "PO"),
+            vendor_name=str(data.get("vendor_name") or purchase_request.vendor_name or "")[:255],
+            quantity=quantity,
+            unit_cost=unit_cost,
+            currency=purchase_request.currency or "USD",
+            expected_date=data.get("expected_date"),
+            notes=str(data.get("notes", "") or ""),
+            created_by_id=actor_id,
+        )
+        purchase_request.status = PurchaseRequest.Status.ORDERED
+        purchase_request.save(update_fields=["status", "updated_at"])
+        return order
+
+    def cancel_order(
+        self, actor_id: UUID, organization_id: UUID, order_id: UUID, notes: str = ""
+    ) -> PurchaseOrder:
+        self._require_writer(actor_id, organization_id)
+        with transaction.atomic():
+            order = (
+                PurchaseOrder.objects.select_related("purchase_request")
+                .filter(pk=order_id, organization_id=organization_id)
+                .first()
+            )
+            if order is None:
+                raise NotFoundError("Purchase order not found.")
+            if order.status == PurchaseOrder.Status.CANCELLED:
+                raise ValidationError("This purchase order is already cancelled.")
+            if order.receipts.exists():
+                raise ValidationError(
+                    "Goods have already been received against this order; it cannot be cancelled."
+                )
+            order.status = PurchaseOrder.Status.CANCELLED
+            if notes:
+                order.notes = notes
+            order.save(update_fields=["status", "notes", "updated_at"])
+            # Reopen the request so it can be ordered again.
+            purchase_request = order.purchase_request
+            if purchase_request.status == PurchaseRequest.Status.ORDERED:
+                purchase_request.status = PurchaseRequest.Status.APPROVED
+                purchase_request.save(update_fields=["status", "updated_at"])
+            return order
+
+    @transaction.atomic
+    def receive_order(
+        self, actor_id: UUID, organization_id: UUID, order_id: UUID, data: dict
+    ) -> GoodsReceipt:
+        self._require_writer(actor_id, organization_id)
+        order = (
+            PurchaseOrder.objects.select_related("purchase_request", "item")
+            .filter(pk=order_id, organization_id=organization_id)
+            .first()
+        )
+        if order is None:
+            raise NotFoundError("Purchase order not found.")
+        if order.status not in {
+            PurchaseOrder.Status.ISSUED,
+            PurchaseOrder.Status.PARTIALLY_RECEIVED,
+        }:
+            raise ValidationError(
+                f"Cannot receive goods against an order in status {order.status}."
+            )
+        received_qty = Decimal(str(data.get("quantity_received", 0)))
+        accepted_qty = Decimal(str(data.get("quantity_accepted", received_qty)))
+        if received_qty <= 0:
+            raise ValidationError("Quantity received must be greater than zero.")
+        if accepted_qty < 0 or accepted_qty > received_qty:
+            raise ValidationError("Quantity accepted must be between zero and quantity received.")
+        # Lock remaining computation inside the transaction via fresh sum.
+        already_accepted = sum(
+            (r.quantity_accepted or Decimal("0") for r in order.receipts.all()),
+            Decimal("0.00"),
+        )
+        remaining = (order.quantity or Decimal("0")) - already_accepted
+        if accepted_qty > remaining:
+            raise ValidationError(f"Accepted quantity exceeds the ordered remainder ({remaining}).")
+        receipt = GoodsReceipt.objects.create(
+            organization_id=organization_id,
+            purchase_order=order,
+            receipt_no=self._next_number(GoodsReceipt, organization_id, "receipt_no", "GRN"),
+            quantity_received=received_qty,
+            quantity_accepted=accepted_qty,
+            reference=str(data.get("reference", "") or "")[:128],
+            notes=str(data.get("notes", "") or ""),
+            received_by_id=actor_id,
+            received_at=timezone.now(),
+        )
+        if accepted_qty > 0 and order.item is not None:
+            item = InventoryItem.objects.select_for_update().get(pk=order.item.pk)
+            item.quantity = (item.quantity or Decimal("0")) + accepted_qty
+            item.unit_cost = order.unit_cost
+            item.save(update_fields=["quantity", "unit_cost", "updated_at"])
+            StockMovement.objects.create(
+                organization_id=organization_id,
+                item=item,
+                movement_type=StockMovement.Type.IN,
+                quantity=accepted_qty,
+                reference=receipt.receipt_no,
+                note=f"Received against {order.order_no}",
+                created_by_id=actor_id,
+            )
+        total_accepted = already_accepted + accepted_qty
+        if total_accepted >= (order.quantity or Decimal("0")):
+            order.status = PurchaseOrder.Status.RECEIVED
+            if order.purchase_request.status == PurchaseRequest.Status.ORDERED:
+                order.purchase_request.status = PurchaseRequest.Status.RECEIVED
+                order.purchase_request.save(update_fields=["status", "updated_at"])
+        else:
+            order.status = PurchaseOrder.Status.PARTIALLY_RECEIVED
+        order.save(update_fields=["status", "updated_at"])
+        return receipt
+
+    def list_receipts(
+        self, actor_id: UUID, organization_id: UUID, filters: dict | None = None
+    ) -> list[GoodsReceipt]:
+        self._require_member(actor_id, organization_id)
+        qs = GoodsReceipt.objects.filter(organization_id=organization_id).select_related(
+            "purchase_order"
+        )
+        filters = filters or {}
+        if filters.get("purchase_order_id"):
+            qs = qs.filter(purchase_order_id=filters["purchase_order_id"])
+        return list(qs[:300])
+
     # ── Inventory ───────────────────────────────────────────
     def list_inventory(
         self, actor_id: UUID, organization_id: UUID, filters: dict | None = None
@@ -178,6 +352,11 @@ class ProcurementService:
         if InventoryItem.objects.filter(organization_id=organization_id, sku=sku).exists():
             raise ValidationError("An inventory item with this SKU already exists.")
         payload = {k: data[k] for k in _ITEM_FIELDS if k in data and data[k] is not None}
+        # Serializer defaults arrive as strings; coerce so in-memory Decimal
+        # comparisons (e.g. is_low_stock) behave before a DB refresh.
+        for decimal_field in ("quantity", "reorder_level", "unit_cost"):
+            if decimal_field in payload:
+                payload[decimal_field] = Decimal(str(payload[decimal_field]))
         item = InventoryItem.objects.create(organization_id=organization_id, **payload)
         quantity = Decimal(str(data.get("quantity", 0)))
         if quantity > 0:
@@ -248,10 +427,16 @@ class ProcurementService:
             ((item.quantity or Decimal("0")) * (item.unit_cost or Decimal("0")) for item in items),
             Decimal("0.00"),
         )
+        orders = PurchaseOrder.objects.filter(organization_id=organization_id)
         return {
             "purchase_requests": requests.count(),
             "pending_requests": pending.count(),
             "approved_requests": requests.filter(status=PurchaseRequest.Status.APPROVED).count(),
+            "purchase_orders": orders.count(),
+            "open_orders": orders.filter(
+                status__in=[PurchaseOrder.Status.ISSUED, PurchaseOrder.Status.PARTIALLY_RECEIVED]
+            ).count(),
+            "goods_receipts": GoodsReceipt.objects.filter(organization_id=organization_id).count(),
             "inventory_items": items.count(),
             "low_stock_items": items.filter(quantity__lte=F("reorder_level")).count(),
             "inventory_value": str(value.quantize(Decimal("0.01"))),

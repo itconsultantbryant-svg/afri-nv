@@ -1,0 +1,20 @@
+# Changelog
+
+## 2027-01-01 — Procurement completion (PO + GRN)
+
+- Added `PurchaseOrder` and `GoodsReceipt` models (migration `procurement.0002`).
+- Approved purchase requests can now be issued as purchase orders (`POST /procurement/orders/`); the request atomically moves to Ordered.
+- Goods receipts (`POST /procurement/orders/<id>/receive/`) support partial deliveries and damaged/short quantities (received vs accepted), stock inventory in with a linked `StockMovement`, and complete the order/request when accepted quantity reaches the ordered quantity. Over-receiving is rejected.
+- Cancelling an unreceived order reopens its purchase request as Approved.
+- Procurement summary now reports orders/open orders/receipts; frontend gains an "Orders & receipts" tab and a Create-PO action on approved requests.
+- Fixed a latent bug: omitted inventory `reorder_level` stayed a string in memory and crashed `is_low_stock` comparisons.
+
+## 2026-12-31 — Multi-model fallback + voice
+
+- Chat rotation: `nvidia/nemotron-3.5-super-vl:free` primary with `prime-intellect/intellect-4:free`, `google/gemma-4-31b-it`, `google/gemma-4-26b-a4b-it` and others as fallbacks; unavailable/empty models fall through; per-model timeout cap so fallbacks get time.
+- Voice: `POST /assistant/voice/transcribe/` and `POST /assistant/voice/speak/` (fish-audio STT/TTS with model fall-through); recording button in Assistant, Knowledge, and Command Center; Listen playback on assistant replies.
+
+## 2026-12-29 — Billing lifecycle, chat history, agent output
+
+- Cardless trials, checkout fallback when Dodo unconfigured, mobile-money payment-method management with auto-charge, cancel-at-period-end/reactivate semantics, Winlib auto-charge for expired trials.
+- Persistent org-scoped chat history metadata (`kind`/`model`/`preview`) for Assistant and Knowledge with prior-turn recall; structured markdown agent output rendered in Command Center with clickable history.
