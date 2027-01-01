@@ -42,4 +42,5 @@ urlpatterns = [
     path("integrations/", include("apps.integrations.interfaces.api.urls")),
     path("operations/", include("apps.operations.interfaces.api.urls")),
     path("approvals/", include("apps.approvals.interfaces.api.urls")),
+    path("communications/", include("apps.communications.interfaces.api.urls")),
 ]

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2027-01-01 — Communication & Collaboration Center
+
+- New `apps.communications` module: organization channels (announcements/general/department, defaults auto-seeded), direct messages between members, per-message read receipts and unread counts.
+- Announcements are owner/admin-posted and notify all members; DMs notify the recipient (existing Notification model, link `/communications`).
+- Frontend: `/communications` workspace with channel + people lists, unread badges, thread view with polling, voice input in the composer, and create-channel form; sidebar nav entry added.
+- Tests: channel seeding/posting/unread flow, announcement restriction + notification, DM contacts/validation, viewer read-only, department channel duplicate guard.
+
 ## 2027-01-01 — Procurement completion (PO + GRN)
 
 - Added `PurchaseOrder` and `GoodsReceipt` models (migration `procurement.0002`).

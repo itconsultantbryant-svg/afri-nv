@@ -21,7 +21,8 @@ _Last updated: 2027-01-01 (commit `1b1c855` + procurement PO/GRN slice)._
 | 4 Business management | CRM, support inbox, HR, projects, document intelligence, analytics | Mostly done; gaps: email/WhatsApp channels are manual-review only until provider credentials land; customer portal partial |
 | 4.x Procurement completion | Purchase requests → approvals → **purchase orders → goods receipts (GRN) → stock-in** | Done Jan 2027 (this slice). Still future: RFQ/supplier quotations comparison, vendor master beyond `vendor_name`/Finance Vendor |
 | 5 Integrations marketplace | Connector registry, OAuth where implemented, honest "awaiting configuration" states | Partially done; live Meta posting/ads, Google OAuth verification, Winlib stored-card renewal, and OpenRouter paid credits remain credential-blocked |
-| 6 Enterprise/regional | Custom roles, multi-currency org base currency + FX, country payroll rules, communication center (DM/channels/announcements) | Not started — org model has no country/currency/timezone/financial-year fields yet; no internal messaging module |
+| 6 Enterprise/regional | Custom roles, multi-currency org base currency + FX, country payroll rules | Not started — org model has no country/currency/timezone/financial-year fields yet
+| 4.x Communication center (§17) | Channels (announcements/general/department), DMs, read receipts, notifications, meetings link | Done Jan 2027 (apps.communications). Still future: AI meeting assistant agenda/minutes/action-item extraction on Meetings (fields/endpoints not yet built), email/SMS channel ingestion |
 
 ## Known blockers (external credentials, not code)
 

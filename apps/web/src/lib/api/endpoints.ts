@@ -275,6 +275,14 @@ export const API_ENDPOINTS = {
     onlinePaymentStatus: (id: string) => `/billing/payments/${id}/`,
     usageLimits: "/billing/usage/limits/",
   },
+  communications: {
+    channels: "/communications/channels/",
+    channelMessages: (id: string) => `/communications/channels/${id}/messages/`,
+    direct: "/communications/direct/",
+    directThread: (id: string) => `/communications/direct/${id}/messages/`,
+    messages: "/communications/messages/",
+    read: "/communications/read/",
+  },
   analytics: {
     overview: "/analytics/overview/",
     revenue: "/analytics/revenue/",

@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+from rest_framework import serializers
+
+
+def _display_name(user) -> str:
+    name = (user.get_full_name() or "").strip() if user else ""
+    return name or (user.email if user else "Member")
+
+
+class ChannelSummarySerializer(serializers.Serializer):
+    """Serializes the dicts produced by CommunicationsService.list_channels."""
+
+    def to_representation(self, instance) -> dict:
+        if isinstance(instance, dict):
+            channel = instance["channel"]
+            last = instance.get("last_message") or {}
+            return {
+                "id": str(channel.id),
+                "organization_id": str(channel.organization_id),
+                "name": channel.name,
+                "kind": channel.kind,
+                "description": channel.description,
+                "department": channel.department,
+                "unread_count": instance.get("unread_count", 0),
+                "last_message": (
+                    {
+                        "body": last.get("body", ""),
+                        "sender_name": last.get("sender_name", ""),
+                        "created_at": last.get("created_at"),
+                    }
+                    if last
+                    else None
+                ),
+                "created_at": channel.created_at,
+                "updated_at": channel.updated_at,
+            }
+        return super().to_representation(instance)
+
+
+class ChannelWriteSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField(required=False)
+    name = serializers.CharField(max_length=128)
+    kind = serializers.ChoiceField(
+        choices=["announcement", "general", "department"], required=False, default="general"
+    )
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+    department = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class MessageSerializer(serializers.Serializer):
+    def to_representation(self, instance) -> dict:
+        from apps.communications.infrastructure.models import Message
+
+        if isinstance(instance, Message):
+            return {
+                "id": str(instance.id),
+                "organization_id": str(instance.organization_id),
+                "channel_id": str(instance.channel_id) if instance.channel_id else None,
+                "sender_id": str(instance.sender_id),
+                "sender_name": _display_name(instance.sender),
+                "sender_email": instance.sender.email if instance.sender else "",
+                "recipient_id": str(instance.recipient_id) if instance.recipient_id else None,
+                "recipient_name": _display_name(instance.recipient) if instance.recipient else None,
+                "body": instance.body,
+                "attachments": instance.attachments or [],
+                "created_at": instance.created_at,
+                "updated_at": instance.updated_at,
+            }
+        return super().to_representation(instance)
+
+
+class MessageWriteSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField(required=False)
+    channel_id = serializers.UUIDField(required=False, allow_null=True)
+    recipient_id = serializers.UUIDField(required=False, allow_null=True)
+    body = serializers.CharField()
+    attachments = serializers.ListField(required=False, default=list)
+
+
+class ContactSerializer(serializers.Serializer):
+    def to_representation(self, instance) -> dict:
+        if isinstance(instance, dict):
+            return {
+                "user_id": str(instance["user_id"]),
+                "name": instance["name"],
+                "email": instance["email"],
+                "role": instance["role"],
+                "unread_count": instance["unread_count"],
+                "last_message_at": instance["last_message_at"],
+                "last_message": instance["last_message"],
+            }
+        return super().to_representation(instance)
+
+
+class MarkReadSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField(required=False)
+    channel_id = serializers.UUIDField(required=False, allow_null=True)
+    user_id = serializers.UUIDField(required=False, allow_null=True)
