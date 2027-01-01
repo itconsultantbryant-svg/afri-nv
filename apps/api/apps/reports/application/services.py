@@ -9,6 +9,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from apps.organizations.domain.exceptions import NotOrganizationMemberError
@@ -364,6 +365,86 @@ class ReportService:
             metrics["ai_usage"] = AiUsageRecord.objects.filter(organization_id=org_id).count()
         except Exception:
             metrics["ai_usage"] = 0
+
+        # Finance (AI Finance Officer): approved income/expense in period,
+        # net, receivables, and overdue invoices.
+        try:
+            from apps.finance.infrastructure.models import Expense, Income, Invoice
+
+            start = report.period_start
+            end = report.period_end
+            income_qs = Income.objects.filter(
+                organization_id=org_id, is_deleted=False, status=Income.Status.APPROVED
+            )
+            expense_qs = Expense.objects.filter(
+                organization_id=org_id, is_deleted=False, status=Expense.Status.APPROVED
+            )
+            if start:
+                income_qs = income_qs.filter(received_on__gte=start)
+                expense_qs = expense_qs.filter(paid_on__gte=start)
+            if end:
+                income_qs = income_qs.filter(received_on__lte=end)
+                expense_qs = expense_qs.filter(paid_on__lte=end)
+            total_income = income_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0")
+            total_expenses = expense_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0")
+            open_invoices = Invoice.objects.filter(
+                organization_id=org_id,
+                is_deleted=False,
+                status__in=[Invoice.Status.SENT, Invoice.Status.PARTIAL, Invoice.Status.OVERDUE],
+            )
+            today = timezone.now().date()
+            overdue = open_invoices.filter(due_date__lt=today)
+            metrics["finance"] = {
+                "available": True,
+                "income": float(total_income),
+                "expenses": float(total_expenses),
+                "net": float(total_income - total_expenses),
+                "receivables": float(sum((i.balance_due for i in open_invoices), Decimal("0"))),
+                "overdue_invoices": overdue.count(),
+                "overdue_amount": float(sum((i.balance_due for i in overdue), Decimal("0"))),
+            }
+        except Exception as exc:
+            logger.warning("report_finance_metrics_failed: %s", exc)
+            metrics["finance"] = {"available": False}
+
+        # HR (AI HR Officer): headcount by status and pending leave.
+        try:
+            from apps.hr.infrastructure.models import Employee, LeaveRequest
+
+            employees = Employee.objects.filter(organization_id=org_id)
+            metrics["hr"] = {
+                "available": True,
+                "employees": employees.count(),
+                "active": employees.filter(status=Employee.Status.ACTIVE).count(),
+                "on_leave": employees.filter(status=Employee.Status.ON_LEAVE).count(),
+                "pending_leave_requests": LeaveRequest.objects.filter(
+                    organization_id=org_id, status=LeaveRequest.Status.PENDING
+                ).count(),
+            }
+        except Exception:
+            metrics["hr"] = {"available": False}
+
+        # Projects (AI Operations Manager): portfolio and task health.
+        try:
+            from apps.projects.infrastructure.models import Project, ProjectTask
+
+            tasks = ProjectTask.objects.filter(organization_id=org_id)
+            today = timezone.now().date()
+            metrics["projects"] = {
+                "available": True,
+                "projects": Project.objects.filter(organization_id=org_id).count(),
+                "active_projects": Project.objects.filter(
+                    organization_id=org_id, status=Project.Status.ACTIVE
+                ).count(),
+                "tasks": tasks.count(),
+                "open_tasks": tasks.exclude(status=ProjectTask.Status.DONE).count(),
+                "overdue_tasks": tasks.filter(due_date__lt=today)
+                .exclude(status=ProjectTask.Status.DONE)
+                .count(),
+                "blocked_tasks": tasks.filter(status=ProjectTask.Status.BLOCKED).count(),
+            }
+        except Exception:
+            metrics["projects"] = {"available": False}
 
         return metrics
 

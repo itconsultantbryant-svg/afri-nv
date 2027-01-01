@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-01 — Multi-agent composite reporting
+
+- Specialist report metrics extended with real Finance (approved income/expense, net, receivables, overdue invoices), HR (headcount, pending leave), and Projects (portfolio/task health) sections alongside CRM, automations, marketing, support, and AI usage.
+- Command Center composite requests (e.g. "monthly performance report") now fan out across Finance, Sales, Operations, and HR records and synthesize one grounded markdown report; least-privilege gating requires `read` (and `prepare` for persisting), Ask/Analyze stay ephemeral, and Create persists a `Report` (no external publication).
+- Deterministic real-metrics fallback guarantees a structured answer when the AI narrative hits a provider rate-limit/credits error; provider error text is never surfaced as the report.
+
 ## 2027-01-01 — AI Meeting Assistant
 
 - Meetings gain editable agenda, minutes, and structured action items (migration `meetings.0002`).

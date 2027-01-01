@@ -466,16 +466,32 @@ class AgentService:
                 if agent is None:
                     agent = self._orchestrator(organization_id)
                     task.agent = agent
-                output, tokens, citations = self._specialize_response(
-                    agent,
-                    prompt,
-                    {
-                        "task_id": str(task.id),
-                        "department": task.department,
-                        "mode": mode,
-                        "read_only": read_only,
-                    },
-                )
+                if self._is_composite_report_request(prompt):
+                    # Multi-agent composite: Finance + Sales + Operations/HR
+                    # records are pulled and synthesized into one report
+                    # (persisted as a Report unless the mode is read-only).
+                    output, tokens, citations, report_id = self._composite_report(
+                        actor_id,
+                        organization_id,
+                        agent,
+                        prompt,
+                        read_only=read_only or not can_prepare,
+                    )
+                    if report_id:
+                        metadata["report_id"] = report_id
+                        metadata["tool"] = "composite_report"
+                        task.metadata = metadata
+                else:
+                    output, tokens, citations = self._specialize_response(
+                        agent,
+                        prompt,
+                        {
+                            "task_id": str(task.id),
+                            "department": task.department,
+                            "mode": mode,
+                            "read_only": read_only,
+                        },
+                    )
                 # Keep the full model reply (it carries the structure the user
                 # asked for); only normalize whitespace so it renders aligned.
                 import re
@@ -1437,6 +1453,220 @@ class AgentService:
         if not provider_ok:
             citations.append({"title": "Provider unavailable", "url": ""})
         return body, max(12, len(body.split())), citations
+
+    @staticmethod
+    def _is_ai_error_text(text: str) -> bool:
+        head = (text or "").lstrip()[:64].lower()
+        return head.startswith(
+            (
+                "[openai-error]",
+                "[openai-quota]",
+                "[ai-rate-limited]",
+                "[ai-credits]",
+                "[stub]",
+            )
+        )
+
+    @staticmethod
+    def _is_composite_report_request(message: str) -> bool:
+        lowered = (message or "").lower()
+        report_words = "report" in lowered or "performance review" in lowered
+        composite_words = (
+            "monthly performance" in lowered
+            or "business performance" in lowered
+            or "overall performance" in lowered
+            or ("monthly" in lowered and report_words)
+            or ("performance" in lowered and report_words)
+        )
+        return bool(report_words and composite_words)
+
+    @staticmethod
+    def _deterministic_report_text(metrics: dict, period_label: str) -> str:
+        """Grounded report text built straight from pulled metrics (no LLM).
+
+        Used when the AI narrative is unavailable, so the answer still
+        carries real figures with their sources labeled.
+        """
+
+        def section(title: str, lines: list[str]) -> str:
+            body = "\n".join(f"- {line}" for line in lines) if lines else "- No data recorded."
+            return f"### {title}\n{body}"
+
+        parts = [f"## Monthly performance report ({period_label})", ""]
+        finance = metrics.get("finance") or {}
+        if finance.get("available"):
+            parts.append(
+                section(
+                    "Finance (AI Finance Officer)",
+                    [
+                        f"Income: {finance.get('income', 0)}",
+                        f"Expenses: {finance.get('expenses', 0)}",
+                        f"Net: {finance.get('net', 0)}",
+                        f"Receivables outstanding: {finance.get('receivables', 0)}",
+                        f"Overdue invoices: {finance.get('overdue_invoices', 0)} "
+                        f"({finance.get('overdue_amount', 0)} overdue)",
+                    ],
+                )
+            )
+        else:
+            parts.append(section("Finance (AI Finance Officer)", []))
+        crm = metrics.get("crm") or {}
+        if crm.get("available") is not False:
+            parts.append(
+                section(
+                    "Sales (AI Sales Executive)",
+                    [
+                        f"Companies: {crm.get('companies', 0)} · Contacts: {crm.get('contacts', 0)}"
+                        f" · Leads: {crm.get('leads', 0)}",
+                        f"Open opportunities: {crm.get('opportunities', 0)}"
+                        f" (pipeline {crm.get('pipeline_amount', 0)}, won {crm.get('won_amount', 0)})",
+                    ],
+                )
+            )
+        else:
+            parts.append(section("Sales (AI Sales Executive)", []))
+        projects = metrics.get("projects") or {}
+        if projects.get("available"):
+            parts.append(
+                section(
+                    "Operations (AI Operations Manager)",
+                    [
+                        f"Projects: {projects.get('projects', 0)}"
+                        f" ({projects.get('active_projects', 0)} active)",
+                        f"Tasks: {projects.get('tasks', 0)} total · "
+                        f"{projects.get('open_tasks', 0)} open · "
+                        f"{projects.get('overdue_tasks', 0)} overdue · "
+                        f"{projects.get('blocked_tasks', 0)} blocked",
+                    ],
+                )
+            )
+        else:
+            parts.append(section("Operations (AI Operations Manager)", []))
+        hr = metrics.get("hr") or {}
+        if hr.get("available"):
+            parts.append(
+                section(
+                    "People (AI HR Officer)",
+                    [
+                        f"Employees: {hr.get('employees', 0)}"
+                        f" ({hr.get('active', 0)} active, {hr.get('on_leave', 0)} on leave)",
+                        f"Pending leave requests: {hr.get('pending_leave_requests', 0)}",
+                    ],
+                )
+            )
+        else:
+            parts.append(section("People (AI HR Officer)", []))
+        support = metrics.get("support") or {}
+        if support:
+            parts.append(
+                section(
+                    "Support",
+                    [f"Tickets: {support.get('tickets', 0)} ({support.get('open', 0)} open)"],
+                )
+            )
+        return "\n\n".join(parts)
+
+    def _composite_report(
+        self, actor_id: UUID, organization_id: UUID, agent, prompt: str, *, read_only: bool
+    ) -> tuple[str, int, list, str | None]:
+        """Pull Finance/Sales/Operations/HR records and synthesize one report.
+
+        Non-read-only modes persist a Report (type monthly) and process it
+        synchronously so the command answer carries its narrative; Ask and
+        Analyze stay ephemeral. When the AI narrative is unavailable, the
+        deterministic metrics text is returned instead.
+        """
+        import json as _json
+        from datetime import timedelta
+
+        from apps.reports.application.services import ReportService
+        from apps.reports.infrastructure.models import Report
+
+        today = timezone.now().date()
+        period_end = today
+        period_start = today - timedelta(days=30)
+        period_label = f"{period_start.isoformat()} to {period_end.isoformat()}"
+        report_service = ReportService(membership_repository=self._memberships)
+        report_id: str | None = None
+        metrics: dict
+
+        if read_only:
+            transient = Report(
+                organization_id=organization_id,
+                type=Report.Type.MONTHLY,
+                title="Monthly performance report",
+                period_start=period_start,
+                period_end=period_end,
+            )
+            metrics = report_service._collect_metrics(transient)
+        else:
+            report = Report.objects.create(
+                organization_id=organization_id,
+                type=Report.Type.MONTHLY,
+                title="Monthly performance report",
+                period_start=period_start,
+                period_end=period_end,
+                status=Report.Status.PENDING,
+                created_by_id=actor_id,
+            )
+            report_id = str(report.id)
+            processed = report_service.process_report(report.id)
+            content = processed.content or {}
+            metrics = content.get("metrics") or {}
+            if not metrics:
+                metrics = report_service._collect_metrics(report)
+            narrative = (content.get("markdown") or "").strip()
+            if (
+                processed.status == Report.Status.READY
+                and narrative
+                and not self._is_ai_error_text(narrative)
+            ):
+                citations = [
+                    {"title": "Monthly performance report", "url": "/reports"},
+                    {
+                        "title": "Finance records",
+                        "url": "/finance",
+                    },
+                ]
+                return narrative, max(12, len(narrative.split())), citations, report_id
+            # Fall through to deterministic text from whatever metrics landed.
+
+        deterministic = self._deterministic_report_text(metrics, period_label)
+        if read_only:
+            try:
+                from infrastructure.ai.llm import complete
+
+                narrative = complete(
+                    "Write a monthly performance report in markdown from these metrics only. "
+                    "Sections: Summary, Finance, Sales, Operations, People, Risks, Next steps. "
+                    "Do not invent figures.\n\nMetrics:\n"
+                    + _json.dumps(metrics, default=str)[:8000],
+                    system="You are the AI Business Analyst synthesizing specialist reports.",
+                    organization_id=str(organization_id),
+                ).strip()
+                if self._is_ai_error_text(narrative):
+                    narrative = deterministic
+            except Exception:
+                narrative = deterministic
+            if narrative:
+                return (
+                    narrative,
+                    max(12, len(narrative.split())),
+                    [{"title": "Monthly performance report (ephemeral)", "url": "/reports"}],
+                    None,
+                )
+        note = (
+            "\n\n_Note: the AI narrative was unavailable, so this report is compiled "
+            "directly from live records._"
+        )
+        if report_id:
+            note += f"\nSaved as report {report_id} for manager review."
+        return (
+            deterministic + note,
+            max(12, len(deterministic.split())),
+            [{"title": "Monthly performance report", "url": "/reports"}],
+            report_id,
+        )
 
     def _require_member(self, user_id: UUID, organization_id: UUID) -> None:
         if self._memberships.get(user_id, organization_id) is None:
