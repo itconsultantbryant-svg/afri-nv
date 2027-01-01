@@ -1,5 +1,12 @@
 # Changelog
 
+## 2027-01-01 — AI Meeting Assistant
+
+- Meetings gain editable agenda, minutes, and structured action items (migration `meetings.0002`).
+- `POST /meetings/<id>/generate-notes/` drafts an agenda from meeting context, or minutes + action items from an organizer-supplied transcript (JSON-parsed, plain-text fallback). Transcript use is consent-gated in UI copy; drafts are saved on the meeting only.
+- `POST /meetings/<id>/action-tasks/` converts open action items into Project tasks idempotently; meeting timezone now defaults to the organization's configured timezone through the API.
+- Frontend: Notes dialog per meeting (generate agenda/minutes, edit, add/check action items, create tasks, save).
+
 ## 2027-01-01 — Workflow templates
 
 - Template catalog (`GET /workflows/templates/`) with 10 preconfigured, executable templates (onboarding, invoice/expense approvals, follow-ups, payment reminders, project/monthly reporting, meeting prep, procurement, leave routing), built only from registered node types.

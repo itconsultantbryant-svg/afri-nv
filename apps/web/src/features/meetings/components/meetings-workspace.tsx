@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, Copy, Link2, Plus, Presentation } from "lucide-react";
+import { Calendar, Copy, Link2, NotebookPen, Plus, Presentation } from "lucide-react";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -30,12 +30,15 @@ import {
   useCreateBookingLink,
   useCreateCalendarEvent,
   useCreateMeeting,
+  useCreateMeetingActionTasks,
+  useGenerateMeetingNotes,
   useMeetings,
+  useUpdateMeetingNotes,
   useReminderSettings,
   useUpdateReminders,
 } from "@/features/meetings/hooks/use-meetings";
 import { useMeetingsStore } from "@/features/meetings/stores/meetings-store";
-import type { Meeting, MeetingProvider } from "@/features/meetings/types";
+import type { Meeting, MeetingActionItem, MeetingProvider } from "@/features/meetings/types";
 import { toast } from "sonner";
 
 const PROVIDER_LABELS: Record<MeetingProvider, string> = {
@@ -66,6 +69,26 @@ export function MeetingsWorkspace() {
   const [presentationDetails, setPresentationDetails] = useState("");
   const [exporting, setExporting] = useState(false);
   const createCalendarEvent = useCreateCalendarEvent();
+  const updateNotes = useUpdateMeetingNotes();
+  const generateNotes = useGenerateMeetingNotes();
+  const createActionTasks = useCreateMeetingActionTasks();
+  const [notesMeeting, setNotesMeeting] = useState<Meeting | null>(null);
+  const [notesAgenda, setNotesAgenda] = useState("");
+  const [notesMinutes, setNotesMinutes] = useState("");
+  const [notesTranscript, setNotesTranscript] = useState("");
+  const [notesItems, setNotesItems] = useState<MeetingActionItem[]>([]);
+  const [newItemTitle, setNewItemTitle] = useState("");
+  const [newItemDue, setNewItemDue] = useState("");
+
+  function openNotes(meeting: Meeting) {
+    setNotesMeeting(meeting);
+    setNotesAgenda(meeting.agenda ?? "");
+    setNotesMinutes(meeting.minutes ?? "");
+    setNotesTranscript("");
+    setNotesItems(meeting.actionItems ?? []);
+    setNewItemTitle("");
+    setNewItemDue("");
+  }
   const [calendarMeeting, setCalendarMeeting] = useState<Meeting | null>(null);
   const [calendarStart, setCalendarStart] = useState("");
   const [calendarAttendees, setCalendarAttendees] = useState("");
@@ -139,6 +162,15 @@ export function MeetingsWorkspace() {
                       </a>
                     </Button>
                   ) : null}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-1 sm:mt-0"
+                    onClick={() => openNotes(meeting)}
+                  >
+                    <NotebookPen className="h-4 w-4" aria-hidden />
+                    Notes
+                  </Button>
                   <Button
                     variant="outline"
                     size="sm"
@@ -520,6 +552,213 @@ export function MeetingsWorkspace() {
               }}
             >
               {exporting ? "Building deck…" : "Generate PowerPoint"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={notesMeeting !== null}
+        onOpenChange={(open) => {
+          if (!open) setNotesMeeting(null);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Notes for {notesMeeting?.title}</DialogTitle>
+            <DialogDescription>
+              AI drafts agendas and minutes from meeting context and the transcript you paste.
+              Nothing is sent or assigned until you create tasks below.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-5 py-2">
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="notes-agenda">Agenda</Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={generateNotes.isPending || !notesMeeting}
+                  onClick={() =>
+                    notesMeeting &&
+                    generateNotes.mutate(
+                      { meetingId: notesMeeting.id, kind: "agenda" },
+                      { onSuccess: (updated) => setNotesAgenda(updated.agenda ?? "") },
+                    )
+                  }
+                >
+                  {generateNotes.isPending ? "Drafting…" : "Generate with AI"}
+                </Button>
+              </div>
+              <Textarea
+                id="notes-agenda"
+                rows={5}
+                value={notesAgenda}
+                onChange={(e) => setNotesAgenda(e.target.value)}
+                placeholder="Objectives, discussion points, decisions needed…"
+              />
+            </section>
+
+            <section className="space-y-2">
+              <Label htmlFor="notes-transcript">Transcript (for minutes)</Label>
+              <Textarea
+                id="notes-transcript"
+                rows={4}
+                value={notesTranscript}
+                onChange={(e) => setNotesTranscript(e.target.value)}
+                placeholder="Paste the meeting transcript here. Only do this with participant consent."
+              />
+              <p className="text-muted-foreground text-xs">
+                Recording/transcription must respect participant consent and org policy.
+              </p>
+            </section>
+
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="notes-minutes">Minutes</Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={generateNotes.isPending || !notesMeeting || !notesTranscript.trim()}
+                  onClick={() =>
+                    notesMeeting &&
+                    generateNotes.mutate(
+                      { meetingId: notesMeeting.id, kind: "minutes", transcript: notesTranscript },
+                      {
+                        onSuccess: (updated) => {
+                          setNotesMinutes(updated.minutes ?? "");
+                          setNotesItems(updated.actionItems ?? []);
+                        },
+                      },
+                    )
+                  }
+                >
+                  Generate minutes + action items
+                </Button>
+              </div>
+              <Textarea
+                id="notes-minutes"
+                rows={6}
+                value={notesMinutes}
+                onChange={(e) => setNotesMinutes(e.target.value)}
+                placeholder="Decisions made, key discussion points…"
+              />
+            </section>
+
+            <section className="space-y-2">
+              <Label>Action items</Label>
+              {notesItems.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                  No action items yet — generate minutes or add one below.
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {notesItems.map((item, index) => (
+                    <li
+                      key={`${item.title}-${index}`}
+                      className="border-border flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={item.done}
+                        onChange={(e) =>
+                          setNotesItems((prev) =>
+                            prev.map((it, i) =>
+                              i === index ? { ...it, done: e.target.checked } : it,
+                            ),
+                          )
+                        }
+                        aria-label={`Mark ${item.title} done`}
+                      />
+                      <span className={item.done ? "line-through opacity-60" : "flex-1"}>
+                        {item.title}
+                      </span>
+                      {item.dueDate ? (
+                        <span className="text-muted-foreground text-xs">Due {item.dueDate}</span>
+                      ) : null}
+                      {item.taskId ? <Badge variant="secondary">Task created</Badge> : null}
+                      {!item.taskId && !item.done ? (
+                        <span className="text-muted-foreground text-xs">No task yet</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  value={newItemTitle}
+                  onChange={(e) => setNewItemTitle(e.target.value)}
+                  placeholder="New action item…"
+                  className="min-w-[200px] flex-1"
+                  aria-label="New action item title"
+                />
+                <Input
+                  type="date"
+                  value={newItemDue}
+                  onChange={(e) => setNewItemDue(e.target.value)}
+                  aria-label="New action item due date"
+                  className="w-40"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!newItemTitle.trim()}
+                  onClick={() => {
+                    setNotesItems((prev) => [
+                      ...prev,
+                      {
+                        title: newItemTitle.trim(),
+                        assigneeId: null,
+                        dueDate: newItemDue || null,
+                        done: false,
+                        taskId: null,
+                      },
+                    ]);
+                    setNewItemTitle("");
+                    setNewItemDue("");
+                  }}
+                >
+                  Add
+                </Button>
+              </div>
+            </section>
+          </div>
+
+          <DialogFooter className="flex-wrap gap-2">
+            <Button
+              variant="outline"
+              disabled={createActionTasks.isPending || !notesMeeting}
+              onClick={() =>
+                notesMeeting &&
+                createActionTasks.mutate(notesMeeting.id, {
+                  onSuccess: (result) => setNotesItems(result.actionItems),
+                })
+              }
+            >
+              Create tasks from action items
+            </Button>
+            <Button variant="ghost" onClick={() => setNotesMeeting(null)}>
+              Close
+            </Button>
+            <Button
+              disabled={updateNotes.isPending || !notesMeeting}
+              onClick={() =>
+                notesMeeting &&
+                updateNotes.mutate(
+                  {
+                    meetingId: notesMeeting.id,
+                    agenda: notesAgenda,
+                    minutes: notesMinutes,
+                    actionItems: notesItems,
+                  },
+                  { onSuccess: () => setNotesMeeting(null) },
+                )
+              }
+            >
+              {updateNotes.isPending ? "Saving…" : "Save notes"}
             </Button>
           </DialogFooter>
         </DialogContent>

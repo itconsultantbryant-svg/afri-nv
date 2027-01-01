@@ -10,6 +10,7 @@ import type {
   CreateCalendarEventInput,
   CreateMeetingInput,
   Meeting,
+  MeetingActionItem,
   MeetingProvider,
   ReminderSettings,
 } from "@/features/meetings/types";
@@ -95,6 +96,19 @@ function mapMeeting(raw: Record<string, unknown>): Meeting {
     provider: mapProvider(raw.provider),
     joinUrl: pickString(raw, "joinUrl", "join_url", "meeting_url", "meetingUrl") || null,
     status,
+    agenda: pickString(raw, "agenda") || undefined,
+    minutes: pickString(raw, "minutes") || undefined,
+    actionItems: Array.isArray(raw.action_items)
+      ? (raw.action_items as Record<string, unknown>[])
+          .filter((item) => item && typeof item === "object")
+          .map((item) => ({
+            title: pickString(item, "title") || "Action item",
+            assigneeId: pickString(item, "assignee_id", "assigneeId") || null,
+            dueDate: pickString(item, "due_date", "dueDate") || null,
+            done: Boolean(item.done),
+            taskId: pickString(item, "task_id", "taskId") || null,
+          }))
+      : [],
     createdAt: pickIso(raw, "createdAt", "created_at"),
     updatedAt: pickIso(raw, "updatedAt", "updated_at"),
   };
@@ -338,5 +352,63 @@ export async function createCalendarEvent(
     meetLink: pickString(raw, "meet_link", "meetLink"),
     start: pickString(raw, "start"),
     end: pickString(raw, "end"),
+  };
+}
+
+export async function updateMeetingNotes(
+  meetingId: string,
+  organizationId: string | null | undefined,
+  payload: { agenda: string; minutes: string; actionItems: MeetingActionItem[] },
+): Promise<Meeting> {
+  const raw = await api.patch<Record<string, unknown>>(
+    withOrg(API_ENDPOINTS.meetings.update(meetingId), organizationId),
+    {
+      agenda: payload.agenda,
+      minutes: payload.minutes,
+      action_items: payload.actionItems.map((item) => ({
+        title: item.title,
+        assignee_id: item.assigneeId,
+        due_date: item.dueDate,
+        done: item.done,
+        task_id: item.taskId,
+      })),
+    },
+  );
+  return mapMeeting(raw);
+}
+
+export async function generateMeetingNotes(
+  meetingId: string,
+  organizationId: string | null | undefined,
+  kind: "agenda" | "minutes",
+  transcript = "",
+): Promise<Meeting> {
+  const raw = await api.post<Record<string, unknown>>(
+    withOrg(API_ENDPOINTS.meetings.generateNotes(meetingId), organizationId),
+    { kind, transcript },
+  );
+  return mapMeeting(raw);
+}
+
+export async function createMeetingActionTasks(
+  meetingId: string,
+  organizationId: string | null | undefined,
+): Promise<{ created: number; actionItems: MeetingActionItem[] }> {
+  const raw = await api.post<Record<string, unknown>>(
+    withOrg(API_ENDPOINTS.meetings.actionTasks(meetingId), organizationId),
+    {},
+  );
+  const items = Array.isArray(raw.action_items)
+    ? (raw.action_items as Record<string, unknown>[])
+    : [];
+  return {
+    created: Number(raw.created ?? 0),
+    actionItems: items.map((item) => ({
+      title: pickString(item, "title") || "Action item",
+      assigneeId: pickString(item, "assignee_id", "assigneeId") || null,
+      dueDate: pickString(item, "due_date", "dueDate") || null,
+      done: Boolean(item.done),
+      taskId: pickString(item, "task_id", "taskId") || null,
+    })),
   };
 }

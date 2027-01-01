@@ -11,8 +11,10 @@ from apps.meetings.interfaces.api.views import (
     CalendarConnectionListCreateView,
     CalendarConnectView,
     CalendarEventView,
+    MeetingActionTasksView,
     MeetingCreateLinkView,
     MeetingDetailView,
+    MeetingGenerateNotesView,
     MeetingListCreateView,
     PublicBookingView,
     ReminderListCreateView,
@@ -24,6 +26,16 @@ urlpatterns = [
     path("", MeetingListCreateView.as_view(), name="list-create"),
     path("<uuid:meeting_id>/", MeetingDetailView.as_view(), name="detail"),
     path("<uuid:meeting_id>/create-link/", MeetingCreateLinkView.as_view(), name="create-link"),
+    path(
+        "<uuid:meeting_id>/generate-notes/",
+        MeetingGenerateNotesView.as_view(),
+        name="generate-notes",
+    ),
+    path(
+        "<uuid:meeting_id>/action-tasks/",
+        MeetingActionTasksView.as_view(),
+        name="action-tasks",
+    ),
     path("<uuid:meeting_id>/reminders/", ReminderListCreateView.as_view(), name="reminders"),
     path(
         "calendar/connections/",

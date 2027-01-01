@@ -86,6 +86,12 @@ class Meeting(BaseModel):
         related_name="organized_meetings",
     )
     attendees = models.JSONField(default=list, blank=True)
+    # AI meeting assistant artifacts (editable after generation):
+    # agenda/minutes are markdown text; action_items is a list of
+    # {"title", "assignee_id", "due_date", "done", "task_id"} dicts.
+    agenda = models.TextField(blank=True, default="")
+    minutes = models.TextField(blank=True, default="")
+    action_items = models.JSONField(default=list, blank=True)
 
     class Meta:
         db_table = "meetings_meeting"

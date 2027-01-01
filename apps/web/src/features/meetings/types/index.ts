@@ -2,6 +2,14 @@ export type MeetingProvider = "zoom" | "meet" | "teams" | "novixa";
 
 export type MeetingStatus = "scheduled" | "completed" | "cancelled";
 
+export type MeetingActionItem = {
+  title: string;
+  assigneeId: string | null;
+  dueDate: string | null;
+  done: boolean;
+  taskId: string | null;
+};
+
 export type Meeting = {
   id: string;
   title: string;
@@ -10,6 +18,9 @@ export type Meeting = {
   provider: MeetingProvider;
   joinUrl?: string | null;
   status: MeetingStatus;
+  agenda?: string;
+  minutes?: string;
+  actionItems?: MeetingActionItem[];
   createdAt: string;
   updatedAt: string;
 };

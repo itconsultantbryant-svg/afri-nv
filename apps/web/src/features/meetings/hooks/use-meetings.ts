@@ -12,11 +12,15 @@ import {
   fetchMeetings,
   fetchReminderSettings,
   updateReminderSettings,
+  updateMeetingNotes,
+  generateMeetingNotes,
+  createMeetingActionTasks,
 } from "@/features/meetings/api/meetings-api";
 import type {
   CreateBookingLinkInput,
   CreateCalendarEventInput,
   CreateMeetingInput,
+  MeetingActionItem,
   ReminderSettings,
 } from "@/features/meetings/types";
 import { useActiveOrganizationId } from "@/features/organizations/hooks/use-organizations";
@@ -146,6 +150,55 @@ export function useCreateCalendarEvent() {
         result.meetLink ? "Added to Google Calendar with a Meet link" : "Added to Google Calendar",
       );
       void queryClient.invalidateQueries({ queryKey: meetingKeys.list(orgId) });
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useUpdateMeetingNotes() {
+  const organizationId = useActiveOrganizationId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      meetingId: string;
+      agenda: string;
+      minutes: string;
+      actionItems: MeetingActionItem[];
+    }) => updateMeetingNotes(input.meetingId, organizationId, input),
+    onSuccess: () => {
+      toast.success("Meeting notes saved");
+      void queryClient.invalidateQueries({ queryKey: meetingKeys.all });
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useGenerateMeetingNotes() {
+  const organizationId = useActiveOrganizationId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { meetingId: string; kind: "agenda" | "minutes"; transcript?: string }) =>
+      generateMeetingNotes(input.meetingId, organizationId, input.kind, input.transcript ?? ""),
+    onSuccess: (_data, variables) => {
+      toast.success(variables.kind === "agenda" ? "Agenda drafted" : "Minutes drafted");
+      void queryClient.invalidateQueries({ queryKey: meetingKeys.all });
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+}
+
+export function useCreateMeetingActionTasks() {
+  const organizationId = useActiveOrganizationId();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (meetingId: string) => createMeetingActionTasks(meetingId, organizationId),
+    onSuccess: (result) => {
+      toast.success(
+        result.created > 0
+          ? `${result.created} action item task${result.created === 1 ? "" : "s"} created`
+          : "All action items already have tasks",
+      );
+      void queryClient.invalidateQueries({ queryKey: meetingKeys.all });
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });

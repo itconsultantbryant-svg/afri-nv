@@ -176,6 +176,8 @@ export const API_ENDPOINTS = {
     update: (id: string) => `/meetings/${id}/`,
     delete: (id: string) => `/meetings/${id}/`,
     createLink: (id: string) => `/meetings/${id}/create-link/`,
+    generateNotes: (id: string) => `/meetings/${id}/generate-notes/`,
+    actionTasks: (id: string) => `/meetings/${id}/action-tasks/`,
     connections: "/meetings/calendar/connections/",
     connect: (provider: string) => `/meetings/calendar/connect/${provider}/`,
     calendarCallback: "/meetings/calendar/callback/",

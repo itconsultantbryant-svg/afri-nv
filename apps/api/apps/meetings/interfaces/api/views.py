@@ -94,6 +94,36 @@ class MeetingDetailView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class MeetingGenerateNotesView(APIView):
+    """AI-draft agenda or minutes (minutes from a provided transcript)."""
+
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["meetings"])
+    def post(self, request: Request, meeting_id: UUID) -> Response:
+        kind = (
+            (request.data.get("kind") or "agenda") if isinstance(request.data, dict) else "agenda"
+        )
+        transcript = (
+            (request.data.get("transcript") or "") if isinstance(request.data, dict) else ""
+        )
+        item = get_meeting_service().generate_notes(
+            request.user.id, meeting_id, str(kind), str(transcript)
+        )
+        return Response(MeetingSerializer(item).data)
+
+
+class MeetingActionTasksView(APIView):
+    """Convert open action items into Project tasks (idempotent per item)."""
+
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["meetings"])
+    def post(self, request: Request, meeting_id: UUID) -> Response:
+        result = get_meeting_service().create_action_item_tasks(request.user.id, meeting_id)
+        return Response(result)
+
+
 class MeetingCreateLinkView(APIView):
     permission_classes = [OrgRolePermission]
 

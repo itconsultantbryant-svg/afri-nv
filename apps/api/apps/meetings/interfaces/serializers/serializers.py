@@ -11,7 +11,8 @@ class MeetingWriteSerializer(serializers.Serializer):
     description = serializers.CharField(required=False, allow_blank=True, default="")
     starts_at = serializers.DateTimeField()
     ends_at = serializers.DateTimeField(required=False)
-    timezone = serializers.CharField(required=False, default="UTC")
+    # Blank → service defaults to the organization's timezone.
+    timezone = serializers.CharField(required=False, allow_blank=True, default="")
     location = serializers.CharField(required=False, allow_blank=True, default="")
     meeting_url = serializers.URLField(required=False, allow_blank=True, default="")
     provider = serializers.ChoiceField(
@@ -24,6 +25,11 @@ class MeetingWriteSerializer(serializers.Serializer):
     )
     organizer_id = serializers.UUIDField(required=False, allow_null=True)
     attendees = serializers.ListField(child=serializers.DictField(), required=False, default=list)
+    agenda = serializers.CharField(required=False, allow_blank=True, default="")
+    minutes = serializers.CharField(required=False, allow_blank=True, default="")
+    action_items = serializers.ListField(
+        child=serializers.DictField(), required=False, default=list
+    )
 
 
 class MeetingUpdateSerializer(serializers.Serializer):
@@ -42,6 +48,9 @@ class MeetingUpdateSerializer(serializers.Serializer):
     )
     organizer_id = serializers.UUIDField(required=False, allow_null=True)
     attendees = serializers.ListField(child=serializers.DictField(), required=False)
+    agenda = serializers.CharField(required=False, allow_blank=True)
+    minutes = serializers.CharField(required=False, allow_blank=True)
+    action_items = serializers.ListField(child=serializers.DictField(), required=False)
 
 
 class MeetingSerializer(serializers.Serializer):
@@ -58,6 +67,9 @@ class MeetingSerializer(serializers.Serializer):
     status = serializers.CharField()
     organizer_id = serializers.UUIDField(allow_null=True)
     attendees = serializers.ListField()
+    agenda = serializers.CharField(required=False, allow_blank=True)
+    minutes = serializers.CharField(required=False, allow_blank=True)
+    action_items = serializers.ListField(required=False)
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
 

@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -100,9 +101,13 @@ class MeetingService:
             "status",
             "organizer_id",
             "attendees",
+            "agenda",
+            "minutes",
         ):
             if key in data:
                 setattr(meeting, key, data[key])
+        if "action_items" in data and data["action_items"] is not None:
+            meeting.action_items = self._clean_action_items(data["action_items"])
         meeting.save()
         return self._meeting_dto(meeting)
 
@@ -110,6 +115,189 @@ class MeetingService:
         meeting = self._get_meeting(meeting_id)
         self._require_member(actor_id, meeting.organization_id)
         meeting.delete()
+
+    @staticmethod
+    def _clean_action_items(raw) -> list[dict]:
+        if not isinstance(raw, list):
+            from apps.core.domain.exceptions import ValidationError
+
+            raise ValidationError("action_items must be a list.")
+        cleaned: list[dict] = []
+        for item in raw[:50]:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()[:255]
+            if not title:
+                continue
+            assignee_id = item.get("assignee_id") or None
+            if assignee_id is not None:
+                try:
+                    assignee_id = str(UUID(str(assignee_id)))
+                except (TypeError, ValueError):
+                    assignee_id = None
+            due = item.get("due_date") or None
+            if due is not None:
+                from django.utils.dateparse import parse_date
+
+                parsed = parse_date(str(due)[:10])
+                due = parsed.isoformat() if parsed else None
+            task_id = item.get("task_id") or None
+            if task_id is not None:
+                try:
+                    task_id = str(UUID(str(task_id)))
+                except (TypeError, ValueError):
+                    task_id = None
+            cleaned.append(
+                {
+                    "title": title,
+                    "assignee_id": assignee_id,
+                    "due_date": due,
+                    "done": bool(item.get("done")),
+                    "task_id": task_id,
+                }
+            )
+        return cleaned
+
+    def generate_notes(
+        self, actor_id: UUID, meeting_id: UUID, kind: str, transcript: str = ""
+    ) -> MeetingDTO:
+        """AI-draft agenda or minutes (minutes from a supplied transcript).
+
+        Results are saved as editable drafts on the meeting — nothing is
+        published or assigned anywhere else. Recording/transcription must
+        respect participant consent (spec §17); transcripts are supplied
+        by the organizer explicitly.
+        """
+        meeting = self._get_meeting(meeting_id)
+        self._require_member(actor_id, meeting.organization_id)
+        kind = (kind or "").strip().lower()
+        if kind not in {"agenda", "minutes"}:
+            from apps.core.domain.exceptions import ValidationError
+
+            raise ValidationError("kind must be agenda or minutes.")
+        if kind == "minutes" and not (transcript or "").strip():
+            from apps.core.domain.exceptions import ValidationError
+
+            raise ValidationError("Paste the meeting transcript to generate minutes.")
+        from infrastructure.ai.llm import complete
+        from infrastructure.ai.quota import evaluate_token_quota, record_ai_usage
+
+        quota = evaluate_token_quota(meeting.organization_id)
+        if not quota.allowed:
+            from apps.core.domain.exceptions import ValidationError
+
+            raise ValidationError("AI usage limit reached for this workspace.")
+        attendees_text = ", ".join(
+            str(a.get("name") or a.get("email") or "") if isinstance(a, dict) else str(a)
+            for a in (meeting.attendees or [])
+        )
+        context = (
+            f"Meeting: {meeting.title}\n"
+            f"When: {meeting.starts_at.isoformat()} ({meeting.timezone})\n"
+            f"Attendees: {attendees_text or 'Not listed'}\n"
+            f"Description: {meeting.description or 'None'}\n"
+            f"Existing agenda: {meeting.agenda or 'None'}"
+        )
+        if kind == "agenda":
+            prompt = (
+                "Prepare a concise meeting agenda in markdown with sections: Objectives, "
+                "Discussion points, Decisions needed, Action items to confirm. Use only the "
+                "context below; do not invent attendees or facts.\n\n" + context
+            )
+            text = complete(
+                prompt,
+                system="You are an executive assistant preparing meeting materials.",
+                organization_id=str(meeting.organization_id),
+            )
+            meeting.agenda = text.strip()
+            meeting.save(update_fields=["agenda", "updated_at"])
+        else:
+            prompt = (
+                "From the transcript below, produce ONLY a JSON object (no prose outside it): "
+                '{"minutes": "markdown summary with decisions made", '
+                '"action_items": [{"title": "...", "due_date": "YYYY-MM-DD or null"}]}. '
+                "Include every commitment as an action item. Do not invent decisions.\n\n"
+                f"Context:\n{context}\n\nTranscript:\n{(transcript or '')[:12000]}"
+            )
+            raw_text = complete(
+                prompt,
+                system="You extract faithful meeting minutes and action items.",
+                organization_id=str(meeting.organization_id),
+            )
+            import json
+
+            parsed = None
+            cleaned_text = raw_text.strip()
+            if cleaned_text.startswith("```"):
+                cleaned_text = cleaned_text.strip("`").strip()
+                if cleaned_text.lower().startswith("json"):
+                    cleaned_text = cleaned_text[4:].strip()
+            try:
+                parsed = json.loads(cleaned_text)
+            except (ValueError, TypeError):
+                parsed = None
+            if isinstance(parsed, dict) and isinstance(parsed.get("minutes"), str):
+                meeting.minutes = parsed["minutes"].strip()
+                meeting.action_items = self._clean_action_items(parsed.get("action_items") or [])
+            else:
+                meeting.minutes = raw_text.strip()
+                meeting.action_items = []
+            meeting.save(update_fields=["minutes", "action_items", "updated_at"])
+        record_ai_usage(
+            meeting.organization_id,
+            tokens=200,
+            feature=f"meeting:{kind}",
+        )
+        return self._meeting_dto(meeting)
+
+    @transaction.atomic
+    def create_action_item_tasks(self, actor_id: UUID, meeting_id: UUID) -> dict:
+        """Turn open action items into Project tasks (idempotent per item)."""
+        meeting = self._get_meeting(meeting_id)
+        self._require_member(actor_id, meeting.organization_id)
+        from django.utils.dateparse import parse_date
+
+        from apps.projects.infrastructure.models import Project, ProjectTask
+
+        items = self._clean_action_items(meeting.action_items or [])
+        project = (
+            Project.objects.filter(organization_id=meeting.organization_id)
+            .order_by("created_at")
+            .first()
+        )
+        if project is None:
+            project = Project.objects.create(
+                organization_id=meeting.organization_id,
+                name="Meeting follow-ups",
+                description="Default project for meeting action items.",
+                owner_id=actor_id,
+                created_by_id=actor_id,
+            )
+        created = 0
+        for item in items:
+            if item.get("task_id") or item.get("done"):
+                continue
+            assignee_id = item.get("assignee_id")
+            if (
+                assignee_id
+                and self._memberships.get(UUID(assignee_id), meeting.organization_id) is None
+            ):
+                assignee_id = None
+            task = ProjectTask.objects.create(
+                organization_id=meeting.organization_id,
+                project=project,
+                title=item["title"][:255],
+                description=f"Action item from meeting “{meeting.title}”.",
+                priority="normal",
+                due_date=parse_date(item["due_date"]) if item.get("due_date") else None,
+                assignee_id=assignee_id,
+                created_by_id=actor_id,
+            )
+            item["task_id"] = str(task.id)
+            created += 1
+        meeting.action_items = items
+        meeting.save(update_fields=["action_items", "updated_at"])
+        return {"created": created, "action_items": items, "meeting_id": str(meeting.id)}
 
     def create_meeting_link(self, actor_id: UUID, meeting_id: UUID) -> MeetingDTO:
         meeting = self._get_meeting(meeting_id)
@@ -630,6 +818,9 @@ class MeetingService:
             attendees=m.attendees or [],
             created_at=m.created_at,
             updated_at=m.updated_at,
+            agenda=m.agenda or "",
+            minutes=m.minutes or "",
+            action_items=m.action_items or [],
         )
 
     @staticmethod

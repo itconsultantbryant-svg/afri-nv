@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
@@ -24,6 +24,9 @@ class MeetingDTO:
     attendees: list
     created_at: datetime
     updated_at: datetime
+    agenda: str = ""
+    minutes: str = ""
+    action_items: list = field(default_factory=list)
 
 
 @dataclass(slots=True)
