@@ -90,6 +90,8 @@ export const API_ENDPOINTS = {
     messages: (id: string) => `/assistant/conversations/${id}/messages/`,
     messagesStream: (id: string) => `/assistant/conversations/${id}/messages/stream/`,
     uploads: "/assistant/uploads/",
+    voiceTranscribe: "/assistant/voice/transcribe/",
+    voiceSpeak: "/assistant/voice/speak/",
   },
   knowledge: {
     documents: "/knowledge/documents/",

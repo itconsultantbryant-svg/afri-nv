@@ -107,18 +107,22 @@ def create_chat_completion(
     deadline = time.monotonic() + float(getattr(settings, "AI_TOTAL_TIMEOUT_SECONDS", 45) or 45)
     errors: list[Exception] = []
     last_completion: Any = None
-    for model in rotated_chat_models():
+    candidates = rotated_chat_models()
+    for model in candidates:
         if _requires_tools(model) and not tools:
             continue
         remaining = deadline - time.monotonic()
         if remaining <= 5:
             break
+        # With several candidates, cap each attempt so later models still get
+        # a turn inside the total deadline instead of one slow model eating it.
+        per_model_cap = 30.0 if len(candidates) <= 2 else 12.0
         kwargs: dict[str, Any] = {
             "model": resolve_chat_model(model),
             "messages": messages,
             "temperature": temperature,
             "max_tokens": limit,
-            "timeout": min(remaining, 30.0),
+            "timeout": min(remaining, per_model_cap),
         }
         if tools:
             kwargs["tools"] = tools

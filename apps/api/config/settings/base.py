@@ -399,9 +399,26 @@ ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", default="")
 AI_PROVIDER = env("AI_PROVIDER", default="openai")
 AI_DEFAULT_PROVIDER = env("AI_DEFAULT_PROVIDER", default="openai")
 # OpenRouter model ids (e.g. meta/muse-ember-1.1:free).
-AI_DEFAULT_MODEL = env("AI_DEFAULT_MODEL", default="gpt-4o-mini")
-# Fallback chat models tried in rotation when the primary fails.
-AI_FALLBACK_MODELS = env.list("AI_FALLBACK_MODELS", default=["scaledown/toolcall:free"])
+AI_DEFAULT_MODEL = env("AI_DEFAULT_MODEL", default="nvidia/nemotron-3.5-super-vl:free")
+# Fallback chat models tried in rotation when the primary is unavailable
+# (rate-limited, down, or returns no visible text). Order matters.
+AI_FALLBACK_MODELS = env.list(
+    "AI_FALLBACK_MODELS",
+    default=[
+        "prime-intellect/intellect-4:free",
+        "google/gemma-4-31b-it:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "recursive/flint-v1.1:free",
+    ],
+)
+# Voice: speech-to-text and text-to-speech models, tried in order until one
+# succeeds (OpenRouter audio endpoints).
+AUDIO_TRANSCRIPTION_MODELS = env.list(
+    "AUDIO_TRANSCRIPTION_MODELS", default=["fish-audio/transcribe-2-pro:free"]
+)
+AUDIO_SPEECH_MODELS = env.list("AUDIO_SPEECH_MODELS", default=["fish-audio/s3-pro:free"])
+AUDIO_REQUEST_TIMEOUT = env.int("AUDIO_REQUEST_TIMEOUT", default=25)
 # OpenRouter image model used by the Creative Studio (needs paid credits).
 AI_IMAGE_MODEL = env("AI_IMAGE_MODEL", default="tencent/hy-image-v3.5-preview")
 

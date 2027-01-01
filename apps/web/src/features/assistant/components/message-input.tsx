@@ -1,38 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ImagePlus, Loader2, Mic, MicOff, Paperclip, Send } from "lucide-react";
+import { useRef, useState } from "react";
+import { ImagePlus, Loader2, Paperclip, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { VoiceInputButton } from "@/features/assistant/components/voice-input-button";
 import { useSendMessage, useUploadAssistantFile } from "@/features/assistant/hooks/use-assistant";
 import { useAssistantStore } from "@/features/assistant/stores/assistant-store";
 import type { UploadResult } from "@/features/assistant/types";
-import { toast } from "sonner";
-
-type SpeechRecognitionLike = {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  start: () => void;
-  stop: () => void;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-};
-
-function getSpeechRecognition(): (new () => SpeechRecognitionLike) | null {
-  if (typeof window === "undefined") return null;
-  const w = window as Window & {
-    SpeechRecognition?: new () => SpeechRecognitionLike;
-    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-  };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
 
 export function MessageInput() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   const draft = useAssistantStore((state) => state.draft);
   const setDraft = useAssistantStore((state) => state.setDraft);
@@ -42,52 +21,7 @@ export function MessageInput() {
   const send = useSendMessage();
   const upload = useUploadAssistantFile();
 
-  const [listening, setListening] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(false);
   const [previews, setPreviews] = useState<UploadResult[]>([]);
-
-  useEffect(() => {
-    setSpeechSupported(Boolean(getSpeechRecognition()));
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      recognitionRef.current?.stop();
-    };
-  }, []);
-
-  function toggleVoice() {
-    const Recognition = getSpeechRecognition();
-    if (!Recognition) {
-      toast.message("Speech recognition is not supported in this browser");
-      return;
-    }
-
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
-      return;
-    }
-
-    const recognition = new Recognition();
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.lang = "en-US";
-    recognition.onresult = (event) => {
-      const transcript = Array.from(event.results)
-        .map((result) => result[0]?.transcript ?? "")
-        .join(" ");
-      setDraft(transcript);
-    };
-    recognition.onerror = () => {
-      setListening(false);
-      toast.error("Could not capture speech");
-    };
-    recognition.onend = () => setListening(false);
-    recognitionRef.current = recognition;
-    recognition.start();
-    setListening(true);
-  }
 
   async function onFilesSelected(files: FileList | null) {
     if (!files?.length) return;
@@ -208,22 +142,10 @@ export function MessageInput() {
             >
               <ImagePlus className="h-4 w-4" />
             </Button>
-            {speechSupported ? (
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                aria-label={listening ? "Stop listening" : "Speak message"}
-                aria-pressed={listening}
-                onClick={toggleVoice}
-              >
-                {listening ? (
-                  <MicOff className="text-destructive h-4 w-4" />
-                ) : (
-                  <Mic className="h-4 w-4" />
-                )}
-              </Button>
-            ) : null}
+            <VoiceInputButton
+              disabled={send.isPending}
+              onTranscript={(text) => setDraft(draft ? `${draft} ${text}` : text)}
+            />
           </div>
 
           <Button

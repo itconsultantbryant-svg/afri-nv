@@ -165,6 +165,60 @@ class AssistantService:
             size=int(getattr(uploaded, "size", 0) or 0),
         )
 
+    def transcribe_voice(
+        self, actor_id: UUID, organization_id: UUID, data: bytes, audio_format: str = "webm"
+    ) -> dict:
+        """Transcribe a voice recording to text (org-scoped, quota-checked)."""
+        self._require_member(actor_id, organization_id)
+        if not data:
+            raise EmptyMessageError("audio is required.")
+        from infrastructure.ai.audio import AudioProviderError, transcribe_audio
+        from infrastructure.ai.quota import evaluate_token_quota, record_ai_usage
+
+        quota = evaluate_token_quota(organization_id)
+        if not quota.allowed:
+            raise EmptyMessageError(
+                "AI usage limit reached for this workspace. Upgrade your plan to use voice input."
+            )
+        try:
+            result = transcribe_audio(data, audio_format)
+        except AudioProviderError as exc:
+            raise EmptyMessageError(f"Voice transcription failed: {exc}") from exc
+        record_ai_usage(
+            organization_id,
+            tokens=max(10, len(result.text.split())),
+            feature="voice:transcribe",
+            model=result.model,
+        )
+        return {"text": result.text, "model": result.model}
+
+    def synthesize_voice(self, actor_id: UUID, organization_id: UUID, text: str) -> bytes:
+        """Synthesize speech audio for assistant text (org-scoped, quota-checked)."""
+        self._require_member(actor_id, organization_id)
+        clean = (text or "").strip()
+        if not clean:
+            raise EmptyMessageError("text is required.")
+        from infrastructure.ai.audio import AudioProviderError, synthesize_speech
+        from infrastructure.ai.quota import evaluate_token_quota, record_ai_usage
+
+        quota = evaluate_token_quota(organization_id)
+        if not quota.allowed:
+            raise EmptyMessageError(
+                "AI usage limit reached for this workspace. "
+                "Upgrade your plan to use voice playback."
+            )
+        try:
+            result = synthesize_speech(clean)
+        except AudioProviderError as exc:
+            raise EmptyMessageError(f"Voice playback failed: {exc}") from exc
+        record_ai_usage(
+            organization_id,
+            tokens=max(10, len(clean.split())),
+            feature="voice:speak",
+            model=result.model,
+        )
+        return result.audio
+
     def _generate_reply(
         self, conversation: Conversation, user_content: str
     ) -> tuple[str, list[dict], int]:

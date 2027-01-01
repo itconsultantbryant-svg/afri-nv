@@ -4,10 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize from "rehype-sanitize";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Loader2, Square, Volume2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { speakText } from "@/features/assistant/api/assistant-api";
 import { CitationList } from "@/features/assistant/components/citation-list";
+import { useAuthStore } from "@/features/auth/stores/auth-store";
+import { useOrganizationsStore } from "@/features/organizations/stores/organizations-store";
+import { getErrorMessage } from "@/lib/api/errors";
 import type { AssistantMessage } from "@/features/assistant/types";
 import { cn } from "@/lib/utils/cn";
 
@@ -45,6 +50,77 @@ function CodeBlock({ children, className }: { children: string; className?: stri
         <code>{children}</code>
       </pre>
     </div>
+  );
+}
+
+function stripMarkdown(text: string): string {
+  return text
+    .replace(/\[usage-limit\]\s*/, "")
+    .replace(/```[\s\S]*?```/g, " code block omitted ")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/[*_>~]/g, "")
+    .trim()
+    .slice(0, 1500);
+}
+
+function SpeakButton({ text }: { text: string }) {
+  const storeOrgId = useOrganizationsStore((s) => s.activeOrganizationId);
+  const authOrgId = useAuthStore((s) => s.organization?.id ?? null);
+  const orgId = storeOrgId ?? authOrgId;
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(
+    () => () => {
+      audioRef.current?.pause();
+      audioRef.current = null;
+    },
+    [],
+  );
+
+  async function toggle() {
+    if (playing) {
+      audioRef.current?.pause();
+      setPlaying(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const url = await speakText(stripMarkdown(text), orgId);
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => setPlaying(false);
+      await audio.play();
+      setPlaying(true);
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      className="text-muted-foreground mt-2 h-7 gap-1 px-2 text-xs"
+      onClick={() => void toggle()}
+      disabled={loading}
+      aria-label={playing ? "Stop listening" : "Listen to this reply"}
+    >
+      {loading ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : playing ? (
+        <Square className="h-3.5 w-3.5" />
+      ) : (
+        <Volume2 className="h-3.5 w-3.5" />
+      )}
+      {playing ? "Stop" : "Listen"}
+    </Button>
   );
 }
 
@@ -144,6 +220,7 @@ export function MessageList({ messages, isLoading }: MessageListProps) {
                   {message.citations?.length ? (
                     <CitationList citations={message.citations} />
                   ) : null}
+                  <SpeakButton text={message.content} />
                 </div>
               )}
             </div>

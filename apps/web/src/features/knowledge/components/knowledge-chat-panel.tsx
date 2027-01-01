@@ -14,6 +14,7 @@ import {
   useSendKnowledgeChat,
 } from "@/features/knowledge/hooks/use-knowledge";
 import { useKnowledgeStore } from "@/features/knowledge/stores/knowledge-store";
+import { VoiceInputButton } from "@/features/assistant/components/voice-input-button";
 import { formatRelative } from "@/lib/utils/format";
 
 export function KnowledgeChatPanel() {
@@ -159,6 +160,11 @@ export function KnowledgeChatPanel() {
                   handleSend();
                 }
               }}
+            />
+            <VoiceInputButton
+              className="self-end"
+              disabled={send.isPending}
+              onTranscript={(text) => setDraft(draft ? `${draft} ${text}` : text)}
             />
             <Button
               type="button"

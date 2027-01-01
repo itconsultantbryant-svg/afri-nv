@@ -31,6 +31,7 @@ import {
   useSendCommand,
   useTasks,
 } from "@/features/agents/hooks/use-agent-workspace";
+import { VoiceInputButton } from "@/features/assistant/components/voice-input-button";
 import type { CommandMode, CommandResult } from "@/features/agents/types/workspace";
 import { StatusPill, humanize } from "@/features/finance/components/finance-ui";
 import { ROUTES } from "@/lib/constants";
@@ -298,6 +299,10 @@ export function CommandCenter() {
                   : "e.g. Prepare a budget of 10000 for operations"
               }
               className="min-h-[52px] resize-none"
+            />
+            <VoiceInputButton
+              disabled={sendCommand.isPending}
+              onTranscript={(text) => setPrompt((prev) => (prev ? `${prev} ${text}` : text))}
             />
             <Button onClick={() => submit()} disabled={!prompt.trim() || sendCommand.isPending}>
               {sendCommand.isPending ? (

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from django.http import HttpResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -180,6 +181,58 @@ class MessageStreamView(APIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+class VoiceTranscribeView(APIView):
+    """Record → text. Accepts a multipart audio recording plus organization_id."""
+
+    permission_classes = [OrgRolePermission]
+    parser_classes = [MultiPartParser, FormParser]
+
+    @extend_schema(tags=["assistant"])
+    def post(self, request: Request) -> Response:
+        org_id = request.data.get("organization_id") or request.query_params.get("organization_id")
+        if not org_id:
+            raise ValidationError("organization_id is required.")
+        uploaded = request.FILES.get("audio") or request.FILES.get("file")
+        if uploaded is None:
+            raise EmptyMessageError("audio is required.")
+        data = uploaded.read()
+        if len(data) > 25 * 1024 * 1024:
+            raise ValidationError("Recording is too large (max 25 MB).")
+        name = getattr(uploaded, "name", "") or ""
+        content_type = getattr(uploaded, "content_type", "") or ""
+        if content_type.startswith("audio/"):
+            fmt = content_type.split("/", 1)[1]
+        elif "." in name:
+            fmt = name.rsplit(".", 1)[-1]
+        else:
+            fmt = "webm"
+        result = get_assistant_service().transcribe_voice(
+            request.user.id, UUID(str(org_id)), data, fmt
+        )
+        return Response(result)
+
+
+class VoiceSpeakView(APIView):
+    """Text → speech audio (mp3) for listening to assistant replies."""
+
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["assistant"])
+    def post(self, request: Request) -> HttpResponse:
+        org_id = request.data.get("organization_id") or request.query_params.get("organization_id")
+        if not org_id:
+            raise ValidationError("organization_id is required.")
+        text = (request.data.get("text") or "").strip()
+        if not text:
+            raise EmptyMessageError("text is required.")
+        audio = get_assistant_service().synthesize_voice(
+            request.user.id, UUID(str(org_id)), text[:4000]
+        )
+        response = HttpResponse(audio, content_type="audio/mpeg")
+        response["Content-Length"] = str(len(audio))
+        return response
 
 
 class UploadView(APIView):

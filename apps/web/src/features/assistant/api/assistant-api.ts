@@ -1,4 +1,5 @@
-import { api } from "@/lib/api/client";
+import { api, getAccessToken } from "@/lib/api/client";
+import { API_URL } from "@/lib/constants";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/errors";
 import { unwrapList, withOrg } from "@/lib/api/org";
@@ -286,6 +287,61 @@ export async function sendMessage(
       };
 
   return { conversation, userMessage, assistantMessage };
+}
+
+/** Transcribe a recorded audio blob to text via the server-side STT model. */
+export async function transcribeVoice(
+  blob: Blob,
+  organizationId?: string | null,
+): Promise<{ text: string; model?: string }> {
+  if (!organizationId) {
+    throw new Error("organization_id is required for voice input");
+  }
+  if (isDemoMode()) {
+    return { text: "" };
+  }
+  const mime = blob.type || "audio/webm";
+  const ext = mime.includes("mp4")
+    ? "mp4"
+    : mime.includes("ogg")
+      ? "ogg"
+      : mime.includes("wav")
+        ? "wav"
+        : mime.includes("mpeg")
+          ? "mp3"
+          : "webm";
+  const form = new FormData();
+  form.append("audio", blob, `recording.${ext}`);
+  form.append("organization_id", organizationId);
+  const payload = await api.post<{ text?: string; model?: string }>(
+    API_ENDPOINTS.assistant.voiceTranscribe,
+    form,
+  );
+  return { text: payload.text ?? "", model: payload.model };
+}
+
+/** Synthesize speech for assistant text; returns an object URL for playback. */
+export async function speakText(text: string, organizationId?: string | null): Promise<string> {
+  if (!organizationId) {
+    throw new Error("organization_id is required for voice playback");
+  }
+  if (isDemoMode()) {
+    throw new Error("Voice playback is unavailable in demo mode.");
+  }
+  const base = API_URL.replace(/\/$/, "");
+  const response = await fetch(`${base}${API_ENDPOINTS.assistant.voiceSpeak}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${getAccessToken() ?? ""}`,
+    },
+    body: JSON.stringify({ organization_id: organizationId, text: text.slice(0, 4000) }),
+  });
+  if (!response.ok) {
+    throw new Error("Voice playback is unavailable right now.");
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
 }
 
 export async function uploadAssistantFile(

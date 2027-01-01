@@ -11,6 +11,8 @@ from apps.assistant.interfaces.api.views import (
     MessageStreamView,
     ModelInfoView,
     UploadView,
+    VoiceSpeakView,
+    VoiceTranscribeView,
 )
 
 app_name = "assistant"
@@ -34,4 +36,6 @@ urlpatterns = [
         name="messages-stream",
     ),
     path("uploads/", UploadView.as_view(), name="uploads"),
+    path("voice/transcribe/", VoiceTranscribeView.as_view(), name="voice-transcribe"),
+    path("voice/speak/", VoiceSpeakView.as_view(), name="voice-speak"),
 ]
