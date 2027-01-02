@@ -23,6 +23,7 @@ import type {
   Reconciliation,
   TrialBalanceRow,
   Vendor,
+  ExchangeRate,
 } from "@/features/finance/types";
 
 function orgPath(path: string, organizationId: string): string {
@@ -333,4 +334,19 @@ export async function decideApproval(
 
 export async function fetchAuditLogs(orgId: string): Promise<FinanceAuditLog[]> {
   return api.get<FinanceAuditLog[]>(orgPath(API_ENDPOINTS.finance.auditLogs, orgId));
+}
+
+export async function fetchExchangeRates(orgId: string): Promise<ExchangeRate[]> {
+  return api.get<ExchangeRate[]>(orgPath("/finance/exchange-rates/", orgId));
+}
+
+export async function createExchangeRateRequest(payload: {
+  organization_id: string;
+  base_currency: string;
+  quote_currency: string;
+  rate: string;
+  effective_date: string;
+  notes?: string;
+}): Promise<ExchangeRate> {
+  return api.post<ExchangeRate>("/finance/exchange-rates/", { ...payload, source: "manual" });
 }

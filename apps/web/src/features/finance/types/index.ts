@@ -377,3 +377,14 @@ export const PAYMENT_METHODS = [
 export function humanize(value: string): string {
   return value.replace(/[_-]+/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 }
+
+export type ExchangeRate = {
+  id: string;
+  organization_id: string;
+  base_currency: string;
+  quote_currency: string;
+  rate: string;
+  effective_date: string;
+  source: string;
+  notes?: string;
+};

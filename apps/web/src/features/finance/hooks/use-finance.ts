@@ -43,6 +43,8 @@ import {
   payBill,
   sendInvoice,
   suggestMatches,
+  fetchExchangeRates,
+  createExchangeRateRequest,
 } from "@/features/finance/api/finance-api";
 import { useAuthStore } from "@/features/auth/stores/auth-store";
 import { useOrganizationsStore } from "@/features/organizations/stores/organizations-store";
@@ -452,4 +454,34 @@ export function useCreateJournalEntry() {
     (payload: Record<string, unknown>) => createJournalEntry(orgId, payload),
     "Journal entry posted",
   );
+}
+
+export function useExchangeRates() {
+  const orgId = useOrgId();
+  return useQuery({
+    queryKey: ["finance", "exchange-rates", orgId],
+    enabled: Boolean(orgId),
+    queryFn: () => fetchExchangeRates(orgId),
+  });
+}
+
+export function useCreateExchangeRate() {
+  const queryClient = useQueryClient();
+  const orgId = useOrgId();
+  return useMutation({
+    mutationFn: (payload: {
+      base_currency: string;
+      quote_currency: string;
+      rate: string;
+      effective_date: string;
+      notes?: string;
+    }) => createExchangeRateRequest({ organization_id: orgId, ...payload }),
+    onSuccess: () => {
+      toast.success("Exchange rate saved");
+      void queryClient.invalidateQueries({ queryKey: ["finance", "exchange-rates", orgId] });
+    },
+    onError: () => {
+      toast.error("Could not save exchange rate.");
+    },
+  });
 }
