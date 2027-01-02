@@ -19,6 +19,11 @@ class Channel(BaseModel):
         GENERAL = "general", "General"
         DEPARTMENT = "department", "Department"
 
+    class Provider(models.TextChoices):
+        NONE = "none", "None"
+        EMAIL = "email", "Email"
+        SMS = "sms", "SMS"
+
     organization = models.ForeignKey(
         "organizations.Organization",
         on_delete=models.CASCADE,
@@ -37,6 +42,12 @@ class Channel(BaseModel):
         blank=True,
         related_name="comm_channels",
     )
+    provider = models.CharField(
+        max_length=16, choices=Provider.choices, default=Provider.NONE, db_index=True
+    )
+    external_address = models.CharField(max_length=255, blank=True, default="")
+    inbound_secret = models.CharField(max_length=255, blank=True, default="")
+    provider_config = models.JSONField(default=dict, blank=True)
 
     class Meta:
         db_table = "communications_channel"
@@ -50,6 +61,12 @@ class Channel(BaseModel):
 
 class Message(BaseModel):
     """Exactly one of ``channel`` / ``recipient`` is set."""
+
+    class Source(models.TextChoices):
+        INTERNAL = "internal", "Internal"
+        EMAIL = "email", "Email"
+        SMS = "sms", "SMS"
+        WEBHOOK = "webhook", "Webhook"
 
     organization = models.ForeignKey(
         "organizations.Organization",
@@ -66,6 +83,8 @@ class Message(BaseModel):
     sender = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
+        null=True,
+        blank=True,
         related_name="sent_comm_messages",
     )
     recipient = models.ForeignKey(
@@ -77,6 +96,11 @@ class Message(BaseModel):
     )
     body = models.TextField()
     attachments = models.JSONField(default=list, blank=True)
+    source = models.CharField(
+        max_length=16, choices=Source.choices, default=Source.INTERNAL, db_index=True
+    )
+    external_sender = models.CharField(max_length=255, blank=True, default="")
+    external_id = models.CharField(max_length=255, blank=True, default="")
 
     class Meta:
         db_table = "communications_message"

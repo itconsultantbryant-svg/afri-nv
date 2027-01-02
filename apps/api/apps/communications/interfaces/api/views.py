@@ -10,9 +10,11 @@ from rest_framework.views import APIView
 
 from apps.communications.infrastructure.dependencies import get_communications_service
 from apps.communications.interfaces.serializers.serializers import (
+    ChannelConfigSerializer,
     ChannelSummarySerializer,
     ChannelWriteSerializer,
     ContactSerializer,
+    InboundMessageSerializer,
     MarkReadSerializer,
     MessageSerializer,
     MessageWriteSerializer,
@@ -120,3 +122,43 @@ class MarkReadView(APIView):
             user_id=data.get("user_id"),
         )
         return Response({"marked_read": marked})
+
+
+class ChannelConfigView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(request=ChannelConfigSerializer, tags=["communications"])
+    def patch(self, request: Request, channel_id: UUID) -> Response:
+        serializer = ChannelConfigSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        channel = get_communications_service().configure_channel(
+            request.user.id, _org(request), channel_id, dict(serializer.validated_data)
+        )
+        return Response(
+            ChannelSummarySerializer(
+                {"channel": channel, "unread_count": 0, "last_message": None}
+            ).data
+        )
+
+
+class ChannelInboundView(APIView):
+    """Provider webhook ingestion (email/SMS). Protected by per-channel secret."""
+
+    authentication_classes: list = []
+    permission_classes: list = []
+
+    @extend_schema(request=InboundMessageSerializer, tags=["communications"])
+    def post(self, request: Request, channel_id: UUID) -> Response:
+        serializer = InboundMessageSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        msg = get_communications_service().ingest_inbound(
+            channel_id=channel_id,
+            secret=data.get("secret", ""),
+            sender=data.get("sender", ""),
+            body=data.get("body", ""),
+            source=data.get("source", "webhook"),
+            external_id=data.get("external_id", ""),
+            attachments=data.get("attachments") or [],
+        )
+        return Response(MessageSerializer(msg).data, status=status.HTTP_201_CREATED)

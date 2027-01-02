@@ -3,6 +3,8 @@ from __future__ import annotations
 from django.urls import path
 
 from apps.communications.interfaces.api.views import (
+    ChannelConfigView,
+    ChannelInboundView,
     ChannelListCreateView,
     ChannelMessagesView,
     DirectMessagesView,
@@ -28,4 +30,8 @@ urlpatterns = [
     ),
     path("messages/", MessageCreateView.as_view(), name="messages"),
     path("read/", MarkReadView.as_view(), name="read"),
+    path("channels/<uuid:channel_id>/config/", ChannelConfigView.as_view(), name="channel-config"),
+    path(
+        "channels/<uuid:channel_id>/inbound/", ChannelInboundView.as_view(), name="channel-inbound"
+    ),
 ]

@@ -27,8 +27,10 @@ _DEFAULT_CHANNELS = (
 
 
 def _display_name(user) -> str:
-    name = (user.get_full_name() or "").strip() if user else ""
-    return name or (user.email if user else "Member")
+    if user is None:
+        return "External"
+    name = (user.get_full_name() or "").strip()
+    return name or user.email or "Member"
 
 
 class CommunicationsService:
@@ -78,6 +80,13 @@ class CommunicationsService:
             raise PermissionDeniedError("Only owners and admins can create announcement channels.")
         if Channel.objects.filter(organization_id=organization_id, name=name).exists():
             raise ValidationError("A channel with this name already exists.")
+        provider = str(data.get("provider") or Channel.Provider.NONE)
+        if provider not in Channel.Provider.values:
+            raise ValidationError("Provider must be none, email, or sms.")
+        if provider != Channel.Provider.NONE and role not in _ANNOUNCER_ROLES:
+            raise PermissionDeniedError(
+                "Only owners and admins can configure external channel ingestion."
+            )
         return Channel.objects.create(
             organization_id=organization_id,
             name=name,
@@ -85,6 +94,10 @@ class CommunicationsService:
             description=str(data.get("description", "") or "")[:1000],
             department=str(data.get("department", "") or "")[:128],
             created_by_id=actor_id,
+            provider=provider,
+            external_address=str(data.get("external_address", "") or "")[:255],
+            inbound_secret=str(data.get("inbound_secret", "") or "")[:255],
+            provider_config=data.get("provider_config") or {},
         )
 
     def list_channels(self, actor_id: UUID, organization_id: UUID) -> list[dict]:
@@ -115,6 +128,97 @@ class CommunicationsService:
                 }
             )
         return result
+
+    def configure_channel(
+        self, actor_id: UUID, organization_id: UUID, channel_id: UUID, data: dict
+    ) -> Channel:
+        role = self._require_writer(actor_id, organization_id)
+        if role not in _ANNOUNCER_ROLES:
+            raise PermissionDeniedError("Only owners and admins can configure channel ingestion.")
+        channel = self._get_channel(organization_id, channel_id)
+        if "provider" in data:
+            provider = str(data.get("provider") or Channel.Provider.NONE)
+            if provider not in Channel.Provider.values:
+                raise ValidationError("Provider must be none, email, or sms.")
+            channel.provider = provider
+        if "external_address" in data:
+            channel.external_address = str(data.get("external_address") or "")[:255]
+        if "inbound_secret" in data:
+            channel.inbound_secret = str(data.get("inbound_secret") or "")[:255]
+        if "provider_config" in data and isinstance(data.get("provider_config"), dict):
+            channel.provider_config = data.get("provider_config") or {}
+        if channel.provider != Channel.Provider.NONE and not channel.inbound_secret:
+            raise ValidationError(
+                "An inbound secret is required when enabling email/SMS ingestion."
+            )
+        channel.save(
+            update_fields=[
+                "provider",
+                "external_address",
+                "inbound_secret",
+                "provider_config",
+                "updated_at",
+            ]
+        )
+        return channel
+
+    def ingest_inbound(
+        self,
+        *,
+        channel_id: UUID,
+        secret: str,
+        sender: str,
+        body: str,
+        source: str,
+        external_id: str = "",
+        attachments: list | None = None,
+    ) -> Message:
+        import hmac
+
+        channel = Channel.objects.filter(pk=channel_id).select_related("organization").first()
+        if channel is None:
+            raise NotFoundError("Channel not found.")
+        if channel.provider == Channel.Provider.NONE or not channel.inbound_secret:
+            raise ValidationError("Email/SMS ingestion is not configured for this channel.")
+        if not secret or not hmac.compare_digest(str(secret), channel.inbound_secret):
+            raise PermissionDeniedError("Invalid ingestion secret.")
+        normalized_source = str(source or "").lower()
+        if normalized_source not in {Channel.Provider.EMAIL, Channel.Provider.SMS, "webhook"}:
+            raise ValidationError("source must be email, sms, or webhook.")
+        text = str(body or "").strip()
+        if not text:
+            raise ValidationError("Message body is required.")
+        msg = Message.objects.create(
+            organization_id=channel.organization_id,
+            channel=channel,
+            sender=None,
+            body=text[:10000],
+            attachments=attachments or [],
+            source=normalized_source,
+            external_sender=str(sender or "")[:255],
+            external_id=str(external_id or "")[:255],
+        )
+        # Notify org admins/owners that an external message arrived (real DB notification).
+        from apps.dashboard.infrastructure.models import Notification
+        from apps.organizations.infrastructure.models import Membership
+
+        memberships = Membership.objects.filter(
+            organization_id=channel.organization_id, role__in=["owner", "admin"]
+        ).select_related("user")
+        Notification.objects.bulk_create(
+            [
+                Notification(
+                    user=m.user,
+                    organization_id=channel.organization_id,
+                    type="info",
+                    title=f"New {normalized_source} message in #{channel.name}",
+                    body=f"{(sender or 'External')[:80]}: {text[:140]}",
+                    link="/communications",
+                )
+                for m in memberships
+            ]
+        )
+        return msg
 
     def _get_channel(self, organization_id: UUID, channel_id: UUID) -> Channel:
         channel = Channel.objects.filter(pk=channel_id, organization_id=organization_id).first()

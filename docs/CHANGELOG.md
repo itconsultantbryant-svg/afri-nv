@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Communications email/SMS ingestion plumbing
+
+- Added channel provider config (none/email/sms, external address, inbound secret) and a secret-protected inbound webhook endpoint (`POST /communications/channels/{id}/inbound/`) that persists real inbound messages/notifications.
+- Ingestion is honest: returns validation/permission errors when not configured or secret is invalid; no fake provider delivery. External messages store source/sender metadata.
+- Migration `communications.0002`.
+
 ## 2027-01-02 — Procurement RFQ + vendor-master depth
 
 - Added RFQ flow: create RFQ from purchase request, collect vendor quotes, compare (lowest/fastest flags), and award quote (owner/admin/approver). Award updates PR vendor/quoted amount and marks RFQ awarded.
