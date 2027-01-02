@@ -20,3 +20,7 @@ class ReportDTO:
     created_by_id: UUID | None
     created_at: datetime
     updated_at: datetime
+    approval_status: str = "approved"
+    approved_by_id: UUID | None = None
+    approved_at: datetime | None = None
+    published_at: datetime | None = None

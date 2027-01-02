@@ -31,6 +31,10 @@ class ReportSerializer(serializers.Serializer):
     period_start = serializers.DateField(allow_null=True)
     period_end = serializers.DateField(allow_null=True)
     status = serializers.CharField()
+    approval_status = serializers.CharField()
+    approved_by_id = serializers.UUIDField(allow_null=True)
+    approved_at = serializers.DateTimeField(allow_null=True)
+    published_at = serializers.DateTimeField(allow_null=True)
     content = serializers.DictField()
     created_by_id = serializers.UUIDField(allow_null=True)
     created_at = serializers.DateTimeField()
@@ -45,6 +49,10 @@ class ReportSerializer(serializers.Serializer):
             "period_start": instance.period_start,
             "period_end": instance.period_end,
             "status": instance.status,
+            "approval_status": instance.approval_status,
+            "approved_by_id": str(instance.approved_by_id) if instance.approved_by_id else None,
+            "approved_at": instance.approved_at,
+            "published_at": instance.published_at,
             "content": instance.content,
             "created_by_id": str(instance.created_by_id) if instance.created_by_id else None,
             "created_at": instance.created_at,

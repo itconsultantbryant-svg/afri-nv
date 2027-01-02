@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Composite report fan-out + publication approval
+
+- Composite monthly performance reports now fan out by specialist domain (Finance/Sales/Operations/HR) with least-privilege read gating per agent, contributor tracking, and deterministic real-metrics fallback per section.
+- Persisted composite reports are saved as `READY` drafts with `approval_status=pending_approval` (no external publication) until an owner/admin/approver publishes via `POST /reports/{id}/publish/`.
+- Report model/API/serializer extended with approval/publish fields (migration `reports.0002`).
+
 ## 2027-01-02 — Chat reasoning continuity + semantic recall
 
 - OpenRouter `reasoning_details` (signed reasoning blobs) are now extracted, bounded, stored, and replayed only on continued assistant turns where the provider supports them (Assistant + Knowledge conversations, Command Center activity turns). Migrations: `assistant.0004_message_reasoning_details`, `knowledge.0004_knowledgemessage_reasoning_details`.

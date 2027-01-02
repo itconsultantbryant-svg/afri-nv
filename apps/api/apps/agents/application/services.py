@@ -1609,18 +1609,20 @@ class AgentService:
     def _composite_report(
         self, actor_id: UUID, organization_id: UUID, agent, prompt: str, *, read_only: bool
     ) -> tuple[str, int, list, str | None]:
-        """Pull Finance/Sales/Operations/HR records and synthesize one report.
+        """Fan out to specialist agents, then synthesize one grounded report.
 
-        Non-read-only modes persist a Report (type monthly) and process it
-        synchronously so the command answer carries its narrative; Ask and
-        Analyze stay ephemeral. When the AI narrative is unavailable, the
-        deterministic metrics text is returned instead.
+        Each specialist (Finance/Sales/Operations/HR) contributes only from its
+        own domain metrics and only when its permissions allow read access.
+        Non-read-only modes persist a Report as PENDING_APPROVAL (no external
+        publication) until a manager approves/publishes it; Ask/Analyze stay
+        ephemeral. Deterministic real-metrics text is used when AI is unavailable.
         """
         import json as _json
         from datetime import timedelta
 
         from apps.reports.application.services import ReportService
         from apps.reports.infrastructure.models import Report
+        from infrastructure.ai.llm import complete
 
         today = timezone.now().date()
         period_end = today
@@ -1628,84 +1630,195 @@ class AgentService:
         period_label = f"{period_start.isoformat()} to {period_end.isoformat()}"
         report_service = ReportService(membership_repository=self._memberships)
         report_id: str | None = None
-        metrics: dict
 
-        if read_only:
-            transient = Report(
-                organization_id=organization_id,
-                type=Report.Type.MONTHLY,
-                title="Monthly performance report",
-                period_start=period_start,
-                period_end=period_end,
+        transient = Report(
+            organization_id=organization_id,
+            type=Report.Type.MONTHLY,
+            title="Monthly performance report",
+            period_start=period_start,
+            period_end=period_end,
+        )
+        metrics = report_service._collect_metrics(transient)
+
+        # Fan-out: each specialist agent gets only its domain slice.
+        specialist_specs = [
+            ("finance", "Finance (AI Finance Officer)", ["finance"]),
+            ("sales", "Sales (AI Sales Executive)", ["crm"]),
+            ("operations", "Operations (AI Operations Manager)", ["projects"]),
+            ("hr", "People (AI HR Officer)", ["hr"]),
+        ]
+        specialists = list(
+            Agent.objects.filter(organization_id=organization_id).order_by("created_at")
+        )
+        contributions: list[dict] = []
+        sections: list[str] = []
+        for key, label, metric_keys in specialist_specs:
+            domain_metrics = {k: metrics.get(k) for k in metric_keys}
+            specialist = next(
+                (a for a in specialists if a.type == key or (a.department or "").lower() == key),
+                None,
             )
-            metrics = report_service._collect_metrics(transient)
-        else:
-            report = Report.objects.create(
-                organization_id=organization_id,
-                type=Report.Type.MONTHLY,
-                title="Monthly performance report",
-                period_start=period_start,
-                period_end=period_end,
-                status=Report.Status.PENDING,
-                created_by_id=actor_id,
-            )
-            report_id = str(report.id)
-            processed = report_service.process_report(report.id)
-            content = processed.content or {}
-            metrics = content.get("metrics") or {}
-            if not metrics:
-                metrics = report_service._collect_metrics(report)
-            narrative = (content.get("markdown") or "").strip()
-            if (
-                processed.status == Report.Status.READY
-                and narrative
-                and not self._is_ai_error_text(narrative)
-            ):
-                citations = [
-                    {"title": "Monthly performance report", "url": "/reports"},
-                    {
-                        "title": "Finance records",
-                        "url": "/finance",
-                    },
-                ]
-                return narrative, max(12, len(narrative.split())), citations, report_id
-            # Fall through to deterministic text from whatever metrics landed.
-
-        deterministic = self._deterministic_report_text(metrics, period_label)
-        if read_only:
-            try:
-                from infrastructure.ai.llm import complete
-
-                narrative = complete(
-                    f"Write a monthly performance report in markdown for the period "
-                    f"{period_label} using these metrics only. "
-                    "Sections: Summary, Finance, Sales, Operations, People, Risks, Next steps. "
-                    "Do not invent figures, dates, or events; state when no data was recorded."
-                    "\n\nMetrics:\n" + _json.dumps(metrics, default=str)[:8000],
-                    system="You are the AI Business Analyst synthesizing specialist reports.",
-                    organization_id=str(organization_id),
-                ).strip()
-                if self._is_ai_error_text(narrative):
-                    narrative = deterministic
-            except Exception:
-                narrative = deterministic
-            if narrative:
-                return (
-                    narrative,
-                    max(12, len(narrative.split())),
-                    [{"title": "Monthly performance report (ephemeral)", "url": "/reports"}],
+            if specialist is None:
+                # Fall back to any agent whose name/department hints at the domain.
+                hints = {
+                    "finance": ("finance",),
+                    "sales": ("sales", "crm", "marketing"),
+                    "operations": ("operations", "project"),
+                    "hr": ("hr", "people", "human"),
+                }[key]
+                specialist = next(
+                    (
+                        a
+                        for a in specialists
+                        if any(h in f"{a.type} {a.department} {a.name}".lower() for h in hints)
+                    ),
                     None,
                 )
-        note = (
-            "\n\n_Note: the AI narrative was unavailable, so this report is compiled "
-            "directly from live records._"
+            perms = self._agent_permissions(specialist) if specialist else {"read"}
+            if "read" not in perms:
+                sections.append(f"### {label}\n- Skipped: specialist lacks read permission.")
+                contributions.append(
+                    {
+                        "domain": key,
+                        "agent_id": str(specialist.id) if specialist else None,
+                        "status": "skipped_permission",
+                    }
+                )
+                continue
+            deterministic_section = self._deterministic_report_text(
+                {k: metrics.get(k) for k in metric_keys}
+                | {"crm": metrics.get("crm", {}) if key == "sales" else {}},
+                period_label,
+            )
+            # Extract just this specialist's section from the deterministic report.
+            marker = f"### {label}"
+            section_text = ""
+            if marker in deterministic_section:
+                part = deterministic_section.split(marker, 1)[1]
+                # cut at next heading
+                next_heading = part.find("\n### ")
+                section_text = marker + (part[:next_heading] if next_heading != -1 else part)
+            if not section_text:
+                section_text = marker + "\n- No data recorded."
+            if specialist is not None:
+                try:
+                    narrative = complete(
+                        f"Write only the '{label}' section for a monthly performance report "
+                        f"({period_label}) in markdown bullets. Use only these metrics; "
+                        "do not invent figures or events. If no data, say so clearly.\n\n"
+                        f"Metrics:\n{_json.dumps(domain_metrics, default=str)[:3000]}",
+                        system=(
+                            f"You are {specialist.name}, {specialist.job_title or specialist.type} "
+                            f"({specialist.department or key}). {specialist.system_prompt[:600]}"
+                        ),
+                        organization_id=str(organization_id),
+                        max_tokens=350,
+                    ).strip()
+                    if narrative and not self._is_ai_error_text(narrative):
+                        section_text = (
+                            narrative
+                            if narrative.lstrip().startswith("#")
+                            else f"### {label}\n{narrative}"
+                        )
+                        contributions.append(
+                            {
+                                "domain": key,
+                                "agent_id": str(specialist.id),
+                                "agent_name": specialist.name,
+                                "status": "contributed",
+                            }
+                        )
+                    else:
+                        contributions.append(
+                            {
+                                "domain": key,
+                                "agent_id": str(specialist.id),
+                                "agent_name": specialist.name,
+                                "status": "fallback",
+                            }
+                        )
+                except Exception:
+                    contributions.append(
+                        {
+                            "domain": key,
+                            "agent_id": str(specialist.id),
+                            "agent_name": specialist.name,
+                            "status": "fallback",
+                        }
+                    )
+            else:
+                contributions.append({"domain": key, "agent_id": None, "status": "deterministic"})
+            sections.append(section_text.strip())
+
+        deterministic = self._deterministic_report_text(metrics, period_label)
+        # If every specialist fell back/was deterministic, keep the full deterministic report
+        # (it includes Support + consistent formatting) and note the source.
+        all_fallback = all(
+            c.get("status") in {"fallback", "deterministic", "skipped_permission"}
+            for c in contributions
         )
-        if report_id:
-            note += f"\nSaved as report {report_id} for manager review."
+        if all_fallback:
+            body = deterministic
+        else:
+            body = f"## Monthly performance report ({period_label})\n\n" + "\n\n".join(sections)
+            # append support section from deterministic if present
+            if "### Support" in deterministic:
+                body += (
+                    "\n\n"
+                    + deterministic.split("### Support", 1)[1].join(["### Support", ""]).rstrip()
+                )
+                # simpler: just add support block
+        # ensure support included
+        if "### Support" not in body and "### Support" in deterministic:
+            body += (
+                "\n\n### Support\n"
+                + deterministic.split("### Support\n", 1)[1].split("\n\n_Note:")[0]
+            )
+
+        if read_only:
+            # Ephemeral: return composed body (no persistence, no publication).
+            return (
+                body,
+                max(12, len(body.split())),
+                [{"title": "Monthly performance report (ephemeral)", "url": "/reports"}],
+                None,
+            )
+
+        # Persist as a draft requiring human approval before publication.
+        note = "\n\n_Status: Draft — pending manager approval before publication._"
+        if all_fallback:
+            note = (
+                "\n\n_Note: The AI narrative was unavailable, so this report is compiled "
+                "directly from live records._"
+                "\n_Status: Draft — pending manager approval before publication._"
+            )
+        full = body + note
+        report = Report.objects.create(
+            organization_id=organization_id,
+            type=Report.Type.MONTHLY,
+            title="Monthly performance report",
+            period_start=period_start,
+            period_end=period_end,
+            status=Report.Status.READY,
+            approval_status=Report.ApprovalStatus.PENDING_APPROVAL,
+            content={
+                "markdown": full,
+                "metrics": metrics,
+                "generated_at": timezone.now().isoformat(),
+                "contributors": contributions,
+                "fan_out": True,
+            },
+            created_by_id=actor_id,
+        )
+        report_id = str(report.id)
+        final = full + f"\nSaved as report {report_id} for manager review."
         return (
-            deterministic + note,
-            max(12, len(deterministic.split())),
-            [{"title": "Monthly performance report", "url": "/reports"}],
+            final,
+            max(12, len(final.split())),
+            [
+                {"title": "Monthly performance report (draft)", "url": "/reports"},
+                {"title": "Finance records", "url": "/finance"},
+            ],
             report_id,
         )
 

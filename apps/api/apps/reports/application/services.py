@@ -459,6 +459,45 @@ class ReportService:
         except Report.DoesNotExist as exc:
             raise ReportNotFoundError() from exc
 
+    def publish_report(self, actor_id: UUID, report_id: UUID, *, approve: bool = True) -> ReportDTO:
+        report = self._get_report(report_id)
+        self._require_manager(actor_id, report.organization_id)
+        if report.status != Report.Status.READY:
+            from apps.core.domain.exceptions import ValidationError
+
+            raise ValidationError("Only a ready report can be approved/published.")
+        if approve:
+            report.approval_status = Report.ApprovalStatus.APPROVED
+            report.approved_by_id = actor_id
+            report.approved_at = timezone.now()
+            report.published_at = timezone.now()
+        else:
+            report.approval_status = Report.ApprovalStatus.REJECTED
+            report.approved_by_id = actor_id
+            report.approved_at = timezone.now()
+            report.published_at = None
+        report.save(
+            update_fields=[
+                "approval_status",
+                "approved_by_id",
+                "approved_at",
+                "published_at",
+                "updated_at",
+            ]
+        )
+        return self._report_dto(report)
+
+    def _require_manager(self, user_id: UUID, organization_id: UUID) -> None:
+        membership = self._memberships.get(user_id, organization_id)
+        if membership is None:
+            raise NotOrganizationMemberError()
+        if membership.role not in {"owner", "admin", "approver"}:
+            from apps.core.domain.exceptions import PermissionDeniedError
+
+            raise PermissionDeniedError(
+                "Report publication requires an owner, admin, or approver role."
+            )
+
     @staticmethod
     def _report_dto(r: Report) -> ReportDTO:
         return ReportDTO(
@@ -473,4 +512,8 @@ class ReportService:
             created_by_id=r.created_by_id,
             created_at=r.created_at,
             updated_at=r.updated_at,
+            approval_status=r.approval_status,
+            approved_by_id=r.approved_by_id,
+            approved_at=r.approved_at,
+            published_at=r.published_at,
         )

@@ -85,3 +85,15 @@ class ReportTemplatesView(APIView):
     @extend_schema(tags=["reports"])
     def get(self, request: Request) -> Response:
         return Response(get_report_service().templates())
+
+
+class ReportPublishView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["reports"])
+    def post(self, request: Request, report_id: UUID) -> Response:
+        approve = True
+        if isinstance(request.data, dict) and "approve" in request.data:
+            approve = bool(request.data.get("approve"))
+        report = get_report_service().publish_report(request.user.id, report_id, approve=approve)
+        return Response(ReportSerializer(report).data)
