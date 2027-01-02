@@ -480,7 +480,7 @@ class ProcurementService:
         self._require_member(actor_id, organization_id)
         return list(
             ProcurementRFQ.objects.filter(organization_id=organization_id)
-            .select_related("purchase_request", "vendor", "awarded_quote")
+            .select_related("purchase_request", "awarded_quote")
             .prefetch_related("quotes__vendor")
         )
 

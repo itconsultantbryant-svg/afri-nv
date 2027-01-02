@@ -60,3 +60,8 @@ def test_rfq_quote_compare_and_award_updates_vendor_master_link() -> None:
     assert pr.vendor_id == vendor_b.id
     assert pr.vendor_name == "Beta Traders"
     assert str(pr.estimated_unit_cost) == "95.00"
+
+    listed = service.list_rfqs(user.id, org.id)
+    assert len(listed) == 1
+    assert listed[0].awarded_quote_id == q2.id
+    assert len(list(listed[0].quotes.all())) == 2
