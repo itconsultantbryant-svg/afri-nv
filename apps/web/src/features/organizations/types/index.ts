@@ -6,6 +6,18 @@ export type OrganizationMember = {
   email: string;
   fullName: string;
   role: OrganizationRole;
+  customRoleId?: string | null;
+  customRoleName?: string | null;
+};
+
+export type CustomRole = {
+  id: string;
+  organizationId: string;
+  name: string;
+  key: string;
+  description?: string;
+  permissions: string[];
+  isSystem?: boolean;
 };
 
 export type OrganizationInvitation = {

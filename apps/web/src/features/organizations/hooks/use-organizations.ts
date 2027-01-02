@@ -5,7 +5,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   acceptInviteRequest,
+  createCustomRoleRequest,
   createOrganizationRequest,
+  fetchCustomRoles,
   fetchMemberships,
   fetchOrganizations,
   inviteMemberRequest,
@@ -155,11 +157,19 @@ export function useRemoveMembership(organizationId: string | null) {
 export function useUpdateMembershipRole(organizationId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ membershipId, role }: { membershipId: string; role: string }) => {
+    mutationFn: ({
+      membershipId,
+      role,
+      customRoleId,
+    }: {
+      membershipId: string;
+      role?: string;
+      customRoleId?: string | null;
+    }) => {
       if (!organizationId) {
         throw new Error("Select a workspace first.");
       }
-      return updateMembershipRequest(organizationId, membershipId, role);
+      return updateMembershipRequest(organizationId, membershipId, { role, customRoleId });
     },
     onSuccess: () => {
       toast.success("Access updated");
@@ -194,6 +204,40 @@ export function useAcceptInvite() {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: organizationKeys.lists() });
+    },
+  });
+}
+
+export function useCustomRoles(organizationId: string | null) {
+  return useQuery({
+    queryKey: [...organizationKeys.memberships(organizationId), "custom-roles"],
+    enabled: Boolean(organizationId),
+    queryFn: () => fetchCustomRoles(organizationId!),
+  });
+}
+
+export function useCreateCustomRole(organizationId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      name: string;
+      key?: string;
+      description?: string;
+      permissions: string[];
+    }) => {
+      if (!organizationId) throw new Error("Select a workspace first.");
+      return createCustomRoleRequest(organizationId, payload);
+    },
+    onSuccess: () => {
+      toast.success("Custom role created");
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error));
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({
+        queryKey: organizationKeys.memberships(organizationId),
+      });
     },
   });
 }

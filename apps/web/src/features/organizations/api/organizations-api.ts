@@ -3,7 +3,11 @@ import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/errors";
 import { unwrapList } from "@/lib/api/org";
 import { toSameOriginAssetUrl } from "@/lib/constants";
-import type { OrganizationInvitation, OrganizationMember } from "@/features/organizations/types";
+import type {
+  CustomRole,
+  OrganizationInvitation,
+  OrganizationMember,
+} from "@/features/organizations/types";
 import type { Organization, PaginatedResponse } from "@/types/api";
 
 function notAvailable(feature: string, error: unknown): never {
@@ -231,16 +235,64 @@ export async function removeMembershipRequest(
 export async function updateMembershipRequest(
   organizationId: string,
   membershipId: string,
-  role: string,
+  payload: { role?: string; customRoleId?: string | null },
 ): Promise<OrganizationMember> {
   try {
     const raw = await api.patch<Record<string, unknown>>(
       API_ENDPOINTS.organizations.membershipDetail(organizationId, membershipId),
-      { role },
+      {
+        ...(payload.role ? { role: payload.role } : {}),
+        ...(payload.customRoleId !== undefined ? { custom_role_id: payload.customRoleId } : {}),
+      },
     );
     return normalizeMembership(raw);
   } catch (error) {
     notAvailable("Access changes", error);
+  }
+}
+
+export async function fetchCustomRoles(
+  organizationId: string,
+): Promise<{ roles: CustomRole[]; availablePermissions: string[] }> {
+  try {
+    const raw = await api.get<Record<string, unknown>>(`/organizations/${organizationId}/roles/`);
+    const roles = ((raw.roles as Record<string, unknown>[]) ?? []).map((r) => ({
+      id: String(r.id ?? ""),
+      organizationId: String(r.organization_id ?? organizationId),
+      name: String(r.name ?? ""),
+      key: String(r.key ?? ""),
+      description: String(r.description ?? ""),
+      permissions: Array.isArray(r.permissions) ? (r.permissions as string[]) : [],
+      isSystem: Boolean(r.is_system),
+    }));
+    const availablePermissions = Array.isArray(raw.available_permissions)
+      ? (raw.available_permissions as string[])
+      : [];
+    return { roles, availablePermissions };
+  } catch (error) {
+    notAvailable("Custom roles", error);
+  }
+}
+
+export async function createCustomRoleRequest(
+  organizationId: string,
+  payload: { name: string; key?: string; description?: string; permissions: string[] },
+): Promise<CustomRole> {
+  try {
+    const raw = await api.post<Record<string, unknown>>(
+      `/organizations/${organizationId}/roles/`,
+      payload,
+    );
+    return {
+      id: String(raw.id ?? ""),
+      organizationId,
+      name: String(raw.name ?? payload.name),
+      key: String(raw.key ?? ""),
+      description: String(raw.description ?? ""),
+      permissions: Array.isArray(raw.permissions) ? (raw.permissions as string[]) : [],
+    };
+  } catch (error) {
+    notAvailable("Custom role creation", error);
   }
 }
 
