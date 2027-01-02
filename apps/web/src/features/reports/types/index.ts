@@ -11,6 +11,24 @@ export type ReportCategory =
 
 export type ReportStatus = "generating" | "ready" | "failed";
 
+export type ReportFx = {
+  converted: boolean;
+  assumption: string;
+  missing_currencies: string[];
+  note: string;
+};
+
+export type ReportMetrics = {
+  finance?: {
+    available?: boolean;
+    base_currency?: string;
+    fx?: ReportFx;
+    by_currency?: Record<string, Record<string, number>>;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
 export type ReportTemplate = {
   id: string;
   name: string;
@@ -31,6 +49,9 @@ export type Report = {
   period_end?: string;
   status: ReportStatus;
   content?: string | null;
+  metrics?: ReportMetrics;
+  approvalStatus?: string;
+  publishedAt?: string | null;
   createdAt: string;
   created_at?: string;
   updatedAt: string;

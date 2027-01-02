@@ -26,6 +26,7 @@ import {
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ExchangeRatesCard } from "@/features/finance/components/exchange-rates-card";
 import { useFinanceSummary, useInvoices } from "@/features/finance/hooks/use-finance";
 import {
   EmptyState,
@@ -340,6 +341,8 @@ export function FinanceOverview() {
               </div>
             </div>
           </div>
+
+          <ExchangeRatesCard />
         </>
       )}
     </div>

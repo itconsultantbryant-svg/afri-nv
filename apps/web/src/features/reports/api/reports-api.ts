@@ -7,6 +7,7 @@ import type {
   Report,
   GenerateReportPayload,
   ReportCategory,
+  ReportMetrics,
 } from "@/features/reports/types";
 
 function mapTemplate(raw: Record<string, unknown>): ReportTemplate {
@@ -31,6 +32,10 @@ function mapReport(raw: Record<string, unknown>): Report {
       (typeof obj.text === "string" && obj.text) ||
       JSON.stringify(contentRaw, null, 2);
   }
+  const metrics =
+    contentRaw && typeof contentRaw === "object"
+      ? ((contentRaw as Record<string, unknown>).metrics as ReportMetrics | undefined)
+      : undefined;
   const type = pickString(raw, "type", "templateId", "template_id");
   return {
     id: pickString(raw, "id"),
@@ -41,6 +46,9 @@ function mapReport(raw: Record<string, unknown>): Report {
     periodEnd: pickString(raw, "periodEnd", "period_end"),
     status: (pickString(raw, "status") || "ready") as Report["status"],
     content,
+    metrics,
+    approvalStatus: pickString(raw, "approvalStatus", "approval_status") || undefined,
+    publishedAt: pickIso(raw, "publishedAt", "published_at") || null,
     createdAt: pickIso(raw, "createdAt", "created_at"),
     updatedAt: pickIso(raw, "updatedAt", "updated_at"),
   };
@@ -146,5 +154,15 @@ export async function fetchReports(organizationId?: string | null): Promise<Repo
 
 export async function fetchReport(id: string): Promise<Report> {
   const raw = await api.get<Record<string, unknown>>(API_ENDPOINTS.reports.detail(id));
+  return mapReport(raw);
+}
+
+export async function publishReportRequest(id: string, approve = true): Promise<Report> {
+  const raw = await api.post<Record<string, unknown>>(
+    API_ENDPOINTS.reports.detail(id) + "publish/",
+    {
+      approve,
+    },
+  );
   return mapReport(raw);
 }

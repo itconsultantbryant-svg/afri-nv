@@ -6,6 +6,7 @@ import {
   fetchReportTemplates,
   fetchReports,
   generateReport,
+  publishReportRequest,
 } from "@/features/reports/api/reports-api";
 import type { GenerateReportPayload } from "@/features/reports/types";
 import { useActiveOrganizationId } from "@/features/organizations/hooks/use-organizations";
@@ -37,6 +38,25 @@ export function useReports() {
       const rows = query.state.data as Array<{ status?: string }> | undefined;
       const busy = rows?.some((r) => r.status === "pending" || r.status === "generating");
       return busy ? 3000 : 20000;
+    },
+  });
+}
+
+export function usePublishReport() {
+  const orgId = useActiveOrganizationId();
+  const queryClient = useQueryClient();
+  const setActiveReport = useReportsStore((s) => s.setActiveReport);
+
+  return useMutation({
+    mutationFn: ({ reportId, approve = true }: { reportId: string; approve?: boolean }) =>
+      publishReportRequest(reportId, approve),
+    onSuccess: (report) => {
+      toast.success(report.approvalStatus === "rejected" ? "Report rejected" : "Report published");
+      setActiveReport(report);
+      void queryClient.invalidateQueries({ queryKey: reportKeys.list(orgId) });
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error));
     },
   });
 }

@@ -35,6 +35,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import {
   useGenerateReport,
+  usePublishReport,
   useReportTemplates,
   useReports,
 } from "@/features/reports/hooks/use-reports";
@@ -80,6 +81,7 @@ export function ReportsStudio() {
   const { data: templates = [], isLoading: loadingTemplates } = useReportTemplates();
   const { data: reports = [], isLoading: loadingReports, isError, refetch } = useReports();
   const generate = useGenerateReport();
+  const publish = usePublishReport();
 
   return (
     <div className="space-y-6">
@@ -214,6 +216,63 @@ export function ReportsStudio() {
                 <p className="text-muted-foreground mt-1 text-sm">
                   {activeReport.periodStart} → {activeReport.periodEnd}
                 </p>
+                {activeReport.approvalStatus ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <Badge
+                      variant={
+                        activeReport.approvalStatus === "approved"
+                          ? "success"
+                          : activeReport.approvalStatus === "rejected"
+                            ? "destructive"
+                            : "warning"
+                      }
+                    >
+                      {activeReport.approvalStatus.replace(/_/g, " ")}
+                    </Badge>
+                    {activeReport.approvalStatus === "pending_approval" ? (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={publish.isPending}
+                          onClick={() =>
+                            publish.mutate({ reportId: activeReport.id, approve: true })
+                          }
+                        >
+                          Approve & publish
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={publish.isPending}
+                          onClick={() =>
+                            publish.mutate({ reportId: activeReport.id, approve: false })
+                          }
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+                {activeReport.metrics?.finance?.fx ? (
+                  <div className="border-border bg-muted/30 mt-3 rounded-lg border p-3 text-xs">
+                    <p className="font-medium">
+                      FX assumptions ({activeReport.metrics.finance.base_currency ?? "USD"} base ·{" "}
+                      {activeReport.metrics.finance.fx.assumption})
+                    </p>
+                    <p className="text-muted-foreground mt-1">
+                      {activeReport.metrics.finance.fx.note}
+                    </p>
+                    {activeReport.metrics.finance.fx.missing_currencies?.length ? (
+                      <p className="mt-1 text-amber-600 dark:text-amber-400">
+                        Missing rates:{" "}
+                        {activeReport.metrics.finance.fx.missing_currencies.join(", ")}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 <ExportMenu
                   className="mt-3"
                   compact
