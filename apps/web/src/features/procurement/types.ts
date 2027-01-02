@@ -1,3 +1,39 @@
+export type PurchaseRequestLine = {
+  id: string;
+  line_no: number;
+  item: string | null;
+  item_name: string | null;
+  description: string;
+  quantity: string;
+  estimated_unit_cost: string;
+  estimated_total: string;
+  currency: string;
+};
+
+export type PurchaseOrderLine = {
+  id: string;
+  line_no: number;
+  item: string | null;
+  item_name: string | null;
+  description: string;
+  quantity: string;
+  unit_cost: string;
+  total: string;
+  accepted_quantity: string;
+  remaining_quantity: string;
+  currency: string;
+};
+
+export type GoodsReceiptLine = {
+  id: string;
+  line_no: number;
+  order_line: string;
+  item: string | null;
+  item_name: string | null;
+  quantity_received: string;
+  quantity_accepted: string;
+};
+
 export type PurchaseRequest = {
   id: string;
   organization_id: string;
@@ -16,6 +52,7 @@ export type PurchaseRequest = {
   decided_at: string | null;
   created_at: string;
   updated_at: string;
+  lines?: PurchaseRequestLine[];
 };
 
 export type InventoryItem = {
@@ -69,6 +106,7 @@ export type PurchaseOrder = {
   notes: string;
   created_at: string;
   updated_at: string;
+  lines?: PurchaseOrderLine[];
 };
 
 export type GoodsReceipt = {
@@ -83,6 +121,7 @@ export type GoodsReceipt = {
   notes: string;
   received_at: string | null;
   created_at: string;
+  lines?: GoodsReceiptLine[];
 };
 
 export type ProcurementSummary = {

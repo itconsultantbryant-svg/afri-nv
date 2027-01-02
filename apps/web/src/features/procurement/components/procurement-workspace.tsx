@@ -34,6 +34,28 @@ import {
 } from "@/features/procurement/hooks";
 import { cn } from "@/lib/utils/cn";
 
+type RequestLineDraft = {
+  description: string;
+  item_id: string;
+  quantity: string;
+  estimated_unit_cost: string;
+};
+
+type ReceiveLineDraft = {
+  order_line_id: string;
+  description: string;
+  remaining_quantity: string;
+  quantity_received: string;
+  quantity_accepted: string;
+};
+
+const emptyRequestLine: RequestLineDraft = {
+  description: "",
+  item_id: "",
+  quantity: "1",
+  estimated_unit_cost: "",
+};
+
 const emptyRequest = {
   title: "",
   description: "",
@@ -82,8 +104,10 @@ export function ProcurementWorkspace() {
     quantity_accepted: "",
     reference: "",
   });
+  const [receiveLines, setReceiveLines] = useState<ReceiveLineDraft[]>([]);
   const [confirmingCancelOrder, setConfirmingCancelOrder] = useState<string | null>(null);
   const [requestForm, setRequestForm] = useState(emptyRequest);
+  const [requestLines, setRequestLines] = useState<RequestLineDraft[]>([]);
   const [itemForm, setItemForm] = useState(emptyItem);
   const [movementForm, setMovementForm] = useState(emptyMovement);
 
@@ -103,15 +127,26 @@ export function ProcurementWorkspace() {
 
   function submitRequest(event: FormEvent) {
     event.preventDefault();
+    const useLines = requestLines.length > 0;
     createRequest.mutate(
       {
         ...requestForm,
         required_by: requestForm.required_by || null,
-        estimated_unit_cost: requestForm.estimated_unit_cost || "0.00",
+        ...(useLines
+          ? {
+              lines: requestLines.map((line) => ({
+                description: line.description || undefined,
+                item_id: line.item_id || undefined,
+                quantity: line.quantity,
+                estimated_unit_cost: line.estimated_unit_cost || "0.00",
+              })),
+            }
+          : { estimated_unit_cost: requestForm.estimated_unit_cost || "0.00" }),
       },
       {
         onSuccess: () => {
           setRequestForm(emptyRequest);
+          setRequestLines([]);
           setShowRequestForm(false);
         },
       },
@@ -136,13 +171,21 @@ export function ProcurementWorkspace() {
 
   function submitOrder(event: FormEvent) {
     event.preventDefault();
+    const selectedRequest = (requests.data ?? []).find(
+      (r) => r.id === orderForm.purchase_request_id,
+    );
+    const inheritsLines = Boolean(selectedRequest?.lines?.length);
     createOrder.mutate(
       {
         purchase_request_id: orderForm.purchase_request_id,
         vendor_name: orderForm.vendor_name || undefined,
-        quantity: orderForm.quantity || undefined,
-        unit_cost: orderForm.unit_cost || undefined,
-        item_id: orderForm.item_id || null,
+        ...(inheritsLines
+          ? {}
+          : {
+              quantity: orderForm.quantity || undefined,
+              unit_cost: orderForm.unit_cost || undefined,
+              item_id: orderForm.item_id || null,
+            }),
         expected_date: orderForm.expected_date || null,
       },
       {
@@ -339,6 +382,95 @@ export function ProcurementWorkspace() {
                   />
                 </div>
               </div>
+
+              <div className="border-border rounded-lg border p-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">Request lines (optional)</p>
+                    <p className="text-muted-foreground text-xs">
+                      Add multiple items. When lines are present, quantity and unit cost above are
+                      computed from the lines.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setRequestLines((prev) => [...prev, { ...emptyRequestLine }])}
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" /> Add line
+                  </Button>
+                </div>
+                {requestLines.length > 0 ? (
+                  <div className="space-y-2">
+                    {requestLines.map((line, index) => (
+                      <div key={index} className="flex flex-wrap items-end gap-2">
+                        <div className="min-w-[160px] flex-1 space-y-1">
+                          <Label className="text-xs">Item / description</Label>
+                          <Input
+                            value={line.description}
+                            onChange={(e) =>
+                              setRequestLines((prev) =>
+                                prev.map((row, i) =>
+                                  i === index ? { ...row, description: e.target.value } : row,
+                                ),
+                              )
+                            }
+                            placeholder="e.g. Blue pens"
+                          />
+                        </div>
+                        <div className="w-32 space-y-1">
+                          <Label className="text-xs">Qty *</Label>
+                          <Input
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            required
+                            value={line.quantity}
+                            onChange={(e) =>
+                              setRequestLines((prev) =>
+                                prev.map((row, i) =>
+                                  i === index ? { ...row, quantity: e.target.value } : row,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="w-36 space-y-1">
+                          <Label className="text-xs">Unit cost</Label>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={line.estimated_unit_cost}
+                            onChange={(e) =>
+                              setRequestLines((prev) =>
+                                prev.map((row, i) =>
+                                  i === index
+                                    ? { ...row, estimated_unit_cost: e.target.value }
+                                    : row,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Remove line ${index + 1}`}
+                          onClick={() =>
+                            setRequestLines((prev) => prev.filter((_, i) => i !== index))
+                          }
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+
               <Button type="submit" disabled={createRequest.isPending}>
                 {createRequest.isPending ? "Submitting…" : "Submit request"}
               </Button>
@@ -382,6 +514,16 @@ export function ProcurementWorkspace() {
                           <p className="text-muted-foreground text-xs">
                             {request.request_no} · {humanize(request.category)}
                           </p>
+                          {request.lines?.length ? (
+                            <ul className="text-muted-foreground mt-1 space-y-0.5 text-xs">
+                              {request.lines.map((line) => (
+                                <li key={line.id}>
+                                  {line.line_no}. {line.description} · {line.quantity} ×{" "}
+                                  {formatMoney(line.estimated_unit_cost, line.currency)}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
                         </td>
                         <td className="px-4 py-3">{request.quantity}</td>
                         <td className="px-4 py-3">
@@ -478,6 +620,13 @@ export function ProcurementWorkspace() {
                 Created from an approved purchase request. Receiving accepted quantities stocks the
                 linked inventory item.
               </p>
+              {(requests.data ?? []).find((r) => r.id === orderForm.purchase_request_id)?.lines
+                ?.length ? (
+                <p className="text-muted-foreground rounded-lg border p-2 text-xs">
+                  This request has multiple lines — the purchase order and its receiving form will
+                  inherit them automatically.
+                </p>
+              ) : null}
               <div className="grid gap-4 md:grid-cols-4">
                 <div className="space-y-1.5 md:col-span-2">
                   <Label>Approved request *</Label>
@@ -607,7 +756,19 @@ export function ProcurementWorkspace() {
                             </p>
                           </td>
                           <td className="px-4 py-3">{formatMoney(order.total, order.currency)}</td>
-                          <td className="px-4 py-3">{order.item_name || "—"}</td>
+                          <td className="px-4 py-3">
+                            {order.item_name || "—"}
+                            {order.lines?.length ? (
+                              <ul className="text-muted-foreground mt-1 space-y-0.5 text-xs">
+                                {order.lines.map((line) => (
+                                  <li key={line.id}>
+                                    {line.line_no}. {line.description} · {line.accepted_quantity}/
+                                    {line.quantity}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+                          </td>
                           <td className="px-4 py-3">
                             <StatusPill status={order.status} />
                           </td>
@@ -625,6 +786,17 @@ export function ProcurementWorkspace() {
                                         quantity_accepted: order.remaining_quantity,
                                         reference: "",
                                       });
+                                      setReceiveLines(
+                                        (order.lines ?? [])
+                                          .filter((line) => Number(line.remaining_quantity) > 0)
+                                          .map((line) => ({
+                                            order_line_id: line.id,
+                                            description: line.description,
+                                            remaining_quantity: line.remaining_quantity,
+                                            quantity_received: line.remaining_quantity,
+                                            quantity_accepted: line.remaining_quantity,
+                                          })),
+                                      );
                                     }}
                                   >
                                     Receive
@@ -671,81 +843,194 @@ export function ProcurementWorkspace() {
                             className="border-border bg-muted/30 border-t"
                           >
                             <td colSpan={7} className="px-4 py-3">
-                              <form
-                                className="flex flex-wrap items-end gap-3"
-                                onSubmit={(e) => {
-                                  e.preventDefault();
-                                  receiveOrder.mutate(
-                                    {
-                                      orderId: order.id,
-                                      payload: {
-                                        quantity_received: receiveForm.quantity_received,
-                                        quantity_accepted:
-                                          receiveForm.quantity_accepted ||
-                                          receiveForm.quantity_received,
-                                        reference: receiveForm.reference,
+                              {receiveLines.length > 0 ? (
+                                <form
+                                  className="space-y-3"
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    receiveOrder.mutate(
+                                      {
+                                        orderId: order.id,
+                                        payload: {
+                                          lines: receiveLines.map((line) => ({
+                                            order_line_id: line.order_line_id,
+                                            quantity_received: line.quantity_received,
+                                            quantity_accepted:
+                                              line.quantity_accepted || line.quantity_received,
+                                          })),
+                                          reference: receiveForm.reference,
+                                        },
                                       },
-                                    },
-                                    { onSuccess: () => setReceivingFor(null) },
-                                  );
-                                }}
-                              >
-                                <div className="space-y-1.5">
-                                  <Label>Qty received *</Label>
-                                  <Input
-                                    type="number"
-                                    min="0.01"
-                                    step="0.01"
-                                    required
-                                    value={receiveForm.quantity_received}
-                                    onChange={(e) =>
-                                      setReceiveForm({
-                                        ...receiveForm,
-                                        quantity_received: e.target.value,
-                                      })
-                                    }
-                                  />
-                                </div>
-                                <div className="space-y-1.5">
-                                  <Label>Qty accepted</Label>
-                                  <Input
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    value={receiveForm.quantity_accepted}
-                                    onChange={(e) =>
-                                      setReceiveForm({
-                                        ...receiveForm,
-                                        quantity_accepted: e.target.value,
-                                      })
-                                    }
-                                  />
-                                </div>
-                                <div className="space-y-1.5">
-                                  <Label>Delivery note ref</Label>
-                                  <Input
-                                    value={receiveForm.reference}
-                                    onChange={(e) =>
-                                      setReceiveForm({
-                                        ...receiveForm,
-                                        reference: e.target.value,
-                                      })
-                                    }
-                                    placeholder="DLV-…"
-                                  />
-                                </div>
-                                <Button type="submit" size="sm" disabled={receiveOrder.isPending}>
-                                  {receiveOrder.isPending ? "Recording…" : "Record receipt"}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => setReceivingFor(null)}
+                                      { onSuccess: () => setReceivingFor(null) },
+                                    );
+                                  }}
                                 >
-                                  Close
-                                </Button>
-                              </form>
+                                  <p className="text-muted-foreground text-xs">
+                                    Per-line delivery — only lines with a remaining quantity are
+                                    shown. Set received/accepted per line.
+                                  </p>
+                                  <div className="space-y-2">
+                                    {receiveLines.map((line, index) => (
+                                      <div
+                                        key={line.order_line_id}
+                                        className="flex flex-wrap items-end gap-2"
+                                      >
+                                        <div className="min-w-[180px] flex-1">
+                                          <p className="text-sm font-medium">
+                                            {index + 1}. {line.description}
+                                          </p>
+                                          <p className="text-muted-foreground text-xs">
+                                            {line.remaining_quantity} remaining
+                                          </p>
+                                        </div>
+                                        <div className="w-32 space-y-1">
+                                          <Label className="text-xs">Qty received *</Label>
+                                          <Input
+                                            type="number"
+                                            min="0.01"
+                                            step="0.01"
+                                            required
+                                            value={line.quantity_received}
+                                            onChange={(e) =>
+                                              setReceiveLines((prev) =>
+                                                prev.map((row, i) =>
+                                                  i === index
+                                                    ? { ...row, quantity_received: e.target.value }
+                                                    : row,
+                                                ),
+                                              )
+                                            }
+                                          />
+                                        </div>
+                                        <div className="w-32 space-y-1">
+                                          <Label className="text-xs">Qty accepted</Label>
+                                          <Input
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            value={line.quantity_accepted}
+                                            onChange={(e) =>
+                                              setReceiveLines((prev) =>
+                                                prev.map((row, i) =>
+                                                  i === index
+                                                    ? { ...row, quantity_accepted: e.target.value }
+                                                    : row,
+                                                ),
+                                              )
+                                            }
+                                          />
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                  <div className="flex flex-wrap items-end gap-3">
+                                    <div className="space-y-1.5">
+                                      <Label>Delivery note ref</Label>
+                                      <Input
+                                        value={receiveForm.reference}
+                                        onChange={(e) =>
+                                          setReceiveForm({
+                                            ...receiveForm,
+                                            reference: e.target.value,
+                                          })
+                                        }
+                                        placeholder="DLV-…"
+                                      />
+                                    </div>
+                                    <Button
+                                      type="submit"
+                                      size="sm"
+                                      disabled={receiveOrder.isPending}
+                                    >
+                                      {receiveOrder.isPending ? "Recording…" : "Record receipt"}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => setReceivingFor(null)}
+                                    >
+                                      Close
+                                    </Button>
+                                  </div>
+                                </form>
+                              ) : (
+                                <form
+                                  className="flex flex-wrap items-end gap-3"
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    receiveOrder.mutate(
+                                      {
+                                        orderId: order.id,
+                                        payload: {
+                                          quantity_received: receiveForm.quantity_received,
+                                          quantity_accepted:
+                                            receiveForm.quantity_accepted ||
+                                            receiveForm.quantity_received,
+                                          reference: receiveForm.reference,
+                                        },
+                                      },
+                                      { onSuccess: () => setReceivingFor(null) },
+                                    );
+                                  }}
+                                >
+                                  <div className="space-y-1.5">
+                                    <Label>Qty received *</Label>
+                                    <Input
+                                      type="number"
+                                      min="0.01"
+                                      step="0.01"
+                                      required
+                                      value={receiveForm.quantity_received}
+                                      onChange={(e) =>
+                                        setReceiveForm({
+                                          ...receiveForm,
+                                          quantity_received: e.target.value,
+                                        })
+                                      }
+                                    />
+                                  </div>
+                                  <div className="space-y-1.5">
+                                    <Label>Qty accepted</Label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      value={receiveForm.quantity_accepted}
+                                      onChange={(e) =>
+                                        setReceiveForm({
+                                          ...receiveForm,
+                                          quantity_accepted: e.target.value,
+                                        })
+                                      }
+                                    />
+                                  </div>
+                                  <div className="space-y-1.5">
+                                    <Label>Delivery note ref</Label>
+                                    <Input
+                                      value={receiveForm.reference}
+                                      onChange={(e) =>
+                                        setReceiveForm({
+                                          ...receiveForm,
+                                          reference: e.target.value,
+                                        })
+                                      }
+                                      placeholder="DLV-…"
+                                    />
+                                  </div>
+                                  <Button type="submit" size="sm" disabled={receiveOrder.isPending}>
+                                    {receiveOrder.isPending ? "Recording…" : "Record receipt"}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setReceivingFor(null)}
+                                  >
+                                    Close
+                                  </Button>
+                                </form>
+                              )}
                             </td>
                           </tr>
                         ) : null}
@@ -791,6 +1076,17 @@ export function ProcurementWorkspace() {
                         <td className="px-4 py-3">{receipt.order_no}</td>
                         <td className="px-4 py-3">
                           {receipt.quantity_received} / {receipt.quantity_accepted}
+                          {receipt.lines?.length ? (
+                            <ul className="text-muted-foreground mt-1 space-y-0.5 text-xs">
+                              {receipt.lines.map((line) => (
+                                <li key={line.id}>
+                                  {line.line_no}. {line.item_name || `Line ${line.line_no}`} ·{" "}
+                                  {line.quantity_received} received / {line.quantity_accepted}{" "}
+                                  accepted
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
                         </td>
                         <td className="px-4 py-3">{receipt.reference || "—"}</td>
                         <td className="px-4 py-3">
