@@ -467,3 +467,26 @@ class PeriodWriteSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=128)
     start_date = serializers.DateField()
     end_date = serializers.DateField()
+
+
+class ExchangeRateSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    organization_id = serializers.UUIDField()
+    base_currency = serializers.CharField()
+    quote_currency = serializers.CharField()
+    rate = serializers.DecimalField(max_digits=18, decimal_places=8)
+    effective_date = serializers.DateField()
+    source = serializers.CharField()
+    notes = serializers.CharField()
+    created_at = serializers.DateTimeField()
+    updated_at = serializers.DateTimeField()
+
+
+class ExchangeRateWriteSerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    base_currency = serializers.CharField(max_length=8)
+    quote_currency = serializers.CharField(max_length=8)
+    rate = serializers.DecimalField(max_digits=18, decimal_places=8)
+    effective_date = serializers.DateField()
+    source = serializers.CharField(required=False, default="manual")
+    notes = serializers.CharField(required=False, allow_blank=True, default="")

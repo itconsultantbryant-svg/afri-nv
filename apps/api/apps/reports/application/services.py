@@ -9,7 +9,6 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Sum
 from django.utils import timezone
 
 from apps.organizations.domain.exceptions import NotOrganizationMemberError
@@ -368,12 +367,67 @@ class ReportService:
             metrics["ai_usage"] = 0
 
         # Finance (AI Finance Officer): approved income/expense in period,
-        # net, receivables, and overdue invoices.
+        # net, receivables, and overdue invoices. Amounts are reported in
+        # record currency; converted totals are included only when an explicit
+        # manual FX rate exists (no fabricated rates).
         try:
-            from apps.finance.infrastructure.models import Expense, Income, Invoice
+            from apps.finance.infrastructure.models import ExchangeRate, Expense, Income, Invoice
+            from apps.organizations.infrastructure.models import Organization
 
             start = report.period_start
             end = report.period_end
+            org = Organization.objects.filter(pk=org_id).only("base_currency").first()
+            base_currency = ((org.base_currency if org else "") or "USD").upper()
+            as_of = end or timezone.now().date()
+
+            def _rate_for(quote: str) -> Decimal | None:
+                quote = (quote or base_currency).upper()
+                if quote == base_currency:
+                    return Decimal("1")
+                row = (
+                    ExchangeRate.objects.filter(
+                        organization_id=org_id,
+                        base_currency=base_currency,
+                        quote_currency=quote,
+                        effective_date__lte=as_of,
+                    )
+                    .order_by("-effective_date", "-created_at")
+                    .first()
+                )
+                if row:
+                    return Decimal(str(row.rate))
+                # allow inverse rate if only base->quote was stored
+                inverse = (
+                    ExchangeRate.objects.filter(
+                        organization_id=org_id,
+                        base_currency=quote,
+                        quote_currency=base_currency,
+                        effective_date__lte=as_of,
+                    )
+                    .order_by("-effective_date", "-created_at")
+                    .first()
+                )
+                if inverse and Decimal(str(inverse.rate)) != 0:
+                    return Decimal("1") / Decimal(str(inverse.rate))
+                return None
+
+            def _sum_converted(rows, amount_attr: str, currency_attr: str = "currency"):
+                total = Decimal("0")
+                missing: set[str] = set()
+                by_currency: dict[str, float] = {}
+                converted = True
+                for row in rows:
+                    amount = Decimal(str(getattr(row, amount_attr) or 0))
+                    currency = (getattr(row, currency_attr, None) or base_currency).upper()
+                    by_currency[currency] = by_currency.get(currency, 0.0) + float(amount)
+                    rate = _rate_for(currency)
+                    if rate is None:
+                        missing.add(currency)
+                        converted = False
+                    else:
+                        total += amount * rate
+                return total, converted, sorted(missing), by_currency
+
             income_qs = Income.objects.filter(
                 organization_id=org_id, is_deleted=False, status=Income.Status.APPROVED
             )
@@ -386,23 +440,65 @@ class ReportService:
             if end:
                 income_qs = income_qs.filter(received_on__lte=end)
                 expense_qs = expense_qs.filter(paid_on__lte=end)
-            total_income = income_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0")
-            total_expenses = expense_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0")
-            open_invoices = Invoice.objects.filter(
-                organization_id=org_id,
-                is_deleted=False,
-                status__in=[Invoice.Status.SENT, Invoice.Status.PARTIAL, Invoice.Status.OVERDUE],
+
+            income_rows = list(income_qs.only("amount", "currency"))
+            expense_rows = list(expense_qs.only("amount", "currency"))
+            income_total, income_converted, income_missing, income_by_currency = _sum_converted(
+                income_rows, "amount"
+            )
+            expense_total, expense_converted, expense_missing, expense_by_currency = _sum_converted(
+                expense_rows, "amount"
+            )
+
+            open_invoices = list(
+                Invoice.objects.filter(
+                    organization_id=org_id,
+                    is_deleted=False,
+                    status__in=[
+                        Invoice.Status.SENT,
+                        Invoice.Status.PARTIAL,
+                        Invoice.Status.OVERDUE,
+                    ],
+                ).only("total", "amount_paid", "currency", "due_date", "status")
             )
             today = timezone.now().date()
-            overdue = open_invoices.filter(due_date__lt=today)
+            overdue = [i for i in open_invoices if i.due_date and i.due_date < today]
+            recv_total, recv_converted, recv_missing, recv_by_currency = _sum_converted(
+                open_invoices, "balance_due"
+            )
+            overdue_total, overdue_converted, overdue_missing, overdue_by_currency = _sum_converted(
+                overdue, "balance_due"
+            )
+
+            missing = sorted(set(income_missing + expense_missing + recv_missing + overdue_missing))
+            fx_note = (
+                f"Converted to {base_currency} using manual org exchange rates effective on/before {as_of}."
+                if not missing
+                else f"Missing manual FX rate(s) for {', '.join(missing)} -> {base_currency}; mixed-currency totals are not fully converted."
+            )
             metrics["finance"] = {
                 "available": True,
-                "income": float(total_income),
-                "expenses": float(total_expenses),
-                "net": float(total_income - total_expenses),
-                "receivables": float(sum((i.balance_due for i in open_invoices), Decimal("0"))),
-                "overdue_invoices": overdue.count(),
-                "overdue_amount": float(sum((i.balance_due for i in overdue), Decimal("0"))),
+                "base_currency": base_currency,
+                "income": float(income_total) if income_converted else None,
+                "expenses": float(expense_total) if expense_converted else None,
+                "net": float(income_total - expense_total)
+                if (income_converted and expense_converted)
+                else None,
+                "receivables": float(recv_total) if recv_converted else None,
+                "overdue_invoices": len(overdue),
+                "overdue_amount": float(overdue_total) if overdue_converted else None,
+                "by_currency": {
+                    "income": income_by_currency,
+                    "expenses": expense_by_currency,
+                    "receivables": recv_by_currency,
+                    "overdue": overdue_by_currency,
+                },
+                "fx": {
+                    "converted": not missing,
+                    "assumption": "manual_rates_only",
+                    "missing_currencies": missing,
+                    "note": fx_note,
+                },
             }
         except Exception as exc:
             logger.warning("report_finance_metrics_failed: %s", exc)

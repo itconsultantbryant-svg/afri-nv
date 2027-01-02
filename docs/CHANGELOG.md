@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Multi-currency reporting FX assumptions
+
+- Added manual `ExchangeRate` model/API (`/api/v1/finance/exchange-rates/`, owner/admin managed) for explicit FX assumptions.
+- Finance/report metrics now report base currency and converted totals only when manual rates exist; missing rates return null totals with explicit missing-currency FX notes (no fabricated FX).
+- Migration `finance.0002`.
+
 ## 2027-01-02 — Communications email/SMS ingestion plumbing
 
 - Added channel provider config (none/email/sms, external address, inbound secret) and a secret-protected inbound webhook endpoint (`POST /communications/channels/{id}/inbound/`) that persists real inbound messages/notifications.

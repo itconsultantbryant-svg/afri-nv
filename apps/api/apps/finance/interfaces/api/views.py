@@ -103,9 +103,7 @@ class FinanceSettingsView(APIView):
 
     @extend_schema(tags=["finance"])
     def get(self, request: Request) -> Response:
-        return Response(
-            get_finance_service().get_finance_settings(request.user.id, _org(request))
-        )
+        return Response(get_finance_service().get_finance_settings(request.user.id, _org(request)))
 
     @extend_schema(request=FinanceSettingsUpdateSerializer, tags=["finance"])
     def patch(self, request: Request) -> Response:
@@ -722,3 +720,55 @@ class FinanceAiSnapshotView(APIView):
             request.query_params.get("end"),
         )
         return Response(data)
+
+
+class ExchangeRateListCreateView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["finance"])
+    def get(self, request: Request) -> Response:
+        from apps.finance.infrastructure.models import ExchangeRate
+        from apps.finance.interfaces.serializers.serializers import ExchangeRateSerializer
+
+        qs = ExchangeRate.objects.filter(organization_id=_org(request))
+        base = request.query_params.get("base_currency")
+        quote = request.query_params.get("quote_currency")
+        if base:
+            qs = qs.filter(base_currency=base.upper())
+        if quote:
+            qs = qs.filter(quote_currency=quote.upper())
+        return Response(ExchangeRateSerializer(qs[:200], many=True).data)
+
+    @extend_schema(request=None, tags=["finance"])
+    def post(self, request: Request) -> Response:
+        from apps.finance.infrastructure.models import ExchangeRate
+        from apps.finance.interfaces.serializers.serializers import (
+            ExchangeRateSerializer,
+            ExchangeRateWriteSerializer,
+        )
+        from apps.organizations.infrastructure.models import Membership
+
+        serializer = ExchangeRateWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        membership = Membership.objects.filter(
+            user_id=request.user.id, organization_id=data["organization_id"]
+        ).first()
+        if membership is None or membership.role not in {"owner", "admin"}:
+            from apps.core.domain.exceptions import PermissionDeniedError
+
+            raise PermissionDeniedError("Only owners/admins can manage exchange rates.")
+        if str(data["base_currency"]).upper() == str(data["quote_currency"]).upper():
+            raise ValidationError("Base and quote currency must differ.")
+        if data["rate"] <= 0:
+            raise ValidationError("Exchange rate must be greater than zero.")
+        rate = ExchangeRate.objects.create(
+            organization_id=data["organization_id"],
+            base_currency=data["base_currency"].upper(),
+            quote_currency=data["quote_currency"].upper(),
+            rate=data["rate"],
+            effective_date=data["effective_date"],
+            source=(data.get("source") or "manual")[:16],
+            notes=(data.get("notes") or "")[:255],
+        )
+        return Response(ExchangeRateSerializer(rate).data, status=status.HTTP_201_CREATED)

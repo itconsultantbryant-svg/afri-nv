@@ -540,6 +540,44 @@ class Payment(BaseModel):
         return f"{self.invoice_id}: {self.amount}"
 
 
+class ExchangeRate(BaseModel):
+    """Manual FX rate used for reporting conversions (explicit assumption)."""
+
+    class Source(models.TextChoices):
+        MANUAL = "manual", "Manual"
+
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        related_name="exchange_rates",
+    )
+    base_currency = models.CharField(max_length=8)
+    quote_currency = models.CharField(max_length=8)
+    rate = models.DecimalField(max_digits=18, decimal_places=8)  # 1 quote = rate base
+    effective_date = models.DateField(db_index=True)
+    source = models.CharField(max_length=16, choices=Source.choices, default=Source.MANUAL)
+    notes = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        db_table = "finance_exchange_rate"
+        ordering = ("-effective_date", "-created_at")
+        indexes = [
+            models.Index(
+                fields=["organization", "base_currency", "quote_currency", "effective_date"]
+            ),
+        ]
+        unique_together = (
+            "organization",
+            "base_currency",
+            "quote_currency",
+            "effective_date",
+            "source",
+        )
+
+    def __str__(self) -> str:
+        return f"{self.quote_currency}/{self.base_currency}={self.rate} ({self.effective_date})"
+
+
 class Vendor(BaseModel):
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
