@@ -115,7 +115,9 @@ class AssistantService:
             citations=[],
         )
 
-        reply_content, citations, tokens = self._generate_reply(conversation, data.content)
+        reply_content, citations, tokens, reasoning_details = self._generate_reply(
+            conversation, data.content
+        )
         assistant_message = Message.objects.create(
             conversation=conversation,
             role=Message.Role.ASSISTANT,
@@ -123,6 +125,7 @@ class AssistantService:
             content_type=Message.ContentType.MARKDOWN,
             attachments=[],
             citations=citations,
+            reasoning_details=reasoning_details,
         )
 
         from infrastructure.ai.client import resolve_chat_model
@@ -221,7 +224,7 @@ class AssistantService:
 
     def _generate_reply(
         self, conversation: Conversation, user_content: str
-    ) -> tuple[str, list[dict], int]:
+    ) -> tuple[str, list[dict], int, list[dict]]:
         from infrastructure.ai.quota import (
             blocked_upgrade_reply,
             evaluate_free_tier,
@@ -233,7 +236,7 @@ class AssistantService:
         tier = evaluate_free_tier(conversation.organization_id)
         if tier.is_free and not tier.allowed:
             reply = blocked_upgrade_reply(user_content, trial_expired=tier.trial_expired)
-            return reply, [], max(10, len(reply.split()))
+            return reply, [], max(10, len(reply.split())), []
         quota = evaluate_token_quota(conversation.organization_id)
         if not quota.allowed:
             reply = usage_limit_reply(quota)
@@ -245,12 +248,12 @@ class AssistantService:
         openai_error: str | None = None
         if api_key_configured:
             try:
-                content, citations, tokens = self._openai_reply(
+                content, citations, tokens, reasoning_details = self._openai_reply(
                     conversation, user_content, max_tokens=tier.max_tokens
                 )
                 if tier.is_free:
                     content = minimize_free_reply(content, remaining=max(0, tier.remaining - 1))
-                return content, citations, tokens
+                return content, citations, tokens, reasoning_details
             except Exception as exc:
                 logger.exception("Chat provider reply failed; falling back to stub.")
                 openai_error = _format_openai_error(exc)
@@ -287,7 +290,7 @@ class AssistantService:
         if tier.is_free:
             reply = minimize_free_reply(reply, remaining=max(0, tier.remaining - 1))
         approx_tokens = max(20, len(user_content.split()) + len(reply.split()))
-        return reply, citations, approx_tokens
+        return reply, citations, approx_tokens, []
 
     def _openai_reply(
         self,
@@ -295,7 +298,7 @@ class AssistantService:
         user_content: str,
         *,
         max_tokens: int,
-    ) -> tuple[str, list[dict], int]:
+    ) -> tuple[str, list[dict], int, list[dict]]:
         from infrastructure.ai.client import create_chat_completion
         from infrastructure.ai.organization_context import with_organization_context
 
@@ -311,23 +314,54 @@ class AssistantService:
         history.reverse()
         if history and history[-1].role == "user" and history[-1].content == user_content:
             history = history[:-1]
-        # Cross-conversation recall: titles/previews of this user's recent other
-        # chats in the same organization, so related requests can build on them.
-        prior_bits = [
-            f"- {c.title}: {c.preview[:160]}"
-            for c in Conversation.objects.filter(
+        # Cross-conversation semantic recall: rank this user's other org chats
+        # and their turns by relevance to the current question, not just recency.
+        from infrastructure.ai.relevance import rank_relevant
+
+        recent_conversations = list(
+            Conversation.objects.filter(
                 organization_id=conversation.organization_id,
                 user_id=conversation.user_id,
             )
             .exclude(pk=conversation.pk)
-            .order_by("-updated_at")[:5]
+            .order_by("-updated_at")[:50]
+        )
+        candidates = [
+            {
+                "text": f"{c.title} {c.preview or ''}",
+                "updated_at": c.updated_at,
+                "conversation": c,
+            }
+            for c in recent_conversations
             if c.preview
         ]
+        relevant_conversations = rank_relevant(user_content, candidates, limit=3)
+        prior_bits: list[str] = []
+        for entry in relevant_conversations:
+            c = entry["conversation"]
+            prior_bits.append(f"- [{c.title}]: {(c.preview or '')[:160]}")
+            related_turns = rank_relevant(
+                user_content,
+                [
+                    {
+                        "text": m.content,
+                        "updated_at": m.created_at,
+                        "message": m,
+                    }
+                    for m in Message.objects.filter(conversation=c).order_by("-created_at")[:40]
+                    if m.role in ("user", "assistant")
+                ],
+                limit=2,
+            )
+            for turn in related_turns:
+                m = turn["message"]
+                role = "User" if m.role == "user" else "Assistant"
+                prior_bits.append(f"  - {role} earlier: {m.content.strip()[:220]}")
         system = "You are Novixa, an AI business operating system assistant. Reply in markdown."
         if prior_bits:
             system += (
-                "\n\nRecent related conversations by this user (reference only):\n"
-                + "\n".join(prior_bits)
+                "\n\nRelevant earlier conversations by this user (reference only, "
+                "use only facts actually recorded):\n" + "\n".join(prior_bits)
             )
         if max_tokens <= 256:
             system += " Keep answers under 3 short sentences. No long lists."
@@ -338,7 +372,12 @@ class AssistantService:
         messages = [{"role": "system", "content": system}]
         for msg in history:
             if msg.role in ("user", "assistant", "system"):
-                messages.append({"role": msg.role, "content": msg.content})
+                entry = {"role": msg.role, "content": msg.content}
+                # Replay signed reasoning_details on assistant turns so a
+                # reasoning-capable model continues its prior thought thread.
+                if msg.role == "assistant" and msg.reasoning_details:
+                    entry["reasoning_details"] = msg.reasoning_details
+                messages.append(entry)
         messages.append({"role": "user", "content": user_content})
 
         completion = create_chat_completion(
@@ -347,6 +386,9 @@ class AssistantService:
             max_tokens=max_tokens,
         )
         content = completion.choices[0].message.content or ""
+        from infrastructure.ai.client import extract_reasoning_details
+
+        reasoning_details = extract_reasoning_details(completion)
         usage = getattr(completion, "usage", None)
         tokens = int(getattr(usage, "total_tokens", 0) or 0) or max(50, len(content.split()))
         citations = [
@@ -356,7 +398,7 @@ class AssistantService:
                 "snippet": "Generated with organization context.",
             }
         ]
-        return content, citations, tokens
+        return content, citations, tokens, reasoning_details
 
     def _get_owned(self, actor_id: UUID, conversation_id: UUID) -> Conversation:
         try:
@@ -397,4 +439,5 @@ class AssistantService:
             attachments=m.attachments or [],
             citations=m.citations or [],
             created_at=m.created_at,
+            reasoning_details=m.reasoning_details or [],
         )

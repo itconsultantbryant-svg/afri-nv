@@ -147,6 +147,9 @@ class KnowledgeMessage(BaseModel):
     role = models.CharField(max_length=16, choices=Role.choices)
     content = models.TextField()
     citations = models.JSONField(default=list, blank=True)
+    # Signed OpenRouter reasoning_details from this assistant turn, replayed on
+    # the next turn of the same conversation for reasoning continuity.
+    reasoning_details = models.JSONField(default=list, blank=True)
 
     class Meta:
         db_table = "knowledge_message"

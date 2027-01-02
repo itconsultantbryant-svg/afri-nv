@@ -18,7 +18,8 @@ class LLMProvider(Protocol):
         system: str = "",
         temperature: float = 0.4,
         max_tokens: int | None = None,
-    ) -> str: ...
+        reasoning_turn: dict | None = None,
+    ) -> tuple[str, list[dict]]: ...
 
 
 class StubLLMProvider:
@@ -31,14 +32,16 @@ class StubLLMProvider:
         system: str = "",
         temperature: float = 0.4,
         max_tokens: int | None = None,
-    ) -> str:
+        reasoning_turn: dict | None = None,
+    ) -> tuple[str, list[dict]]:
         preview = prompt.strip().replace("\n", " ")[:280]
         context = system.strip()[:120] if system else "Novixa AI"
         return (
             f"[stub] {context}\n\n"
             f"Based on your request:\n> {preview}\n\n"
             f"This is a stub response. Configure OPENAI_API_KEY "
-            f"for live generation."
+            f"for live generation.",
+            [],
         )
 
 
@@ -84,12 +87,25 @@ class OpenAILLMProvider:
         system: str = "",
         temperature: float = 0.4,
         max_tokens: int | None = None,
-    ) -> str:
-        from infrastructure.ai.client import create_chat_completion
+        reasoning_turn: dict | None = None,
+    ) -> tuple[str, list[dict]]:
+        from infrastructure.ai.client import create_chat_completion, extract_reasoning_details
 
-        messages: list[dict[str, str]] = []
+        messages: list[dict] = []
         if system:
             messages.append({"role": "system", "content": system})
+        if reasoning_turn and isinstance(reasoning_turn, dict):
+            details = reasoning_turn.get("reasoning_details") or []
+            if details:
+                messages.append(
+                    {"role": "user", "content": str(reasoning_turn.get("instruction") or "")[:4000]}
+                )
+                previous = {
+                    "role": "assistant",
+                    "content": str(reasoning_turn.get("answer") or "")[:4000],
+                    "reasoning_details": details,
+                }
+                messages.append(previous)
         messages.append({"role": "user", "content": prompt})
         limit = (
             max_tokens
@@ -99,7 +115,10 @@ class OpenAILLMProvider:
         completion = create_chat_completion(
             messages=messages, max_tokens=limit, temperature=temperature
         )
-        return completion.choices[0].message.content or ""
+        return (
+            completion.choices[0].message.content or "",
+            extract_reasoning_details(completion),
+        )
 
 
 class LLMService:
@@ -115,7 +134,7 @@ class LLMService:
             return OpenAILLMProvider(api_key=config.api_key, model=config.model)
         return StubLLMProvider()
 
-    def complete(
+    def complete_with_reasoning(
         self,
         prompt: str,
         *,
@@ -123,7 +142,8 @@ class LLMService:
         temperature: float = 0.4,
         max_tokens: int | None = None,
         organization_id: str | None = None,
-    ) -> str:
+        reasoning_turn: dict | None = None,
+    ) -> tuple[str, list[dict]]:
         from infrastructure.ai.quota import (
             blocked_upgrade_reply,
             evaluate_free_tier,
@@ -134,29 +154,54 @@ class LLMService:
 
         tier = evaluate_free_tier(organization_id) if organization_id else None
         if tier and tier.is_free and not tier.allowed:
-            return blocked_upgrade_reply(prompt[:120], trial_expired=tier.trial_expired)
+            return blocked_upgrade_reply(prompt[:120], trial_expired=tier.trial_expired), []
         if organization_id:
             quota = evaluate_token_quota(organization_id)
             if not quota.allowed:
-                return usage_limit_reply(quota)
+                return usage_limit_reply(quota), []
 
         tokens = max_tokens
         if tokens is None and tier is not None:
             tokens = tier.max_tokens
 
         try:
-            text = self._provider.complete(
-                prompt, system=system, temperature=temperature, max_tokens=tokens
+            text, reasoning_details = self._provider.complete(
+                prompt,
+                system=system,
+                temperature=temperature,
+                max_tokens=tokens,
+                reasoning_turn=reasoning_turn,
             )
         except Exception as exc:
             logger.exception("LLM completion failed; using stub fallback.")
             return (
                 f"{_openai_failure_message(exc)}\n\n"
-                f"Prompt preview: {prompt.strip().replace(chr(10), ' ')[:200]}"
+                f"Prompt preview: {prompt.strip().replace(chr(10), ' ')[:200]}",
+                [],
             )
 
         if tier and tier.is_free:
-            return minimize_free_reply(text, remaining=max(0, tier.remaining - 1))
+            return minimize_free_reply(text, remaining=max(0, tier.remaining - 1)), []
+        return text, reasoning_details
+
+    def complete(
+        self,
+        prompt: str,
+        *,
+        system: str = "",
+        temperature: float = 0.4,
+        max_tokens: int | None = None,
+        organization_id: str | None = None,
+        reasoning_turn: dict | None = None,
+    ) -> str:
+        text, _details = self.complete_with_reasoning(
+            prompt,
+            system=system,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            organization_id=organization_id,
+            reasoning_turn=reasoning_turn,
+        )
         return text
 
 
@@ -183,6 +228,7 @@ def complete(
     temperature: float = 0.4,
     max_tokens: int | None = None,
     organization_id: str | None = None,
+    reasoning_turn: dict | None = None,
 ) -> str:
     """Convenience wrapper for one-shot completions."""
     return get_llm_service().complete(
@@ -191,4 +237,25 @@ def complete(
         temperature=temperature,
         max_tokens=max_tokens,
         organization_id=organization_id,
+        reasoning_turn=reasoning_turn,
+    )
+
+
+def complete_with_reasoning(
+    prompt: str,
+    *,
+    system: str = "",
+    temperature: float = 0.4,
+    max_tokens: int | None = None,
+    organization_id: str | None = None,
+    reasoning_turn: dict | None = None,
+) -> tuple[str, list[dict]]:
+    """One-shot completion plus signed reasoning_details for the next turn."""
+    return get_llm_service().complete_with_reasoning(
+        prompt,
+        system=system,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        organization_id=organization_id,
+        reasoning_turn=reasoning_turn,
     )

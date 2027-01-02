@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Chat reasoning continuity + semantic recall
+
+- OpenRouter `reasoning_details` (signed reasoning blobs) are now extracted, bounded, stored, and replayed only on continued assistant turns where the provider supports them (Assistant + Knowledge conversations, Command Center activity turns). Migrations: `assistant.0004_message_reasoning_details`, `knowledge.0004_knowledgemessage_reasoning_details`.
+- Chat/history recall upgraded from recency-only titles to deterministic semantic relevance (token-overlap ranking with recency tie-break) across prior org-scoped conversations and turns; only recorded facts are surfaced as reference context.
+- Added tests for reasoning-detail normalization/replay and semantic recall selection.
+
 ## 2027-01-01 — Multi-agent composite reporting
 
 - Specialist report metrics extended with real Finance (approved income/expense, net, receivables, overdue invoices), HR (headcount, pending leave), and Projects (portfolio/task health) sections alongside CRM, automations, marketing, support, and AI usage.

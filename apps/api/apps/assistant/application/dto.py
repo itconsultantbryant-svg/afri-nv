@@ -48,6 +48,7 @@ class MessageDTO:
     attachments: list
     citations: list
     created_at: datetime
+    reasoning_details: list = field(default_factory=list)
 
 
 @dataclass(slots=True)

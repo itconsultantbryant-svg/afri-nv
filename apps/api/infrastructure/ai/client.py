@@ -8,6 +8,7 @@ provider serves them (OpenRouter and Meta do not).
 from __future__ import annotations
 
 import itertools
+import json
 import logging
 import time
 from dataclasses import dataclass
@@ -79,9 +80,52 @@ def rotated_chat_models() -> list[str]:
 
 TOOL_ONLY_MODEL_PREFIXES = ("scaledown/",)
 
+# OpenRouter reasoning continuations are signed blobs that must be sent back
+# unchanged on the next assistant turn. Cap their size so stored history stays
+# bounded even for long reasoning traces.
+MAX_REASONING_DETAILS_CHARS = 16_000
+
 
 def _requires_tools(model: str) -> bool:
     return model.startswith(TOOL_ONLY_MODEL_PREFIXES)
+
+
+def normalize_reasoning_details(value: Any) -> list[dict[str, Any]]:
+    """Return JSON-safe, bounded OpenRouter ``reasoning_details`` for storage."""
+    if not value:
+        return []
+    if isinstance(value, dict):
+        value = [value]
+    if isinstance(value, str):
+        value = [{"type": "reasoning.text", "text": value}]
+    if not isinstance(value, list):
+        return []
+    cleaned: list[dict[str, Any]] = []
+    total = 0
+    for item in value[:16]:
+        if not isinstance(item, dict):
+            continue
+        try:
+            encoded = json.dumps(item, default=str, separators=(",", ":"))
+        except (TypeError, ValueError):
+            continue
+        if total + len(encoded) > MAX_REASONING_DETAILS_CHARS:
+            break
+        cleaned.append(item)
+        total += len(encoded)
+    return cleaned
+
+
+def extract_reasoning_details(completion: Any) -> list[dict[str, Any]]:
+    """Pull signed reasoning details from an OpenAI-compatible completion."""
+    choice = (getattr(completion, "choices", None) or [None])[0]
+    message = getattr(choice, "message", None)
+    if message is None:
+        return []
+    details = getattr(message, "reasoning_details", None)
+    if details is None:
+        details = getattr(message, "reasoning", None)
+    return normalize_reasoning_details(details)
 
 
 def create_chat_completion(
@@ -117,9 +161,19 @@ def create_chat_completion(
         # With several candidates, cap each attempt so later models still get
         # a turn inside the total deadline instead of one slow model eating it.
         per_model_cap = 30.0 if len(candidates) <= 2 else 12.0
+        resolved_model = resolve_chat_model(model)
+        # reasoning_details is an OpenRouter continuation field; sending it to
+        # plain OpenAI-compatible models or tool-only models causes a 400.
+        openrouter_model = "openrouter.ai" in (resolve_chat_config().base_url or "")
+        if not openrouter_model or _requires_tools(model):
+            provider_messages = [
+                {k: v for k, v in msg.items() if k != "reasoning_details"} for msg in messages
+            ]
+        else:
+            provider_messages = messages
         kwargs: dict[str, Any] = {
-            "model": resolve_chat_model(model),
-            "messages": messages,
+            "model": resolved_model,
+            "messages": provider_messages,
             "temperature": temperature,
             "max_tokens": limit,
             "timeout": min(remaining, per_model_cap),

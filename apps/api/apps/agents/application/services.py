@@ -482,7 +482,7 @@ class AgentService:
                         metadata["tool"] = "composite_report"
                         task.metadata = metadata
                 else:
-                    output, tokens, citations = self._specialize_response(
+                    output, tokens, citations, reasoning_details = self._specialize_response(
                         agent,
                         prompt,
                         {
@@ -492,6 +492,8 @@ class AgentService:
                             "read_only": read_only,
                         },
                     )
+                    if reasoning_details:
+                        metadata["reasoning_details"] = reasoning_details
                 # Keep the full model reply (it carries the structure the user
                 # asked for); only normalize whitespace so it renders aligned.
                 import re
@@ -509,6 +511,7 @@ class AgentService:
                         "citations": citations,
                     }
                 )
+                task.metadata = metadata
         except Exception as exc:
             task.status = AgentTask.Status.FAILED
             task.error = str(exc)[:500]
@@ -843,6 +846,7 @@ class AgentService:
                 "task_status": task.status,
                 "approval_status": task.approval_status,
                 "plan": metadata.get("plan") or {},
+                "reasoning_details": metadata.get("reasoning_details") or [],
             },
         )
 
@@ -1311,7 +1315,9 @@ class AgentService:
             tokens = max(12, len(output.split()))
             citations = [{"title": "Novixa financial records", "url": ""}]
         else:
-            output, tokens, citations = self._specialize_response(agent, message, context or {})
+            output, tokens, citations, _reasoning = self._specialize_response(
+                agent, message, context or {}
+            )
         run.output = output
         run.tokens_used = tokens
         run.citations = citations
@@ -1356,8 +1362,8 @@ class AgentService:
 
     def _specialize_response(
         self, agent: Agent, message: str, context: dict
-    ) -> tuple[str, int, list]:
-        from infrastructure.ai.llm import complete
+    ) -> tuple[str, int, list, list[dict]]:
+        from infrastructure.ai.llm import complete_with_reasoning
         from infrastructure.ai.organization_context import build_organization_context
         from infrastructure.ai.quota import evaluate_free_tier, record_ai_usage
 
@@ -1367,7 +1373,7 @@ class AgentService:
         if not decision.allowed:
             from infrastructure.ai.quota import blocked_upgrade_reply
 
-            return blocked_upgrade_reply(message, trial_expired=decision.trial_expired), 0, []
+            return blocked_upgrade_reply(message, trial_expired=decision.trial_expired), 0, [], []
 
         goals = Goal.objects.filter(organization_id=agent.organization_id)[:12]
         goal_bits = "\n".join(f"- {goal.title}: {goal.progress}% ({goal.status})" for goal in goals)
@@ -1387,16 +1393,33 @@ class AgentService:
             ],
         )[:12]
         task_bits = "\n".join(f"- {task.title}: {task.status}" for task in open_tasks)
-        # Recall recent command-center activity so follow-up instructions can
-        # build on what this organization already asked for and received.
+        # Recall semantically relevant command-center activity so follow-up
+        # instructions build on related work, not only the last few messages.
+        from infrastructure.ai.relevance import rank_relevant
+
         recent_activity = list(
             AIActivity.objects.filter(organization_id=agent.organization_id).order_by(
                 "-created_at"
-            )[:8]
+            )[:40]
         )
+        relevant_activity = rank_relevant(
+            message,
+            [
+                {
+                    "text": f"{a.instruction} {a.summary or ''}",
+                    "updated_at": a.created_at,
+                    "activity": a,
+                }
+                for a in recent_activity
+            ],
+            limit=6,
+            recency_weight=0.12,
+        )
+        relevant_activity.reverse()
         activity_bits = "\n".join(
-            f"- [{a.mode}] {a.instruction[:160]} → {a.status}: {(a.summary or '')[:200]}"
-            for a in reversed(recent_activity)
+            f"- [{item['activity'].mode}] {item['activity'].instruction[:160]} → "
+            f"{item['activity'].status}: {(item['activity'].summary or '')[:200]}"
+            for item in relevant_activity
         )
         system = (
             f"You are {agent.name}, the {agent.job_title or agent.type} AI employee for this "
@@ -1418,13 +1441,29 @@ class AgentService:
         prompt = message.strip()
         if ctx_bits:
             prompt = f"{prompt}\n\nRuntime context: {ctx_bits}"
+        # Replay signed reasoning_details from the most recent command turn so
+        # reasoning-capable models keep their thread across follow-ups.
+        reasoning_turn = None
+        last_activity = (
+            AIActivity.objects.filter(organization_id=agent.organization_id)
+            .exclude(metadata__reasoning_details=[])
+            .order_by("-created_at")
+            .first()
+        )
+        if last_activity and (last_activity.metadata or {}).get("reasoning_details"):
+            reasoning_turn = {
+                "instruction": last_activity.instruction,
+                "answer": last_activity.summary,
+                "reasoning_details": last_activity.metadata["reasoning_details"],
+            }
         try:
-            body = complete(
+            body, reasoning_details = complete_with_reasoning(
                 prompt,
                 system=system,
                 temperature=0.35,
                 max_tokens=decision.max_tokens,
                 organization_id=str(agent.organization_id),
+                reasoning_turn=reasoning_turn,
             )
             provider_ok = True
         except Exception:
@@ -1434,6 +1473,7 @@ class AgentService:
                 f"Request: {message.strip()}"
             )
             provider_ok = False
+            reasoning_details = []
         record_ai_usage(
             agent.organization_id,
             tokens=max(12, len(body.split())),
@@ -1452,7 +1492,7 @@ class AgentService:
             citations.append({"title": org.name, "url": org.website or ""})
         if not provider_ok:
             citations.append({"title": "Provider unavailable", "url": ""})
-        return body, max(12, len(body.split())), citations
+        return body, max(12, len(body.split())), citations, reasoning_details
 
     @staticmethod
     def _is_ai_error_text(text: str) -> bool:

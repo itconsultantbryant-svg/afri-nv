@@ -116,6 +116,7 @@ class MessageSerializer(serializers.Serializer):
     role = serializers.CharField()
     content = serializers.CharField()
     citations = serializers.ListField()
+    reasoning_details = serializers.ListField(required=False)
     created_at = serializers.DateTimeField()
 
     def to_representation(self, instance: KnowledgeMessageDTO | dict) -> dict:
@@ -126,6 +127,7 @@ class MessageSerializer(serializers.Serializer):
                 "role": instance.role,
                 "content": instance.content,
                 "citations": instance.citations,
+                "reasoning_details": instance.reasoning_details,
                 "created_at": instance.created_at,
             }
         return super().to_representation(instance)

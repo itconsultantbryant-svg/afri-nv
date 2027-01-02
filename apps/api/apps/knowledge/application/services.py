@@ -34,7 +34,7 @@ from apps.knowledge.infrastructure.models import (
 )
 from apps.organizations.domain.exceptions import NotOrganizationMemberError
 from apps.organizations.domain.repositories import AbstractMembershipRepository
-from infrastructure.ai.llm import complete
+from infrastructure.ai.llm import complete_with_reasoning
 from infrastructure.vector.embeddings import EmbeddingService, get_embedding_service
 
 logger = logging.getLogger("apps.knowledge")
@@ -217,6 +217,7 @@ class KnowledgeService:
         )
 
         tier = evaluate_free_tier(conversation.organization_id)
+        reasoning_details: list = []
         if tier.is_free and not tier.allowed:
             answer = blocked_upgrade_reply(data.content, trial_expired=tier.trial_expired)
         else:
@@ -242,6 +243,34 @@ class KnowledgeService:
             system = with_untrusted_data_instruction(
                 with_organization_context(system, conversation.organization_id)
             )
+            # Semantic recall of related knowledge conversations by this user
+            # in the same organization (facts actually recorded, not guesses).
+            from apps.knowledge.infrastructure.models import KnowledgeConversation
+            from infrastructure.ai.relevance import rank_relevant
+
+            related = rank_relevant(
+                data.content,
+                [
+                    {
+                        "text": f"{c.title} {c.preview or ''}",
+                        "updated_at": c.updated_at,
+                        "conversation": c,
+                    }
+                    for c in KnowledgeConversation.objects.filter(
+                        organization_id=conversation.organization_id,
+                        user_id=conversation.user_id,
+                    )
+                    .exclude(pk=conversation.pk)
+                    .order_by("-updated_at")[:50]
+                    if c.preview
+                ],
+                limit=2,
+            )
+            if related:
+                system += "\n\nRelated earlier knowledge chats (reference only):\n" + "\n".join(
+                    f"- [{item['conversation'].title}]: {(item['conversation'].preview or '')[:160]}"
+                    for item in related
+                )
             if tier.is_free:
                 system += " Keep the answer under 3 short sentences."
             # Recall this conversation's recent turns so follow-ups ("and what
@@ -258,13 +287,41 @@ class KnowledgeService:
                     f"{'User' if m.role == 'user' else 'Assistant'}: {m.content[:600]}"
                     for m in prior
                 )
-            answer = complete(
+            # Replay signed reasoning_details from the last assistant turn so a
+            # reasoning-capable model continues its prior thread of thought.
+            reasoning_turn = None
+            last_answer = (
+                KnowledgeMessage.objects.filter(
+                    conversation=conversation,
+                    role=KnowledgeMessage.Role.ASSISTANT,
+                )
+                .exclude(reasoning_details=[])
+                .order_by("-created_at")
+                .first()
+            )
+            if last_answer and last_answer.reasoning_details:
+                preceding_user = (
+                    KnowledgeMessage.objects.filter(
+                        conversation=conversation,
+                        role=KnowledgeMessage.Role.USER,
+                        created_at__lt=last_answer.created_at,
+                    )
+                    .order_by("-created_at")
+                    .first()
+                )
+                reasoning_turn = {
+                    "instruction": preceding_user.content if preceding_user else "",
+                    "answer": last_answer.content,
+                    "reasoning_details": last_answer.reasoning_details,
+                }
+            answer, reasoning_details = complete_with_reasoning(
                 f"{history_text + chr(10) + chr(10) if history_text else ''}"
                 f"Question: {data.content}\n\nContext:\n{context}\n\n"
                 "Answer using the context. Cite sources as [1], [2], etc. Be detailed when asked.",
                 system=system,
                 organization_id=str(conversation.organization_id),
                 max_tokens=tier.max_tokens,
+                reasoning_turn=reasoning_turn,
             )
 
         assistant_message = KnowledgeMessage.objects.create(
@@ -272,6 +329,7 @@ class KnowledgeService:
             role=KnowledgeMessage.Role.ASSISTANT,
             content=answer,
             citations=citations,
+            reasoning_details=reasoning_details,
         )
         from infrastructure.ai.client import resolve_chat_model
 
@@ -392,6 +450,7 @@ class KnowledgeService:
             content=m.content,
             citations=m.citations or [],
             created_at=m.created_at,
+            reasoning_details=m.reasoning_details or [],
         )
 
     def _knowledge_conversation_dto(self, conversation) -> KnowledgeConversationDTO:

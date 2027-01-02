@@ -58,6 +58,7 @@ class MessageSerializer(serializers.Serializer):
                 "content_type": instance.content_type,
                 "attachments": instance.attachments,
                 "citations": instance.citations,
+                "reasoning_details": instance.reasoning_details,
                 "created_at": instance.created_at,
             }
         return super().to_representation(instance)

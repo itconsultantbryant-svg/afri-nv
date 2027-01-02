@@ -55,6 +55,7 @@ class KnowledgeMessageDTO:
     content: str
     citations: list
     created_at: datetime
+    reasoning_details: list = field(default_factory=list)
 
 
 @dataclass(slots=True)
