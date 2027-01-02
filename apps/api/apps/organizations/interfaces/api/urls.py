@@ -16,6 +16,8 @@ from apps.organizations.interfaces.api.views import (
     OrganizationDetailView,
     OrganizationListCreateView,
     OrganizationLogoView,
+    OrganizationRoleDetailView,
+    OrganizationRoleListCreateView,
 )
 
 app_name = "organizations"
@@ -51,5 +53,11 @@ urlpatterns = [
         "<uuid:org_id>/invites/<uuid:invitation_id>/",
         InvitationRevokeView.as_view(),
         name="invite-revoke",
+    ),
+    path("<uuid:org_id>/roles/", OrganizationRoleListCreateView.as_view(), name="roles"),
+    path(
+        "<uuid:org_id>/roles/<uuid:role_id>/",
+        OrganizationRoleDetailView.as_view(),
+        name="role-detail",
     ),
 ]

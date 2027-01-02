@@ -108,7 +108,8 @@ class AddMemberSerializer(serializers.Serializer):
 
 
 class UpdateMemberRoleSerializer(serializers.Serializer):
-    role = serializers.ChoiceField(choices=[r.value for r in MembershipRole])
+    role = serializers.ChoiceField(choices=[r.value for r in MembershipRole], required=False)
+    custom_role_id = serializers.UUIDField(required=False, allow_null=True)
 
 
 class MembershipSerializer(serializers.Serializer):
@@ -116,6 +117,8 @@ class MembershipSerializer(serializers.Serializer):
     user_id = serializers.UUIDField()
     organization_id = serializers.UUIDField()
     role = serializers.CharField()
+    custom_role_id = serializers.UUIDField(required=False, allow_null=True)
+    custom_role_name = serializers.CharField(required=False, allow_blank=True)
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
     user_email = serializers.CharField(required=False, allow_blank=True)
@@ -179,3 +182,26 @@ class InvitationSerializer(serializers.Serializer):
 
 class AcceptInvitationSerializer(serializers.Serializer):
     token = serializers.CharField(max_length=256)
+
+
+class OrganizationRoleSerializer(serializers.Serializer):
+    id = serializers.UUIDField(read_only=True)
+    organization_id = serializers.UUIDField(read_only=True)
+    name = serializers.CharField(max_length=64)
+    key = serializers.SlugField(max_length=64, required=False, allow_blank=True)
+    description = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, default=""
+    )
+    permissions = serializers.ListField(child=serializers.CharField(), required=False, default=list)
+    is_system = serializers.BooleanField(read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)
+    updated_at = serializers.DateTimeField(read_only=True)
+
+
+class OrganizationRoleWriteSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=64)
+    key = serializers.SlugField(max_length=64, required=False, allow_blank=True)
+    description = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, default=""
+    )
+    permissions = serializers.ListField(child=serializers.CharField(), required=False, default=list)
