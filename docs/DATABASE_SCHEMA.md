@@ -13,6 +13,7 @@
 - **organizations.Organization**: name/slug/owner, localization (`country`, `base_currency`, `timezone`, `financial_year_start_month`), settings.
 - **organizations.Membership**: user + organization + role (`owner/admin/member/accountant/approver/viewer`).
 - **organizations.Invite**: org invite by email/role/token/status.
+- **organizations.OrganizationRole**: org-scoped custom role with permission keys; `Membership.custom_role` FK overrides legacy role permissions only when assigned.
 
 ## Finance
 - **Account** (COA), **JournalEntry/JournalLine** (double-entry), **Income**, **Expense**, **Invoice/InvoiceItem**, **Bill/BillPayment**, **Vendor**, **Budget/BudgetLine**, **TaxRate**, **BankAccount/BankTransaction**, **ApprovalRequest**, **FinanceAuditLog**.
@@ -32,7 +33,8 @@
 ## Procurement / Inventory
 - **PurchaseRequest**: PR with quantity/cost/currency, `vendor` FK (finance.Vendor) + vendor_name, status/approval.
 - **PurchaseOrder**: linked PR/item/vendor, ordered/received quantities, status.
-- **GoodsReceipt**: PO receipt lines/qty, receiver, notes.
+- **GoodsReceipt**: PO receipt header (received/accepted totals, receiver, notes).
+- **PurchaseRequestLine, PurchaseOrderLine, GoodsReceiptLine**: additive multi-line detail; header quantity/cost aggregate the lines when present, and single-line API payloads remain supported.
 - **InventoryItem, StockMovement**: stock levels/movements (receipts stock-in).
 - **ProcurementRFQ, RFQQuote**: RFQ for PR, vendor quotes (amount/currency/lead_days), awarded quote.
 

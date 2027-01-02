@@ -15,8 +15,9 @@
 - **Voice**: `infrastructure/ai/audio.py` + assistant endpoints; STT/TTS via OpenRouter audio-capable models (configurable env).
 
 ## Model Routing / Fallback
-- Default chat model: `nvidia/nemotron-3-super-120b-a12b:free` (env override).
-- Fallbacks configured via `AI_FALLBACK_MODELS` (includes Nemotron/Intellect/Gemma/Flint rotation as configured).
+- Primary chat model (`AI_DEFAULT_MODEL`): `nvidia/nemotron-3.5-super-vl:free`.
+- Fallbacks (`AI_FALLBACK_MODELS`): `prime-intellect/intellect-4:free`, `google/gemma-4-31b-it:free`, `google/gemma-4-26b-a4b-it:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`, `recursive/flint-v1.1:free`.
+- Voice models: `AUDIO_TRANSCRIPTION_MODELS=fish-audio/transcribe-2-pro:free`, `AUDIO_SPEECH_MODELS=fish-audio/s3-pro:free` (both rotate to configured fallbacks).
 - Chat fallback tries candidates in order; 402/404/429/5xx/unavailable trigger next model; per-model cap used when multiple candidates to avoid long hangs.
 - Reasoning details are only replayed on continued OpenRouter non-tool-only turns.
 

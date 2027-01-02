@@ -1,5 +1,18 @@
 # Changelog
 
+## 2027-01-02 — Multi-line procurement + FX/reporting UI + docs refresh
+
+- Added additive line models (`PurchaseRequestLine`, `PurchaseOrderLine`, `GoodsReceiptLine`, migration `procurement.0004`). Optional `lines` payloads on PR/PO/receipt creation; single-line API remains backward-compatible.
+- Approved PR lines are carried into the PO automatically; per-line goods receipts validate remaining quantities, reject duplicates/over-receipts, and stock accepted quantities to each line's inventory item.
+- Frontend: multi-line request editor, per-line receiving form, and line details on PR/PO/GRN tables.
+- Frontend: Finance FX rates card (list/create manual rates), report `metrics`/`approvalStatus` parsing, FX assumption/missing-currency display, and Approve & publish / Reject controls in Reports.
+- Custom roles UI in Settings → Team members (create roles, assign/clear per member).
+- Refreshed `docs/IMPLEMENTATION_ROADMAP.md` and `docs/AI_AGENT_ARCHITECTURE.md` to match deployed models and routing.
+
+## 2027-01-02 — Custom role management UI
+
+- Members settings now lists/creates custom roles and supports assigning or clearing a custom role per member via the org role APIs.
+
 ## 2027-01-02 — Custom roles foundation
 
 - Added additive `OrganizationRole` model (org-scoped permission keys) and nullable `Membership.custom_role` FK.
