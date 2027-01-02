@@ -78,3 +78,13 @@ def role_has_permission(role: str, permission: str) -> bool:
     if allowed is None:
         return False
     return role in allowed
+
+
+def membership_has_permission(membership, permission: str) -> bool:
+    """Resolve permission via custom role when assigned, else legacy role."""
+    custom_role = getattr(membership, "custom_role", None)
+    if custom_role is not None:
+        perms = custom_role.permissions or []
+        if isinstance(perms, list):
+            return permission in perms or "*" in perms
+    return role_has_permission(getattr(membership, "role", ""), permission)

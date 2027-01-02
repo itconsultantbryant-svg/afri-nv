@@ -6,7 +6,7 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthentic
 from rest_framework.request import Request
 from rest_framework.views import APIView
 
-from apps.organizations.domain.permissions import role_has_permission
+from apps.organizations.domain.permissions import membership_has_permission
 from apps.organizations.infrastructure.models import Membership
 
 
@@ -38,12 +38,13 @@ class HasOrgRole(BasePermission):
 
         membership = (
             Membership.objects.filter(user_id=request.user.id, organization_id=org_id)
-            .only("role")
+            .select_related("custom_role")
+            .only("role", "custom_role__permissions")
             .first()
         )
         if membership is None:
             return False
-        return role_has_permission(membership.role, permission)
+        return membership_has_permission(membership, permission)
 
 
 class OrgRolePermission(IsAuthenticated):

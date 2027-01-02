@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Custom roles foundation
+
+- Added additive `OrganizationRole` model (org-scoped permission keys) and nullable `Membership.custom_role` FK.
+- Permission resolver supports custom-role permissions when assigned; legacy role behavior unchanged when no custom role is set.
+- Migration `organizations.0011`.
+
 ## 2027-01-02 — Multi-currency reporting FX assumptions
 
 - Added manual `ExchangeRate` model/API (`/api/v1/finance/exchange-rates/`, owner/admin managed) for explicit FX assumptions.

@@ -79,6 +79,29 @@ class Organization(BaseModel):
             self.onboarding_completed_at = timezone.now()
 
 
+class OrganizationRole(BaseModel):
+    """Custom org role with explicit permission keys (additive to legacy roles)."""
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="roles",
+    )
+    name = models.CharField(max_length=64)
+    key = models.SlugField(max_length=64)
+    description = models.CharField(max_length=255, blank=True, default="")
+    permissions = models.JSONField(default=list, blank=True)
+    is_system = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "organizations_role"
+        ordering = ("name",)
+        unique_together = ("organization", "key")
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class Membership(BaseModel):
     class Role(models.TextChoices):
         OWNER = "owner", "Owner"
@@ -99,6 +122,13 @@ class Membership(BaseModel):
         related_name="memberships",
     )
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.MEMBER)
+    custom_role = models.ForeignKey(
+        "organizations.OrganizationRole",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="memberships",
+    )
 
     class Meta:
         db_table = "organizations_membership"
