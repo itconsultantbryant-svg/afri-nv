@@ -14,8 +14,10 @@ from apps.organizations.domain.repositories import AbstractMembershipRepository
 from apps.procurement.infrastructure.models import (
     GoodsReceipt,
     InventoryItem,
+    ProcurementRFQ,
     PurchaseOrder,
     PurchaseRequest,
+    RFQQuote,
     StockMovement,
 )
 
@@ -30,6 +32,7 @@ _REQUEST_FIELDS = {
     "currency",
     "vendor_name",
     "required_by",
+    "vendor_id",
 }
 _ITEM_FIELDS = {
     "sku",
@@ -85,6 +88,16 @@ class ProcurementService:
             qs = qs.filter(category=filters["category"])
         return list(qs[:300])
 
+    def _resolve_vendor(self, organization_id: UUID, vendor_id):
+        if not vendor_id:
+            return None
+        from apps.finance.infrastructure.models import Vendor
+
+        vendor = Vendor.objects.filter(pk=vendor_id, organization_id=organization_id).first()
+        if vendor is None:
+            raise NotFoundError("Vendor not found.")
+        return vendor
+
     def create_request(self, actor_id: UUID, organization_id: UUID, data: dict) -> PurchaseRequest:
         self._require_writer(actor_id, organization_id)
         title = str(data.get("title", "")).strip()
@@ -102,6 +115,10 @@ class ProcurementService:
             count += 1
             request_no = f"PR-{count + 1:05d}"
         payload = {k: data[k] for k in _REQUEST_FIELDS if k in data and data[k] is not None}
+        vendor = self._resolve_vendor(organization_id, payload.pop("vendor_id", None))
+        if vendor is not None:
+            payload["vendor"] = vendor
+            payload.setdefault("vendor_name", vendor.name)
         if not payload.get("currency"):
             # Default to the organization's base currency (billing stays USD).
             from apps.organizations.infrastructure.models import Organization
@@ -209,12 +226,21 @@ class ProcurementService:
         unit_cost = Decimal(str(data.get("unit_cost", purchase_request.estimated_unit_cost)))
         if unit_cost < 0:
             raise ValidationError("Unit cost cannot be negative.")
+        vendor = (
+            self._resolve_vendor(organization_id, data.get("vendor_id")) or purchase_request.vendor
+        )
+        vendor_name = str(
+            data.get("vendor_name")
+            or purchase_request.vendor_name
+            or (vendor.name if vendor else "")
+        )[:255]
         order = PurchaseOrder.objects.create(
             organization_id=organization_id,
             purchase_request=purchase_request,
             item=item,
             order_no=self._next_number(PurchaseOrder, organization_id, "order_no", "PO"),
-            vendor_name=str(data.get("vendor_name") or purchase_request.vendor_name or "")[:255],
+            vendor=vendor,
+            vendor_name=vendor_name,
             quantity=quantity,
             unit_cost=unit_cost,
             currency=purchase_request.currency or "USD",
@@ -446,4 +472,139 @@ class ProcurementService:
             "inventory_items": items.count(),
             "low_stock_items": items.filter(quantity__lte=F("reorder_level")).count(),
             "inventory_value": str(value.quantize(Decimal("0.01"))),
+        }
+
+    # ── RFQs / vendor quotations ───────────────────────────────
+
+    def list_rfqs(self, actor_id: UUID, organization_id: UUID) -> list[ProcurementRFQ]:
+        self._require_member(actor_id, organization_id)
+        return list(
+            ProcurementRFQ.objects.filter(organization_id=organization_id)
+            .select_related("purchase_request", "vendor", "awarded_quote")
+            .prefetch_related("quotes__vendor")
+        )
+
+    def create_rfq(self, actor_id: UUID, organization_id: UUID, data: dict) -> ProcurementRFQ:
+        self._require_writer(actor_id, organization_id)
+        pr_id = data.get("purchase_request_id")
+        pr = PurchaseRequest.objects.filter(pk=pr_id, organization_id=organization_id).first()
+        if pr is None:
+            raise NotFoundError("Purchase request not found.")
+        if pr.status not in {PurchaseRequest.Status.APPROVED, PurchaseRequest.Status.PENDING}:
+            raise ValidationError(
+                "RFQ can be created only for pending or approved purchase requests."
+            )
+        title = (data.get("title") or f"RFQ for {pr.title}").strip() or f"RFQ for {pr.title}"
+        rfq = ProcurementRFQ.objects.create(
+            organization_id=organization_id,
+            purchase_request=pr,
+            rfq_no=self._next_number(ProcurementRFQ, organization_id, "rfq_no", "RFQ"),
+            title=title[:255],
+            due_date=data.get("due_date"),
+            notes=(data.get("notes") or "").strip(),
+            created_by_id=actor_id,
+        )
+        return rfq
+
+    def add_rfq_quote(
+        self, actor_id: UUID, organization_id: UUID, rfq_id: UUID, data: dict
+    ) -> RFQQuote:
+        self._require_writer(actor_id, organization_id)
+        rfq = ProcurementRFQ.objects.filter(pk=rfq_id, organization_id=organization_id).first()
+        if rfq is None:
+            raise NotFoundError("RFQ not found.")
+        if rfq.status != ProcurementRFQ.Status.OPEN:
+            raise ValidationError("Quotes can only be added to an open RFQ.")
+        vendor = self._resolve_vendor(organization_id, data.get("vendor_id"))
+        vendor_name = (data.get("vendor_name") or "").strip() or (vendor.name if vendor else "")
+        if not vendor_name:
+            raise ValidationError("vendor_name or vendor_id is required.")
+        amount = Decimal(str(data.get("amount", "0")))
+        if amount < 0:
+            raise ValidationError("Quote amount cannot be negative.")
+        return RFQQuote.objects.create(
+            organization_id=organization_id,
+            rfq=rfq,
+            vendor=vendor,
+            vendor_name=vendor_name,
+            amount=amount,
+            currency=(data.get("currency") or rfq.purchase_request.currency or "USD")
+            .upper()
+            .strip()
+            or "USD",
+            lead_days=max(0, int(data.get("lead_days") or 0)),
+            notes=(data.get("notes") or "").strip(),
+            status=RFQQuote.Status.SUBMITTED,
+        )
+
+    @transaction.atomic
+    def select_rfq_quote(
+        self, actor_id: UUID, organization_id: UUID, rfq_id: UUID, quote_id: UUID
+    ) -> ProcurementRFQ:
+        self._require_approver(actor_id, organization_id)
+        rfq = (
+            ProcurementRFQ.objects.select_for_update()
+            .filter(pk=rfq_id, organization_id=organization_id)
+            .first()
+        )
+        if rfq is None:
+            raise NotFoundError("RFQ not found.")
+        if rfq.status != ProcurementRFQ.Status.OPEN:
+            raise ValidationError("Only an open RFQ can be awarded.")
+        quote = RFQQuote.objects.filter(
+            pk=quote_id, rfq=rfq, organization_id=organization_id
+        ).first()
+        if quote is None:
+            raise NotFoundError("Quote not found.")
+        RFQQuote.objects.filter(rfq=rfq).exclude(pk=quote.pk).update(
+            status=RFQQuote.Status.REJECTED
+        )
+        quote.status = RFQQuote.Status.SELECTED
+        quote.save(update_fields=["status", "updated_at"])
+        pr = rfq.purchase_request
+        pr.vendor = quote.vendor
+        pr.vendor_name = quote.vendor_name or pr.vendor_name
+        pr.estimated_unit_cost = quote.amount
+        pr.currency = quote.currency or pr.currency
+        pr.save(
+            update_fields=["vendor", "vendor_name", "estimated_unit_cost", "currency", "updated_at"]
+        )
+        rfq.status = ProcurementRFQ.Status.AWARDED
+        rfq.awarded_quote = quote
+        rfq.save(update_fields=["status", "awarded_quote", "updated_at"])
+        return rfq
+
+    def compare_rfq_quotes(self, actor_id: UUID, organization_id: UUID, rfq_id: UUID) -> dict:
+        self._require_member(actor_id, organization_id)
+        rfq = (
+            ProcurementRFQ.objects.filter(pk=rfq_id, organization_id=organization_id)
+            .select_related("purchase_request", "awarded_quote")
+            .first()
+        )
+        if rfq is None:
+            raise NotFoundError("RFQ not found.")
+        quotes = list(RFQQuote.objects.filter(rfq=rfq).select_related("vendor"))
+        lowest = min((q.amount for q in quotes), default=None)
+        fastest = min((q.lead_days for q in quotes), default=None)
+        return {
+            "rfq_id": str(rfq.id),
+            "rfq_no": rfq.rfq_no,
+            "status": rfq.status,
+            "purchase_request_id": str(rfq.purchase_request_id),
+            "awarded_quote_id": str(rfq.awarded_quote_id) if rfq.awarded_quote_id else None,
+            "quotes": [
+                {
+                    "id": str(q.id),
+                    "vendor_id": str(q.vendor_id) if q.vendor_id else None,
+                    "vendor_name": q.vendor_name,
+                    "amount": str(q.amount),
+                    "currency": q.currency,
+                    "lead_days": q.lead_days,
+                    "status": q.status,
+                    "notes": q.notes,
+                    "is_lowest_amount": lowest is not None and q.amount == lowest,
+                    "is_fastest": fastest is not None and q.lead_days == fastest,
+                }
+                for q in quotes
+            ],
         }

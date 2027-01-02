@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 — Procurement RFQ + vendor-master depth
+
+- Added RFQ flow: create RFQ from purchase request, collect vendor quotes, compare (lowest/fastest flags), and award quote (owner/admin/approver). Award updates PR vendor/quoted amount and marks RFQ awarded.
+- Linked procurement to finance vendor master (`vendor` FK on purchase requests/orders; vendor_id accepted in APIs). RFQ quote comparison endpoint exposes real quote data.
+- Migration `procurement.0003`; endpoints under `/procurement/rfqs/`.
+
 ## 2027-01-02 — Composite report fan-out + publication approval
 
 - Composite monthly performance reports now fan out by specialist domain (Finance/Sales/Operations/HR) with least-privilege read gating per agent, contributor tracking, and deterministic real-metrics fallback per section.

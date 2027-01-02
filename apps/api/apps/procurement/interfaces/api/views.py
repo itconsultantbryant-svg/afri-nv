@@ -214,3 +214,87 @@ class ProcurementSummaryView(APIView):
     @extend_schema(tags=["procurement"])
     def get(self, request: Request) -> Response:
         return Response(get_procurement_service().summary(request.user.id, _org(request)))
+
+
+def _rfq_payload(rfq):
+    return {
+        "id": str(rfq.id),
+        "organization_id": str(rfq.organization_id),
+        "purchase_request_id": str(rfq.purchase_request_id),
+        "rfq_no": rfq.rfq_no,
+        "title": rfq.title,
+        "status": rfq.status,
+        "due_date": rfq.due_date,
+        "notes": rfq.notes,
+        "awarded_quote_id": str(rfq.awarded_quote_id) if rfq.awarded_quote_id else None,
+        "created_at": rfq.created_at,
+        "updated_at": rfq.updated_at,
+        "quotes": [
+            {
+                "id": str(q.id),
+                "vendor_id": str(q.vendor_id) if q.vendor_id else None,
+                "vendor_name": q.vendor_name,
+                "amount": str(q.amount),
+                "currency": q.currency,
+                "lead_days": q.lead_days,
+                "status": q.status,
+                "notes": q.notes,
+            }
+            for q in rfq.quotes.all()
+        ],
+    }
+
+
+class RFQListCreateView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["procurement"])
+    def get(self, request: Request) -> Response:
+        items = get_procurement_service().list_rfqs(request.user.id, _org(request))
+        return Response([_rfq_payload(r) for r in items])
+
+    @extend_schema(tags=["procurement"])
+    def post(self, request: Request) -> Response:
+        if not isinstance(request.data, dict):
+            raise ValidationError("Invalid payload.")
+        org_id = _org(request)
+        rfq = get_procurement_service().create_rfq(request.user.id, org_id, request.data)
+        # refetch with quotes relation
+        rfqs = get_procurement_service().list_rfqs(request.user.id, org_id)
+        created = next((r for r in rfqs if r.id == rfq.id), rfq)
+        return Response(_rfq_payload(created), status=status.HTTP_201_CREATED)
+
+
+class RFQQuoteCreateView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["procurement"])
+    def post(self, request: Request, rfq_id: UUID) -> Response:
+        if not isinstance(request.data, dict):
+            raise ValidationError("Invalid payload.")
+        org_id = _org(request)
+        get_procurement_service().add_rfq_quote(request.user.id, org_id, rfq_id, request.data)
+        comparison = get_procurement_service().compare_rfq_quotes(request.user.id, org_id, rfq_id)
+        return Response(comparison, status=status.HTTP_201_CREATED)
+
+
+class RFQQuoteSelectView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["procurement"])
+    def post(self, request: Request, rfq_id: UUID, quote_id: UUID) -> Response:
+        org_id = _org(request)
+        get_procurement_service().select_rfq_quote(request.user.id, org_id, rfq_id, quote_id)
+        comparison = get_procurement_service().compare_rfq_quotes(request.user.id, org_id, rfq_id)
+        return Response(comparison)
+
+
+class RFQCompareView(APIView):
+    permission_classes = [OrgRolePermission]
+
+    @extend_schema(tags=["procurement"])
+    def get(self, request: Request, rfq_id: UUID) -> Response:
+        comparison = get_procurement_service().compare_rfq_quotes(
+            request.user.id, _org(request), rfq_id
+        )
+        return Response(comparison)

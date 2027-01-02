@@ -32,6 +32,7 @@ class PurchaseRequestWriteSerializer(serializers.Serializer):
     )
     # Blank means "use the organization's base currency" (service default).
     currency = serializers.CharField(required=False, allow_blank=True, default="", max_length=8)
+    vendor_id = serializers.UUIDField(required=False, allow_null=True)
     vendor_name = serializers.CharField(required=False, allow_blank=True, default="")
     required_by = serializers.DateField(required=False, allow_null=True)
 
@@ -106,6 +107,7 @@ class PurchaseOrderWriteSerializer(serializers.Serializer):
     organization_id = serializers.UUIDField(required=False)
     purchase_request_id = serializers.UUIDField()
     item_id = serializers.UUIDField(required=False, allow_null=True)
+    vendor_id = serializers.UUIDField(required=False, allow_null=True)
     vendor_name = serializers.CharField(required=False, allow_blank=True, default="")
     quantity = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
     unit_cost = serializers.DecimalField(max_digits=18, decimal_places=2, required=False)

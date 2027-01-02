@@ -12,6 +12,10 @@ from apps.procurement.interfaces.api.views import (
     PurchaseOrderReceiveView,
     PurchaseRequestDecisionView,
     PurchaseRequestListCreateView,
+    RFQCompareView,
+    RFQListCreateView,
+    RFQQuoteCreateView,
+    RFQQuoteSelectView,
     StockMovementListCreateView,
 )
 
@@ -40,4 +44,12 @@ urlpatterns = [
     path("inventory/", InventoryListCreateView.as_view(), name="inventory"),
     path("inventory/<uuid:item_id>/", InventoryDetailView.as_view(), name="inventory-detail"),
     path("movements/", StockMovementListCreateView.as_view(), name="movements"),
+    path("rfqs/", RFQListCreateView.as_view(), name="rfqs"),
+    path("rfqs/<uuid:rfq_id>/quotes/", RFQQuoteCreateView.as_view(), name="rfq-quotes"),
+    path(
+        "rfqs/<uuid:rfq_id>/quotes/<uuid:quote_id>/select/",
+        RFQQuoteSelectView.as_view(),
+        name="rfq-quote-select",
+    ),
+    path("rfqs/<uuid:rfq_id>/compare/", RFQCompareView.as_view(), name="rfq-compare"),
 ]

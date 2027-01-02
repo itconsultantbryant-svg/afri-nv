@@ -34,6 +34,13 @@ class PurchaseRequest(BaseModel):
     quantity = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("1.00"))
     estimated_unit_cost = models.DecimalField(**MONEY)
     currency = models.CharField(max_length=8, default="USD")
+    vendor = models.ForeignKey(
+        "finance.Vendor",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="purchase_requests",
+    )
     vendor_name = models.CharField(max_length=255, blank=True, default="")
     required_by = models.DateField(null=True, blank=True)
     status = models.CharField(
@@ -96,6 +103,13 @@ class PurchaseOrder(BaseModel):
         related_name="purchase_orders",
     )
     order_no = models.CharField(max_length=64)
+    vendor = models.ForeignKey(
+        "finance.Vendor",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="purchase_orders",
+    )
     vendor_name = models.CharField(max_length=255, blank=True, default="")
     quantity = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("1.00"))
     unit_cost = models.DecimalField(**MONEY)
@@ -238,3 +252,88 @@ class StockMovement(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.item_id} {self.movement_type} {self.quantity}"
+
+
+class ProcurementRFQ(BaseModel):
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        AWARDED = "awarded", "Awarded"
+        CANCELLED = "cancelled", "Cancelled"
+
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        related_name="procurement_rfqs",
+    )
+    purchase_request = models.ForeignKey(
+        PurchaseRequest,
+        on_delete=models.CASCADE,
+        related_name="rfqs",
+    )
+    rfq_no = models.CharField(max_length=64)
+    title = models.CharField(max_length=255)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.OPEN, db_index=True
+    )
+    due_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="procurement_rfqs",
+    )
+    awarded_quote = models.ForeignKey(
+        "procurement.RFQQuote",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="awarded_for_rfqs",
+    )
+
+    class Meta:
+        db_table = "procurement_rfq"
+        ordering = ("-created_at",)
+        unique_together = ("organization", "rfq_no")
+        indexes = [models.Index(fields=["organization", "status"])]
+
+    def __str__(self) -> str:
+        return f"{self.rfq_no} — {self.title}"
+
+
+class RFQQuote(BaseModel):
+    class Status(models.TextChoices):
+        SUBMITTED = "submitted", "Submitted"
+        SELECTED = "selected", "Selected"
+        REJECTED = "rejected", "Rejected"
+
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        related_name="procurement_rfq_quotes",
+    )
+    rfq = models.ForeignKey(ProcurementRFQ, on_delete=models.CASCADE, related_name="quotes")
+    vendor = models.ForeignKey(
+        "finance.Vendor",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="rfq_quotes",
+    )
+    vendor_name = models.CharField(max_length=255, blank=True, default="")
+    amount = models.DecimalField(**MONEY)
+    currency = models.CharField(max_length=8, default="USD")
+    lead_days = models.PositiveIntegerField(default=0)
+    notes = models.TextField(blank=True, default="")
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.SUBMITTED, db_index=True
+    )
+
+    class Meta:
+        db_table = "procurement_rfq_quote"
+        ordering = ("amount", "lead_days", "created_at")
+        indexes = [models.Index(fields=["organization", "rfq", "status"])]
+
+    def __str__(self) -> str:
+        return f"{self.vendor_name or self.vendor_id}: {self.amount} {self.currency}"
