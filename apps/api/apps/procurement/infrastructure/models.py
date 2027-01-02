@@ -337,3 +337,128 @@ class RFQQuote(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.vendor_name or self.vendor_id}: {self.amount} {self.currency}"
+
+
+class PurchaseRequestLine(BaseModel):
+    """Additive line-level detail for multi-line purchase requests."""
+
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        related_name="purchase_request_lines",
+    )
+    purchase_request = models.ForeignKey(
+        PurchaseRequest, on_delete=models.CASCADE, related_name="lines"
+    )
+    line_no = models.PositiveIntegerField(default=1)
+    item = models.ForeignKey(
+        InventoryItem,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="purchase_request_lines",
+    )
+    description = models.CharField(max_length=255, blank=True, default="")
+    quantity = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("1.00"))
+    estimated_unit_cost = models.DecimalField(**MONEY)
+    currency = models.CharField(max_length=8, default="USD")
+
+    class Meta:
+        db_table = "procurement_purchase_request_line"
+        ordering = ("line_no", "created_at")
+        indexes = [models.Index(fields=["organization", "purchase_request"])]
+
+    def __str__(self) -> str:
+        return f"{self.purchase_request.request_no} / {self.line_no}"
+
+    @property
+    def estimated_total(self) -> Decimal:
+        return (self.quantity or Decimal("0")) * (self.estimated_unit_cost or Decimal("0"))
+
+
+class PurchaseOrderLine(BaseModel):
+    """Additive line-level detail for multi-line purchase orders."""
+
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        related_name="purchase_order_lines",
+    )
+    purchase_order = models.ForeignKey(
+        PurchaseOrder, on_delete=models.CASCADE, related_name="lines"
+    )
+    request_line = models.ForeignKey(
+        PurchaseRequestLine,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="order_lines",
+    )
+    line_no = models.PositiveIntegerField(default=1)
+    item = models.ForeignKey(
+        InventoryItem,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="purchase_order_lines",
+    )
+    description = models.CharField(max_length=255, blank=True, default="")
+    quantity = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("1.00"))
+    unit_cost = models.DecimalField(**MONEY)
+    currency = models.CharField(max_length=8, default="USD")
+
+    class Meta:
+        db_table = "procurement_purchase_order_line"
+        ordering = ("line_no", "created_at")
+        indexes = [models.Index(fields=["organization", "purchase_order"])]
+
+    def __str__(self) -> str:
+        return f"{self.purchase_order.order_no} / {self.line_no}"
+
+    @property
+    def total(self) -> Decimal:
+        return (self.quantity or Decimal("0")) * (self.unit_cost or Decimal("0"))
+
+    @property
+    def accepted_quantity(self) -> Decimal:
+        return sum(
+            (r.quantity_accepted or Decimal("0") for r in self.receipt_lines.all()),
+            Decimal("0.00"),
+        )
+
+    @property
+    def remaining_quantity(self) -> Decimal:
+        remaining = (self.quantity or Decimal("0")) - self.accepted_quantity
+        return remaining if remaining > 0 else Decimal("0.00")
+
+
+class GoodsReceiptLine(BaseModel):
+    """Additive line-level detail for multi-line goods receipts."""
+
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        related_name="goods_receipt_lines",
+    )
+    goods_receipt = models.ForeignKey(GoodsReceipt, on_delete=models.CASCADE, related_name="lines")
+    order_line = models.ForeignKey(
+        PurchaseOrderLine, on_delete=models.CASCADE, related_name="receipt_lines"
+    )
+    item = models.ForeignKey(
+        InventoryItem,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="goods_receipt_lines",
+    )
+    line_no = models.PositiveIntegerField(default=1)
+    quantity_received = models.DecimalField(max_digits=12, decimal_places=2)
+    quantity_accepted = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        db_table = "procurement_goods_receipt_line"
+        ordering = ("line_no", "created_at")
+        indexes = [models.Index(fields=["organization", "goods_receipt"])]
+
+    def __str__(self) -> str:
+        return f"{self.goods_receipt.receipt_no} / {self.line_no}"

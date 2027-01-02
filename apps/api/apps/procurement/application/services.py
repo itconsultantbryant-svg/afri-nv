@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 from django.db import transaction
@@ -13,10 +13,13 @@ from apps.core.domain.exceptions import NotFoundError, PermissionDeniedError, Va
 from apps.organizations.domain.repositories import AbstractMembershipRepository
 from apps.procurement.infrastructure.models import (
     GoodsReceipt,
+    GoodsReceiptLine,
     InventoryItem,
     ProcurementRFQ,
     PurchaseOrder,
+    PurchaseOrderLine,
     PurchaseRequest,
+    PurchaseRequestLine,
     RFQQuote,
     StockMovement,
 )
@@ -98,15 +101,81 @@ class ProcurementService:
             raise NotFoundError("Vendor not found.")
         return vendor
 
+    @staticmethod
+    def _resolve_item(organization_id: UUID, item_id):
+        if not item_id:
+            return None
+        item = InventoryItem.objects.filter(pk=item_id, organization_id=organization_id).first()
+        if item is None:
+            raise ValidationError("Select a valid inventory item.")
+        return item
+
+    @staticmethod
+    def _decimal(value, field: str, *, min_value: Decimal | None = None) -> Decimal:
+        try:
+            number = Decimal(str(value if value is not None and value != "" else 0))
+        except Exception as exc:
+            raise ValidationError(f"{field} must be a valid number.") from exc
+        if min_value is not None and number < min_value:
+            label = "greater than zero" if min_value > 0 else "non-negative"
+            raise ValidationError(f"{field} must be {label}.")
+        return number
+
+    @classmethod
+    def _parse_lines(
+        cls, raw_lines, organization_id: UUID, *, cost_field: str, default_currency: str
+    ) -> list[dict]:
+        if not isinstance(raw_lines, list) or not raw_lines:
+            raise ValidationError("lines must be a non-empty list.")
+        if len(raw_lines) > 100:
+            raise ValidationError("A document can contain at most 100 lines.")
+        parsed: list[dict] = []
+        for index, raw in enumerate(raw_lines, start=1):
+            if not isinstance(raw, dict):
+                raise ValidationError(f"Line {index} must be an object.")
+            quantity = cls._decimal(
+                raw.get("quantity"), f"Line {index} quantity", min_value=Decimal("0.01")
+            )
+            unit_cost = cls._decimal(
+                raw.get(cost_field), f"Line {index} unit cost", min_value=Decimal("0")
+            )
+            description = str(raw.get("description") or "").strip()[:255]
+            item = cls._resolve_item(organization_id, raw.get("item_id"))
+            if not description and item is not None:
+                description = item.name[:255]
+            if not description:
+                raise ValidationError(f"Line {index} requires a description or an inventory item.")
+            parsed.append(
+                {
+                    "line_no": index,
+                    "item": item,
+                    "description": description,
+                    "quantity": quantity,
+                    "cost": unit_cost,
+                    "currency": str(raw.get("currency") or default_currency).upper().strip()[:8]
+                    or default_currency,
+                    "request_line_id": raw.get("request_line_id"),
+                }
+            )
+        return parsed
+
+    @staticmethod
+    def _header_totals(lines: list[dict]) -> tuple[Decimal, Decimal]:
+        total_quantity = sum((line["quantity"] for line in lines), Decimal("0.00"))
+        total_amount = sum((line["quantity"] * line["cost"] for line in lines), Decimal("0.00"))
+        unit_cost = (
+            (total_amount / total_quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if total_quantity > 0
+            else Decimal("0.00")
+        )
+        return total_quantity, unit_cost
+
+    @transaction.atomic
     def create_request(self, actor_id: UUID, organization_id: UUID, data: dict) -> PurchaseRequest:
         self._require_writer(actor_id, organization_id)
         title = str(data.get("title", "")).strip()
         if not title:
             raise ValidationError("Purchase request title is required.")
-        if Decimal(str(data.get("quantity", 1))) <= 0:
-            raise ValidationError("Quantity must be greater than zero.")
-        if Decimal(str(data.get("estimated_unit_cost", 0))) < 0:
-            raise ValidationError("Estimated unit cost cannot be negative.")
         count = PurchaseRequest.objects.filter(organization_id=organization_id).count()
         request_no = f"PR-{count + 1:05d}"
         while PurchaseRequest.objects.filter(
@@ -125,12 +194,58 @@ class ProcurementService:
 
             org = Organization.objects.filter(pk=organization_id).first()
             payload["currency"] = (org.base_currency if org else "") or "USD"
-        return PurchaseRequest.objects.create(
+
+        raw_lines = data.get("lines")
+        lines = None
+        if raw_lines is not None:
+            lines = self._parse_lines(
+                raw_lines,
+                organization_id,
+                cost_field="estimated_unit_cost",
+                default_currency=payload.get("currency", "USD"),
+            )
+            total_quantity, unit_cost = self._header_totals(lines)
+            payload["quantity"] = total_quantity
+            payload["estimated_unit_cost"] = unit_cost
+        else:
+            if (
+                self._decimal(payload.get("quantity", 1), "Quantity", min_value=Decimal("0.01"))
+                <= 0
+            ):
+                raise ValidationError("Quantity must be greater than zero.")
+            if (
+                self._decimal(
+                    payload.get("estimated_unit_cost", 0),
+                    "Estimated unit cost",
+                    min_value=Decimal("0"),
+                )
+                < 0
+            ):
+                raise ValidationError("Estimated unit cost cannot be negative.")
+
+        request = PurchaseRequest.objects.create(
             organization_id=organization_id,
             request_no=request_no,
             requested_by_id=actor_id,
             **payload,
         )
+        if lines:
+            PurchaseRequestLine.objects.bulk_create(
+                [
+                    PurchaseRequestLine(
+                        organization_id=organization_id,
+                        purchase_request=request,
+                        line_no=line["line_no"],
+                        item=line["item"],
+                        description=line["description"],
+                        quantity=line["quantity"],
+                        estimated_unit_cost=line["cost"],
+                        currency=line["currency"],
+                    )
+                    for line in lines
+                ]
+            )
+        return request
 
     def decide_request(
         self,
@@ -220,12 +335,16 @@ class ProcurementService:
             item = InventoryItem.objects.filter(pk=item_id, organization_id=organization_id).first()
             if item is None:
                 raise ValidationError("Select a valid inventory item.")
-        quantity = Decimal(str(data.get("quantity", purchase_request.quantity)))
-        if quantity <= 0:
-            raise ValidationError("Order quantity must be greater than zero.")
-        unit_cost = Decimal(str(data.get("unit_cost", purchase_request.estimated_unit_cost)))
-        if unit_cost < 0:
-            raise ValidationError("Unit cost cannot be negative.")
+        quantity = self._decimal(
+            data.get("quantity", purchase_request.quantity),
+            "Order quantity",
+            min_value=Decimal("0.01"),
+        )
+        unit_cost = self._decimal(
+            data.get("unit_cost", purchase_request.estimated_unit_cost),
+            "Unit cost",
+            min_value=Decimal("0"),
+        )
         vendor = (
             self._resolve_vendor(organization_id, data.get("vendor_id")) or purchase_request.vendor
         )
@@ -234,6 +353,34 @@ class ProcurementService:
             or purchase_request.vendor_name
             or (vendor.name if vendor else "")
         )[:255]
+
+        lines = None
+        raw_lines = data.get("lines")
+        if raw_lines is not None:
+            lines = self._parse_lines(
+                raw_lines,
+                organization_id,
+                cost_field="unit_cost",
+                default_currency=purchase_request.currency or "USD",
+            )
+        elif purchase_request.lines.exists():
+            # Carry approved PR lines forward into the PO automatically.
+            lines = [
+                {
+                    "line_no": index,
+                    "request_line": pr_line,
+                    "item": pr_line.item,
+                    "description": pr_line.description,
+                    "quantity": pr_line.quantity,
+                    "cost": unit_cost if "unit_cost" in data else pr_line.estimated_unit_cost,
+                    "currency": pr_line.currency or purchase_request.currency or "USD",
+                }
+                for index, pr_line in enumerate(purchase_request.lines.all(), start=1)
+            ]
+        if lines:
+            total_quantity, unit_cost = self._header_totals(lines)
+            quantity = total_quantity
+
         order = PurchaseOrder.objects.create(
             organization_id=organization_id,
             purchase_request=purchase_request,
@@ -248,6 +395,28 @@ class ProcurementService:
             notes=str(data.get("notes", "") or ""),
             created_by_id=actor_id,
         )
+        if lines:
+            for line in lines:
+                request_line = None
+                if line.get("request_line") is not None:
+                    request_line = line["request_line"]
+                elif line.get("request_line_id"):
+                    request_line = purchase_request.lines.filter(pk=line["request_line_id"]).first()
+                    if request_line is None:
+                        raise ValidationError(
+                            "request_line_id does not belong to this purchase request."
+                        )
+                PurchaseOrderLine.objects.create(
+                    organization_id=organization_id,
+                    purchase_order=order,
+                    request_line=request_line,
+                    line_no=line["line_no"],
+                    item=line["item"],
+                    description=line["description"],
+                    quantity=line["quantity"],
+                    unit_cost=line["cost"],
+                    currency=line["currency"],
+                )
         purchase_request.status = PurchaseRequest.Status.ORDERED
         purchase_request.save(update_fields=["status", "updated_at"])
         return order
@@ -300,47 +469,118 @@ class ProcurementService:
             raise ValidationError(
                 f"Cannot receive goods against an order in status {order.status}."
             )
-        received_qty = Decimal(str(data.get("quantity_received", 0)))
-        accepted_qty = Decimal(str(data.get("quantity_accepted", received_qty)))
-        if received_qty <= 0:
-            raise ValidationError("Quantity received must be greater than zero.")
-        if accepted_qty < 0 or accepted_qty > received_qty:
-            raise ValidationError("Quantity accepted must be between zero and quantity received.")
-        # Lock remaining computation inside the transaction via fresh sum.
-        already_accepted = sum(
-            (r.quantity_accepted or Decimal("0") for r in order.receipts.all()),
-            Decimal("0.00"),
-        )
-        remaining = (order.quantity or Decimal("0")) - already_accepted
-        if accepted_qty > remaining:
-            raise ValidationError(f"Accepted quantity exceeds the ordered remainder ({remaining}).")
+
+        order_lines = list(order.lines.all().order_by("line_no", "created_at"))
+        raw_lines = data.get("lines")
+        entries: list[tuple[PurchaseOrderLine | None, Decimal, Decimal]] = []
+
+        if raw_lines is not None:
+            if not isinstance(raw_lines, list) or not raw_lines:
+                raise ValidationError("lines must be a non-empty list.")
+            if not order_lines:
+                raise ValidationError("This purchase order has no lines to receive.")
+            line_map = {str(line.id): line for line in order_lines}
+            pending_by_line: dict[UUID, Decimal] = {}
+            for index, raw in enumerate(raw_lines, start=1):
+                if not isinstance(raw, dict):
+                    raise ValidationError(f"Line {index} must be an object.")
+                line_id = str(raw.get("order_line_id") or "")
+                order_line = line_map.get(line_id)
+                if order_line is None:
+                    raise ValidationError(f"Line {index} does not belong to this purchase order.")
+                received_qty = self._decimal(
+                    raw.get("quantity_received"),
+                    f"Line {index} quantity received",
+                    min_value=Decimal("0.01"),
+                )
+                accepted_qty = self._decimal(
+                    raw.get("quantity_accepted", received_qty),
+                    f"Line {index} quantity accepted",
+                    min_value=Decimal("0"),
+                )
+                if accepted_qty > received_qty:
+                    raise ValidationError(
+                        f"Line {index} quantity accepted cannot exceed quantity received."
+                    )
+                used = pending_by_line.get(order_line.id, Decimal("0.00")) + accepted_qty
+                if used > order_line.remaining_quantity:
+                    raise ValidationError(
+                        f"Line {index} accepted quantity exceeds the ordered remainder "
+                        f"({order_line.remaining_quantity})."
+                    )
+                pending_by_line[order_line.id] = used
+                entries.append((order_line, received_qty, accepted_qty))
+        else:
+            if len(order_lines) > 1:
+                raise ValidationError("Provide per-line quantities for multi-line orders.")
+            received_qty = self._decimal(
+                data.get("quantity_received"), "Quantity received", min_value=Decimal("0.01")
+            )
+            accepted_qty = self._decimal(
+                data.get("quantity_accepted", received_qty),
+                "Quantity accepted",
+                min_value=Decimal("0"),
+            )
+            if accepted_qty > received_qty:
+                raise ValidationError(
+                    "Quantity accepted must be between zero and quantity received."
+                )
+            remaining = (order.quantity or Decimal("0")) - order.accepted_quantity
+            if accepted_qty > remaining:
+                raise ValidationError(
+                    f"Accepted quantity exceeds the ordered remainder ({remaining})."
+                )
+            entries.append((order_lines[0] if order_lines else None, received_qty, accepted_qty))
+
+        total_received = sum((received for _, received, _ in entries), Decimal("0.00"))
+        total_accepted = sum((accepted for _, _, accepted in entries), Decimal("0.00"))
         receipt = GoodsReceipt.objects.create(
             organization_id=organization_id,
             purchase_order=order,
             receipt_no=self._next_number(GoodsReceipt, organization_id, "receipt_no", "GRN"),
-            quantity_received=received_qty,
-            quantity_accepted=accepted_qty,
+            quantity_received=total_received,
+            quantity_accepted=total_accepted,
             reference=str(data.get("reference", "") or "")[:128],
             notes=str(data.get("notes", "") or ""),
             received_by_id=actor_id,
             received_at=timezone.now(),
         )
-        if accepted_qty > 0 and order.item is not None:
-            item = InventoryItem.objects.select_for_update().get(pk=order.item.pk)
-            item.quantity = (item.quantity or Decimal("0")) + accepted_qty
-            item.unit_cost = order.unit_cost
-            item.save(update_fields=["quantity", "unit_cost", "updated_at"])
-            StockMovement.objects.create(
-                organization_id=organization_id,
-                item=item,
-                movement_type=StockMovement.Type.IN,
-                quantity=accepted_qty,
-                reference=receipt.receipt_no,
-                note=f"Received against {order.order_no}",
-                created_by_id=actor_id,
-            )
-        total_accepted = already_accepted + accepted_qty
-        if total_accepted >= (order.quantity or Decimal("0")):
+
+        for line_no, (order_line, received_qty, accepted_qty) in enumerate(entries, start=1):
+            if order_line is not None:
+                GoodsReceiptLine.objects.create(
+                    organization_id=organization_id,
+                    goods_receipt=receipt,
+                    order_line=order_line,
+                    item=order_line.item,
+                    line_no=line_no,
+                    quantity_received=received_qty,
+                    quantity_accepted=accepted_qty,
+                )
+            target_item = order_line.item if order_line is not None else order.item
+            line_unit_cost = order_line.unit_cost if order_line is not None else order.unit_cost
+            if accepted_qty > 0 and target_item is not None:
+                item = InventoryItem.objects.select_for_update().get(pk=target_item.pk)
+                item.quantity = (item.quantity or Decimal("0")) + accepted_qty
+                item.unit_cost = line_unit_cost
+                item.save(update_fields=["quantity", "unit_cost", "updated_at"])
+                StockMovement.objects.create(
+                    organization_id=organization_id,
+                    item=item,
+                    movement_type=StockMovement.Type.IN,
+                    quantity=accepted_qty,
+                    reference=receipt.receipt_no,
+                    note=(
+                        f"Received line {line_no} ({order_line.description}) against {order.order_no}"
+                        if order_line is not None
+                        else f"Received against {order.order_no}"
+                    )[:255],
+                    created_by_id=actor_id,
+                )
+
+        already_accepted = order.accepted_quantity - total_accepted
+        total_accepted_all = already_accepted + total_accepted
+        if total_accepted_all >= (order.quantity or Decimal("0")):
             order.status = PurchaseOrder.Status.RECEIVED
             if order.purchase_request.status == PurchaseRequest.Status.ORDERED:
                 order.purchase_request.status = PurchaseRequest.Status.RECEIVED
